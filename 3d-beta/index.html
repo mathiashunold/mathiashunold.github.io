@@ -1,0 +1,781 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<meta name="theme-color" content="#1C5FD1">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="3D-Werkstatt">
+<meta name="robots" content="noindex, nofollow">
+<title>3D-Werkstatt</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#E6EAEC; --surface:#FFFFFF; --surface-2:#F1F3F4; --ink:#1A2024; --muted:#5A656C;
+  --line:#CBD2D6; --accent:#1C5FD1; --on-accent:#FFFFFF; --warn:#B8323A; --warn-bg:#FBE9EA;
+  --ok:#1E7A46; --ok-bg:#E5F3EA; --run:#8A5A00; --run-bg:#FFF3D6; --shadow:0 6px 24px rgba(20,30,40,.10);
+  --font:"Barlow Semi Condensed","Arial Narrow",system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#13171A; --surface:#1D2226; --surface-2:#252B30; --ink:#E4E8EB; --muted:#97A2A9;
+    --line:#343C42; --accent:#6AA2FF; --on-accent:#0A1830; --warn:#FF7378; --warn-bg:#3A1C1F;
+    --ok:#6FD39A; --ok-bg:#16301F; --run:#F2C15C; --run-bg:#3A2E12; --shadow:0 6px 24px rgba(0,0,0,.4);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#13171A; --surface:#1D2226; --surface-2:#252B30; --ink:#E4E8EB; --muted:#97A2A9;
+  --line:#343C42; --accent:#6AA2FF; --on-accent:#0A1830; --warn:#FF7378; --warn-bg:#3A1C1F;
+  --ok:#6FD39A; --ok-bg:#16301F; --run:#F2C15C; --run-bg:#3A2E12; --shadow:0 6px 24px rgba(0,0,0,.4);
+  color-scheme:dark;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:17px;line-height:1.4;min-height:100vh;
+  padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+.wrap{max-width:760px;margin:0 auto;padding:16px}
+
+/* Anmeldung */
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+#login .card{width:100%;max-width:400px;padding:28px 24px}
+.brand{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+h1{margin:0;font-size:28px;line-height:1.1;font-weight:700}
+.lead{margin:6px 0 20px;color:var(--muted);font-size:16px}
+label{display:block;font-size:15px;font-weight:600;margin:0 0 6px}
+.field{width:100%;font-size:18px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);min-height:48px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:var(--surface-2);
+  border-radius:10px;padding:10px 16px;font-size:17px;font-weight:600;min-height:44px;cursor:pointer;text-decoration:none;color:var(--ink)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.block{width:100%;margin-top:14px;min-height:50px;font-size:18px}
+.btn:disabled{opacity:.55;cursor:default}
+.msg{min-height:22px;margin-top:10px;font-size:15px}
+.msg.err{color:var(--warn)}
+.hint{font-size:14px;color:var(--muted);margin-top:16px}
+
+/* Kopf */
+.top{display:flex;align-items:center;gap:12px;padding:8px 0 16px}
+.top .t{flex:1;min-width:0}
+.top h1{font-size:26px}
+.role{display:inline-block;font-size:13px;font-weight:600;padding:2px 10px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);color:var(--muted);vertical-align:middle;margin-left:6px}
+.linkbtn{background:none;border:0;color:var(--accent);font-size:16px;font-weight:600;padding:8px;cursor:pointer;min-height:44px}
+
+section{margin-bottom:20px}
+h2{font-size:20px;margin:0 0 10px;font-weight:700}
+
+/* Hochladen */
+#upload .card{padding:18px}
+.kt{margin:0 0 4px;font-size:18px;font-weight:700}
+.kd{margin:0 0 14px;color:var(--muted);font-size:15px}
+.kd code{font-size:14px;background:var(--surface-2);border:1px solid var(--line);border-radius:5px;padding:0 4px}
+.linkbtn.inl{padding:0 4px;min-height:0;font-size:14px}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:18px;text-align:center;background:var(--surface-2);cursor:pointer}
+.drop.over{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--surface-2))}
+.drop strong{display:block;font-size:18px}
+.drop span{color:var(--muted);font-size:15px}
+.files{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.files li{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.files .k{font-size:13px;font-weight:700;min-width:38px;text-align:center;padding:2px 6px;border-radius:6px;background:var(--surface-2);border:1px solid var(--line)}
+.files .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.files .s{color:var(--muted);font-size:14px;white-space:nowrap}
+.files .x{border:0;background:none;color:var(--muted);font-size:22px;line-height:1;width:36px;height:36px;cursor:pointer;border-radius:8px}
+.files li.miss{border-style:dashed;color:var(--muted)}
+.grid{display:grid;grid-template-columns:1fr;gap:12px;margin-top:14px}
+@media (min-width:560px){.grid{grid-template-columns:140px 1fr 1fr}}
+
+/* Fortschritt */
+.steps{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:8px}
+.steps li{display:flex;gap:10px;align-items:flex-start;font-size:16px;color:var(--muted)}
+.steps li .dot{flex:none;width:22px;height:22px;border-radius:50%;border:2px solid var(--line);margin-top:1px;display:grid;place-items:center;font-size:13px;font-weight:700}
+.steps li.on{color:var(--ink);font-weight:600}
+.steps li.on .dot{border-color:var(--accent);border-top-color:transparent;animation:spin 1s linear infinite}
+.steps li.done{color:var(--ink)}
+.steps li.done .dot{border-color:var(--ok);background:var(--ok);color:var(--surface)}
+.steps li.fail{color:var(--warn);font-weight:600}
+.steps li.fail .dot{border-color:var(--warn);background:var(--warn);color:var(--surface)}
+.steps small{display:block;font-weight:400;color:var(--muted);font-size:14px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.steps li.on .dot{animation:none;border-top-color:var(--accent)}}
+.bar{height:8px;border-radius:99px;background:var(--surface-2);border:1px solid var(--line);overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+
+/* Liste */
+.leiste{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.leiste .search{flex:1 1 220px;margin:0}
+.job.zeile{cursor:pointer;grid-template-columns:auto 1fr auto}.job.zeile:hover{border-color:var(--accent)}
+.job.zeile .nr{font-size:19px;color:var(--ink);min-width:64px}.job.zeile .tt{font-size:18px}.job.zeile .meta{grid-column:2/-1}
+.chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.chip{font-size:13px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);color:var(--muted);white-space:nowrap;text-decoration:none}
+.chip.an{background:var(--ok-bg);border-color:var(--ok);color:var(--ok)}a.chip{color:var(--accent);border-color:var(--accent)}
+.kopf2{display:flex;align-items:center;gap:10px;margin:4px 0 14px}.kopf2 h2{margin:0;flex:1}
+.block{padding:16px 18px;margin-bottom:12px}.block h3{margin:0 0 8px;font-size:18px}.block .acts{display:flex;flex-wrap:wrap;gap:8px}
+.block .info{color:var(--muted);font-size:15px;margin:0 0 10px}
+.archivband{background:var(--run-bg);color:var(--run);border-radius:10px;padding:10px 14px;margin-bottom:12px;font-weight:600}
+#neuCard{padding:16px 18px;margin-bottom:12px}#neuCard .grid{margin-bottom:10px}
+#upload h2{display:none}#upload .card{box-shadow:none;border:0;padding:0}
+@media (max-width:560px){.job.zeile{grid-template-columns:auto 1fr}.chips{grid-column:1/-1;justify-content:flex-start}}
+.search{margin-bottom:12px}
+.list{display:grid;gap:10px}
+.job{padding:14px 16px;display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center}
+.job .nr{font-size:14px;font-weight:700;color:var(--muted);letter-spacing:.02em}
+.job .tt{font-size:20px;font-weight:700;line-height:1.15}
+.job .meta{grid-column:1/-1;font-size:15px;color:var(--muted)}
+.job .acts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.job .open{grid-row:1/3;grid-column:2}
+.badge{display:inline-block;font-size:13px;font-weight:600;padding:2px 8px;border-radius:999px}
+.badge.run{background:var(--run-bg);color:var(--run)}
+.badge.fail{background:var(--warn-bg);color:var(--warn)}
+.empty{padding:22px;text-align:center;color:var(--muted)}
+.scanbtn{width:100%;min-height:56px;font-size:19px;margin-bottom:18px}
+.scanbtn svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.wahl{position:fixed;inset:0;z-index:30;background:rgba(10,14,18,.5);display:flex;align-items:flex-end;justify-content:center;padding:16px}
+.wahl .card{width:100%;max-width:480px;padding:18px;max-height:80vh;overflow:auto}
+.wahl h2{margin-bottom:4px}.wahl p{margin:0 0 12px;color:var(--muted);font-size:15px}
+.wahl .opt{display:block;width:100%;text-align:left;margin-top:8px}
+.wahl .opt small{display:block;font-weight:400;color:var(--muted);font-size:14px}
+.tipp{display:flex;gap:12px;align-items:center;padding:12px 14px;margin-bottom:14px}
+.tipp img{width:40px;height:40px;border-radius:9px;flex:none}
+.tipp div{flex:1;min-width:0;font-size:15px}.tipp b{display:block;font-size:16px}
+.tipp .x{border:0;background:none;color:var(--muted);font-size:24px;width:40px;height:40px;cursor:pointer;border-radius:8px;flex:none}
+.toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--surface);
+  padding:10px 16px;border-radius:10px;font-size:15px;z-index:20;max-width:calc(100% - 32px)}
+</style>
+</head>
+<body>
+
+<!-- Anmeldung -->
+<main id="login" hidden>
+  <form class="card" id="loginForm" autocomplete="on">
+    <p class="brand">Schönmann · Innenausbau</p>
+    <h1>3D-Werkstatt</h1>
+    <p class="lead">Möbel in 3D ansehen – auf dem Handy, Tablet oder PC.</p>
+    <label for="pw">Passwort</label>
+    <input class="field" id="pw" type="password" autocomplete="current-password" required>
+    <button class="btn primary block" id="loginBtn" type="submit">Anmelden</button>
+    <div class="msg err" id="loginMsg" role="alert"></div>
+    <p class="hint">Planung und Werkstatt haben je ein eigenes Passwort. Das Gerät bleibt angemeldet, bis du dich abmeldest.</p>
+  </form>
+</main>
+
+<!-- Übersicht -->
+<div id="app" hidden>
+  <div class="wrap">
+    <div class="top">
+      <div class="t">
+        <p class="brand">Schönmann · Innenausbau</p>
+        <h1>3D-Werkstatt <span class="role" id="roleBadge"></span></h1>
+      </div>
+      <button class="linkbtn" id="logout" type="button">Abmelden</button>
+    </div>
+
+    <div id="ablage" hidden>
+    <section id="upload" aria-labelledby="upH">
+      <h2 id="upH">Neuen Planstand hochladen</h2>
+      <form class="card" id="keyCard" hidden autocomplete="off">
+        <p class="kt">Dieses Gerät für das Hochladen freischalten</p>
+        <p class="kd">Einmal pro Gerät den Upload-Schlüssel von GitHub einfügen (beginnt mit <code>github_pat_</code>, siehe ANLEITUNG.md, Schritt A2).
+          Er bleibt nur auf diesem Gerät gespeichert.</p>
+        <label for="keyIn">Upload-Schlüssel</label>
+        <input class="field" id="keyIn" type="password" spellcheck="false" autocomplete="off" required>
+        <button class="btn primary block" id="keyBtn" type="submit">Freischalten</button>
+        <div class="msg err" id="keyMsg" role="alert"></div>
+      </form>
+      <div class="card" id="upCard" hidden>
+        <div class="drop" id="drop" tabindex="0" role="button" aria-describedby="dropHint">
+          <strong>Dateien hierher ziehen oder antippen</strong>
+          <span id="dropHint">DWG und STK-Stückliste aus CAD+T</span>
+        </div>
+        <input type="file" id="fileIn" multiple hidden>
+        <ul class="files" id="files"></ul>
+        <div class="grid">
+          <div><label for="fNr">Auftrag</label><input class="field" id="fNr" inputmode="numeric" autocomplete="off"></div>
+          <div><label for="fTitel">Objekt</label><input class="field" id="fTitel" autocomplete="off"></div>
+          <div><label for="fKunde">Kunde</label><input class="field" id="fKunde" autocomplete="off"></div>
+        </div>
+        <button class="btn primary block" id="upBtn" type="button" disabled>Hochladen und 3D erzeugen</button>
+        <div class="msg err" id="upMsg" role="alert"></div>
+        <ol class="steps" id="steps" hidden aria-live="polite"></ol>
+        <p class="hint">Upload-Schlüssel auf diesem Gerät gespeichert. <button class="linkbtn inl" id="keyDel" type="button">Entfernen</button></p>
+      </div>
+    </section>
+    </div>
+
+    <div class="card tipp" id="tipp" hidden>
+      <img src="icon-192.png" alt="">
+      <div><b>Als App im Vollbild</b><span id="tippTxt"></span></div>
+      <button class="btn" id="tippBtn" type="button" hidden>Installieren</button>
+      <button class="x" id="tippZu" type="button" aria-label="Hinweis ausblenden">×</button>
+    </div>
+
+    <button class="btn primary scanbtn" id="scanBtn" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8 8h3v3H8zM13 13h3v3h-3zM13 8h3M8 16h2"/></svg>
+      Etikett scannen
+    </button>
+
+    <section id="listenSeite" aria-labelledby="listH">
+      <div class="kopf2"><button class="btn" id="zurListe" type="button" hidden>‹ Aktive</button><h2 id="listH">Aufträge</h2></div>
+      <div class="leiste">
+        <input class="field search" id="q" type="search" placeholder="Suchen: Auftrag, Objekt, Kunde" aria-label="Aufträge suchen">
+        <button class="btn primary" id="neuBtn" type="button" hidden>+ Auftrag anlegen</button>
+        <button class="btn" id="archivBtn" type="button">Archiv</button>
+      </div>
+      <form class="card" id="neuCard" hidden autocomplete="off">
+        <div class="grid">
+          <div><label for="nNr">Auftrag</label><input class="field" id="nNr" inputmode="numeric" required></div>
+          <div><label for="nTitel">Objekt</label><input class="field" id="nTitel"></div>
+          <div><label for="nKunde">Kunde</label><input class="field" id="nKunde"></div>
+        </div>
+        <div class="acts" style="display:flex;gap:8px"><button class="btn primary" type="submit">Anlegen und öffnen</button><button class="btn" id="neuZu" type="button">Abbrechen</button></div>
+        <div class="msg err" id="neuMsg" role="alert"></div>
+      </form>
+      <div class="list" id="list"></div>
+    </section>
+    <section id="detail" hidden aria-live="polite"></section>
+  </div>
+</div>
+
+<div class="wahl" id="wahl" hidden role="dialog" aria-modal="true" aria-labelledby="wahlH">
+  <div class="card"><h2 id="wahlH">Welcher Auftrag?</h2><p id="wahlTxt"></p><div id="wahlOpts"></div>
+    <button class="btn block" id="wahlZu" type="button">Abbrechen</button></div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+<script src="scanner.js"></script>
+
+<script>
+(function(){
+'use strict';
+// ---------- Einstellungen ----------
+const API = 'https://api.github.com';
+const TEIL = 20 * 1024 * 1024;          // Grösse eines Upload-Teils (Git-Blob-Grenze ist 100 MB nach base64)
+const K_APP = 'app-pw', K_VIEW = 'ansicht-pw';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch(e){} };
+const load = k => { try { return localStorage.getItem(k); } catch(e){ return null; } };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fmtMB = b => (b / 1048576).toLocaleString('de-CH', {maximumFractionDigits: 1}) + ' MB';
+const fmtDate = iso => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('de-CH', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'}); };
+let toastT; function toast(t){ const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 3500); }
+
+// ---------- Verschlüsselung (passt zu tools/krypto.py) ----------
+const u8 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function decrypt(P, pw){
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({name:'PBKDF2', salt:u8(P.s), iterations:P.n, hash:'SHA-256'}, base, {name:'AES-GCM', length:256}, false, ['decrypt']);
+  const packed = await crypto.subtle.decrypt({name:'AES-GCM', iv:u8(P.i)}, key, u8(P.c));
+  const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return await new Response(stream).text();
+}
+async function fetchJSON(path){
+  const r = await fetch(path + '?t=' + Date.now(), {cache:'no-store'});
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error('Laden fehlgeschlagen (' + r.status + ')');
+  return r.json();
+}
+
+// ---------- Zustand ----------
+const K_KEY = 'upload-schluessel';
+let S = {rolle:null, ansichtPw:null, token:null, repo:null, jobs:[], runs:[]};
+// Beta-Oberfläche (beta.js/beta.css, Wunsch Mathias 29.11.): nur nach Anmeldung mit dem Beta-Passwort; nutzt die Funktionen dieser Seite (WERKSTATT)
+let BETA_AKTIV = false;
+function ladeDatei(tag, attr){ return new Promise((ok, nein) => { const el = document.createElement(tag); Object.assign(el, attr); el.onload = () => ok(); el.onerror = () => nein(new Error('Laden: ' + (attr.src || attr.href))); document.head.appendChild(el); }); }
+async function betaLaden(){
+  try { if (!window.BETA) await Promise.all([ladeDatei('link', {rel:'stylesheet', href:'beta.css'}), ladeDatei('script', {src:'beta.js'})]); return !!window.BETA; }
+  catch(e){ toast('Beta-Oberfläche nicht geladen – alte Ansicht.'); return false; }
+}
+
+// ---------- Anmeldung ----------
+async function anmelden(pw, still){
+  if (!window.crypto || !crypto.subtle) throw new Error('Dieser Browser unterstützt die Verschlüsselung nicht (Seite über https öffnen).');
+  const z = await fetchJSON('zugang.json');
+  if (!z) throw new Error('Die Seite ist noch nicht eingerichtet (zugang.json fehlt).');
+  try {
+    const p = JSON.parse(await decrypt(z.planung, pw));
+    S.rolle = 'planung'; S.ansichtPw = p.ansicht; S.repo = p.repo; S.token = load(K_KEY);
+    store('planung-repo', p.repo);          // für die Baustellen-Kontrolle in der 3D-Seite (Speichern im privaten Repo)
+    S.beta = false;
+  } catch(e) {
+    try {                                    // Beta = alles wie Planung + Aufmass-Hilfe + AR (Funktionen im Test)
+      if (!z.beta) throw new Error('kein Beta');
+      const p = JSON.parse(await decrypt(z.beta, pw));
+      S.rolle = 'planung'; S.beta = true; S.ansichtPw = p.ansicht; S.repo = p.repo; S.token = load(K_KEY);
+      store('planung-repo', p.repo);
+    } catch(e1) {
+      try { await decrypt(z.ansicht, pw); S.rolle = 'bank'; S.beta = false; S.ansichtPw = pw; }
+      catch(e2) { throw new Error(still ? '' : 'Passwort falsch.'); }
+    }
+  }
+  store('beta', S.beta ? '1' : null);       // 3D-Seiten zeigen Aufmass-Hilfe und AR nur mit Beta
+  store(K_APP, pw); store(K_VIEW, S.ansichtPw);
+}
+$('#loginForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const b = $('#loginBtn'); b.disabled = true; $('#loginMsg').textContent = ''; b.textContent = 'Anmelden …';
+  try { await anmelden($('#pw').value, false); $('#pw').value = ''; await zeigeApp(); }
+  catch(e){ $('#loginMsg').textContent = e.message; }
+  finally { b.disabled = false; b.textContent = 'Anmelden'; }
+});
+function abmelden(){
+  if (BETA_AKTIV) { BETA_AKTIV = false; window.BETA && BETA.stop(); }
+  store(K_APP, null); store(K_VIEW, null); store('planung-repo', null); store('beta', null); S = {rolle:null, jobs:[], runs:[]}; clearInterval(runTimer);
+  $('#app').hidden = true; $('#login').hidden = false; $('#pw').focus();
+}
+$('#logout').addEventListener('click', abmelden);
+
+async function start(){
+  // angemeldet bleiben; wer sich schon auf einer 3D-Seite (QR-Link) angemeldet hat, ist hier als Werkstatt angemeldet
+  for (const pw of [load(K_APP), load(K_VIEW)]) {
+    if (!pw) continue;
+    try { await anmelden(pw, true); await zeigeApp(); return; } catch(e){}
+  }
+  store(K_APP, null);
+  $('#login').hidden = false;
+}
+
+// ---------- Übersicht ----------
+async function zeigeApp(){
+  $('#login').hidden = true;
+  BETA_AKTIV = !!(S.beta && await betaLaden());
+  $('#app').hidden = BETA_AKTIV;
+  if (BETA_AKTIV) BETA.start(WERKSTATT);
+  $('#roleBadge').textContent = S.rolle === 'planung' ? (S.beta ? 'Beta' : 'Planung') : 'Werkstatt';
+  $('#neuBtn').hidden = S.rolle !== 'planung';
+  zeigeUploadBereich();
+  $('#list').innerHTML = '<div class="card empty">Lade Aufträge …</div>';
+  ladeUeb(); await ladeJobs();
+  if (S.rolle === 'planung' && S.token) { ladeRuns(); startRunTimer(); }
+  $('#scanBtn').hidden = !window.Scanner;
+  zeigeTipp();
+  const q = new URLSearchParams(location.search);
+  if (q.get('scan')) { history.replaceState(null, '', location.pathname); scanErgebnis(q.get('scan')); }
+}
+
+// ---------- Etikett scannen ----------
+$('#scanBtn').addEventListener('click', () => window.Scanner && Scanner.open(scanErgebnis));
+function oeffne(nr, key){ location.href = encodeURIComponent(nr) + '/' + (key ? '#' + key : ''); }
+function scanErgebnis(text){
+  const d = Scanner.deuten(text);
+  if (d.link) {
+    const u = new URL(d.text, location.href);
+    if (u.origin === location.origin) { location.href = u.href; return; }
+    return toast('Dieser Code gehört nicht zur 3D-Werkstatt.');
+  }
+  // 1. über das CNC-Programm (genau)
+  let treffer = S.jobs.filter(j => j.progs && j.progs[d.prog]).map(j => ({j, key:'p-' + j.progs[d.prog]}));
+  // 2. Rückfall: Nummer im Programmnamen «01_010_…» → Pos. 1.10
+  let geschaetzt = false;
+  if (!treffer.length && d.h != null) { treffer = S.jobs.map(j => ({j, key:`p-${d.h}-${d.u}`})); geschaetzt = true; }
+  if (!treffer.length) return toast(`Kein Auftrag zu «${d.prog || d.text}» gefunden.`);
+  if (treffer.length === 1) return oeffne(treffer[0].j.nr, treffer[0].key);
+  const pos = treffer[0].key.slice(2).replace('-', '.');
+  $('#wahlTxt').textContent = `Etikett ${d.prog} (Pos. ${pos}) ${geschaetzt ? 'kann zu mehreren Aufträgen gehören' : 'kommt in mehreren Aufträgen vor'}.`;
+  $('#wahlOpts').innerHTML = treffer.sort((a, b) => String(b.j.aktualisiert).localeCompare(String(a.j.aktualisiert)))
+    .map(t => `<button class="btn opt" type="button" data-nr="${esc(t.j.nr)}" data-key="${esc(t.key)}">Auftrag ${esc(t.j.nr)} – ${esc(t.j.titel)}<small>${esc(t.j.kunde)}${t.j.kunde ? ' · ' : ''}Planstand ${esc(t.j.stand || '–')}</small></button>`).join('');
+  $('#wahl').hidden = false; $('#wahlOpts button').focus();
+}
+$('#wahlOpts').addEventListener('click', ev => { const b = ev.target.closest('[data-nr]'); if (b) oeffne(b.dataset.nr, b.dataset.key); });
+$('#wahlZu').addEventListener('click', () => { $('#wahl').hidden = true; $('#scanBtn').focus(); });
+$('#wahl').addEventListener('click', ev => { if (ev.target.id === 'wahl') $('#wahl').hidden = true; });
+async function ladeJobs(){
+  try {
+    const enc = await fetchJSON('auftraege.json');
+    S.jobs = enc ? JSON.parse(await decrypt(enc, S.ansichtPw)).auftraege || [] : [];
+  } catch(e){ S.jobs = []; toast('Auftragsliste konnte nicht geladen werden.'); }
+  zeichneListe(); ladeAufmass();
+}
+
+// ---------- Aufträge: Liste, Auftragsseite, Archiv ----------
+// Quellen je Auftrags-Nr.: 3D (auftraege.json auf Pages), Planaufmass/Türaufmass (Index lokal + Branch kontrolle),
+// Übersicht-Angaben (angelegt, Objekt/Kunde, archiviert) = uebersicht/auftraege.json im Branch kontrolle (nur Planung, sofort)
+// + 3d/archiv.json auf Pages (verschlüsselt, für die Werkstatt; schreibt der Workflow nach Push auf uebersicht/<zeit>).
+const aufmassSichtbar = () => S.rolle === 'planung';
+const UEB = 'uebersicht/auftraege.json';
+const jetztIso = () => new Date().toISOString();
+function aufmassLokal(k){ try { return (JSON.parse(localStorage.getItem(k) || 'null') || {}).auftraege || []; } catch(e){ return []; } }
+function aufmassMischen(...listen){ const m = {}; for (const l of listen) for (const x of l || []) if (x && x.nr && (!m[x.nr] || String(x.zeit || '') > String(m[x.nr].zeit || ''))) m[x.nr] = x; return m; }
+let aufmassFern = {plan: [], tuer: []}, archivPages = [];
+let ueb = (() => { try { return JSON.parse(localStorage.getItem('uebersicht-auftraege') || 'null') || {v: 1, auftraege: {}}; } catch(e){ return {v: 1, auftraege: {}}; } })();
+function uebMischen(a, b){ const m = Object.assign({}, (a && a.auftraege) || {}); for (const [k, x] of Object.entries((b && b.auftraege) || {})) if (!m[k] || String(x.zeit || '') > String(m[k].zeit || '')) m[k] = x; return {v: 1, auftraege: m}; }
+function uebLokal(){ try { localStorage.setItem('uebersicht-auftraege', JSON.stringify(ueb)); } catch(e){} }
+const b64utf8 = t => { const u = new TextEncoder().encode(t); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const utf8b64 = c => new TextDecoder().decode(Uint8Array.from(atob(String(c).replace(/\s/g, '')), ch => ch.charCodeAt(0)));
+async function holeKontrolle(p){
+  const r = await fetch(API + '/repos/' + S.repo + '/contents/' + p + '?ref=kontrolle&_=' + Date.now(), {headers: {'Authorization': 'Bearer ' + S.token, 'Accept': 'application/vnd.github+json'}});
+  if (r.status === 404) return {sha: null, d: null}; if (!r.ok) throw new Error('GitHub ' + r.status);
+  const j = await r.json(); return {sha: j.sha, d: JSON.parse(utf8b64(j.content))};
+}
+async function ladeUeb(){
+  try { const enc = await fetchJSON('archiv.json'); archivPages = enc ? (JSON.parse(await decrypt(enc, S.ansichtPw)).archiv || []).map(String) : []; } catch(e){ archivPages = []; }
+  if (S.rolle === 'planung' && S.token && navigator.onLine) { try { const f = await holeKontrolle(UEB); if (f.d) { ueb = uebMischen(ueb, f.d); uebLokal(); } } catch(e){} }
+  zeichne();
+}
+async function ladeAufmass(){
+  if (!aufmassSichtbar() || !S.token || !S.repo || !navigator.onLine) return;
+  const hole = async p => { try { return (await holeKontrolle(p)).d?.auftraege || []; } catch(e){ return []; } };
+  const [plan, tuer] = await Promise.all([hole('planaufmass/index.json'), hole('tueren/index.json')]); aufmassFern = {plan, tuer}; zeichne();
+}
+// Angaben eines Auftrags speichern (lokal sofort, dann ins Repo; bei Archiv-Änderung zusätzlich die Werkstatt-Liste neu schreiben lassen)
+async function speichereUeb(nr, aend, archivNeu){
+  ueb.auftraege[nr] = Object.assign({nr, erstellt: jetztIso()}, ueb.auftraege[nr], aend, {zeit: jetztIso()}); uebLokal(); zeichne();
+  if (!S.token) { toast('Nur auf diesem Gerät gespeichert – für alle Geräte den Upload-Schlüssel einfügen (beim Auftrag unter «Planstand hochladen»).'); return; }
+  for (let v = 0; v < 4; v++) {
+    try {
+      const f = await holeKontrolle(UEB); ueb = uebMischen(f.d, ueb); uebLokal();
+      await gh('PUT', '/repos/' + S.repo + '/contents/' + UEB, {message: 'Übersicht: Auftrag ' + nr, content: b64utf8(JSON.stringify(ueb, null, 1)), branch: 'kontrolle', ...(f.sha ? {sha: f.sha} : {})});
+      break;
+    } catch(e){ if (v === 3) { toast('Speichern im Repo fehlgeschlagen: ' + e.message); return; } await sleep(1500 * (v + 1)); }
+  }
+  if (archivNeu) {
+    try {   // leerer Commit (Baum von main) auf uebersicht/<zeit> → Workflow schreibt 3d/archiv.json für die Werkstatt
+      const repo = '/repos/' + S.repo, main = await gh('GET', repo + '/git/ref/heads/main'), mc = await gh('GET', repo + '/git/commits/' + main.object.sha);
+      const c = await gh('POST', repo + '/git/commits', {message: 'Übersicht: Archiv aktualisiert (' + nr + ')', tree: mc.tree.sha, parents: [main.object.sha]});
+      await gh('POST', repo + '/git/refs', {ref: 'refs/heads/uebersicht/' + new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15) + '-' + nr, sha: c.sha});
+      toast('Gespeichert – die Werkstatt sieht die Änderung in 1–2 Minuten.');
+    } catch(e){ toast('Archiv gespeichert, Werkstatt-Liste nicht aktualisiert: ' + e.message); }
+  }
+}
+const nrSort = (a, b) => String(b.nr).localeCompare(String(a.nr), 'de', {numeric: true});
+function alleAuftraege(){
+  const plan = aufmassSichtbar() ? aufmassMischen(aufmassFern.plan, aufmassLokal('planaufmass-index')) : {};
+  const tuer = aufmassSichtbar() ? aufmassMischen(aufmassFern.tuer, aufmassLokal('tueren-index')) : {};
+  const meta = S.rolle === 'planung' ? ueb.auftraege : {};
+  const nrs = new Set([...S.jobs.map(j => String(j.nr)), ...Object.keys(plan), ...Object.keys(tuer), ...Object.keys(meta), ...(S.rolle === 'planung' ? S.runs.map(r => String(r.nr)) : [])]);
+  return [...nrs].map(nr => { const job = S.jobs.find(j => String(j.nr) === nr), m = meta[nr], pa = plan[nr], tu = tuer[nr], run = S.rolle === 'planung' ? S.runs.find(r => String(r.nr) === nr && (r.status !== 'completed' || r.conclusion !== 'success')) : null;
+    return {nr, job, m, pa, tu, run, titel: (m && m.titel) || (job && job.titel) || (pa && pa.titel) || (tu && tu.titel) || (run && run.titel) || '', kunde: (m && m.kunde) || (job && job.kunde) || (tu && tu.kunde) || '',
+      archiv: m && m.archiv != null ? !!m.archiv : archivPages.includes(nr)}; })
+    .filter(a => S.rolle === 'planung' || a.job).sort(nrSort);
+}
+function chips(a){
+  const c = [];
+  if (a.run) c.push(a.run.status === 'completed' ? '<span class="badge fail">Fehler beim Erzeugen</span>' : '<span class="badge run">3D wird erzeugt …</span>');
+  if (a.job) c.push(S.rolle === 'planung' ? '<span class="chip an">3D</span>' : `<a class="chip" href="${esc(encodeURIComponent(a.nr))}/">3D öffnen</a>`);
+  if (a.pa) c.push(`<span class="chip an">Plan ${a.pa.fertig != null ? esc(a.pa.fertig) + '/' : ''}${esc(a.pa.blaetter ?? 0)}</span>`);
+  if (a.tu) c.push(`<span class="chip an">Türen ${esc(a.tu.anzahl ?? 0)}</span>`);
+  return c.join('');
+}
+function zeichne(){
+  if (BETA_AKTIV) return window.BETA && BETA.zeichne();
+  const h = location.hash, mA = h.match(/^#auftrag=(.+)$/), archiv = h === '#archiv';
+  const nr = mA ? decodeURIComponent(mA[1]) : null;
+  $('#ablage').appendChild($('#upload'));   // Upload-Bereich parken, bevor die Auftragsseite neu gezeichnet wird
+  $('#listenSeite').hidden = !!nr; $('#detail').hidden = !nr;
+  if (nr) return zeichneAuftrag(nr);
+  zeichneListe(archiv);
+}
+function zeichneListe(archiv){
+  if (archiv === undefined) return zeichne();
+  const q = $('#q').value.trim().toLowerCase(), alle = alleAuftraege(), nArchiv = alle.filter(a => a.archiv).length;
+  $('#listH').textContent = archiv ? 'Archiv' : 'Aufträge'; $('#zurListe').hidden = !archiv;
+  $('#archivBtn').hidden = archiv; $('#archivBtn').textContent = 'Archiv' + (nArchiv ? ' (' + nArchiv + ')' : '');
+  $('#neuBtn').hidden = archiv || S.rolle !== 'planung'; if (archiv) $('#neuCard').hidden = true;
+  const liste = alle.filter(a => !!a.archiv === !!archiv).filter(a => !q || [a.nr, a.titel, a.kunde].join(' ').toLowerCase().includes(q));
+  $('#list').innerHTML = liste.map(a => `<div class="card job zeile" data-auftrag="${esc(a.nr)}" role="link" tabindex="0" aria-label="Auftrag ${esc(a.nr)} öffnen">
+      <div class="nr">${esc(a.nr)}</div><div class="tt">${esc(a.titel || '–')}</div><div class="chips">${chips(a)}</div>
+      ${a.kunde ? `<div class="meta">${esc(a.kunde)}</div>` : ''}</div>`).join('')
+    || `<div class="card empty">${q ? 'Kein Auftrag gefunden.' : archiv ? 'Keine archivierten Aufträge.' : (S.rolle === 'planung' ? 'Noch keine Aufträge. Oben «+ Auftrag anlegen».' : 'Noch keine Aufträge vorhanden.')}</div>`;
+}
+// Upload-Bereich (DWG + STK) in einen Platz der Auftragsseite hängen – auch von der Beta-Seite benutzt
+function uploadEinbetten(platz, nr, titel, kunde){
+  platz.appendChild($('#upload'));
+  if (S.upNr !== nr) { S.upNr = nr; $('#fNr').value = nr; $('#fTitel').value = titel || ''; $('#fKunde').value = kunde || ''; $('#upMsg').textContent = ''; if (!laeuft) $('#steps').hidden = true; pruefeBereit(); }
+  $('#fNr').readOnly = true;
+}
+function zeichneAuftrag(nr){
+  const a = alleAuftraege().find(x => x.nr === nr) || {nr, titel: '', kunde: ''}, j = a.job, pl = S.rolle === 'planung', enr = esc(encodeURIComponent(nr));
+  const link = new URL(encodeURIComponent(nr) + '/', location.href).href;
+  $('#detail').innerHTML = `<div class="kopf2"><button class="btn" id="zurueck" type="button">‹ ${a.archiv ? 'Archiv' : 'Aufträge'}</button><h2>Auftrag ${esc(nr)}${a.titel ? ' · ' + esc(a.titel) : ''}</h2></div>
+    ${a.kunde ? `<p class="info" style="margin:-6px 0 12px;color:var(--muted)">${esc(a.kunde)}</p>` : ''}
+    ${a.archiv ? '<div class="archivband">Archiviert – erscheint nicht in der Liste der aktiven Aufträge.</div>' : ''}
+    <div class="card block"><h3>3D-Ansicht</h3>
+      ${j ? `<p class="info">Planstand ${esc(j.stand || '–')} · ${esc(j.teile ?? '?')} Teile</p>
+        <div class="acts"><a class="btn primary" href="${enr}/">3D öffnen</a><button class="btn" type="button" data-copy="${esc(link)}">Link kopieren</button>
+        ${pl ? `<button class="btn" type="button" data-csv="${esc(nr)}">Positionsliste (CSV)</button>` : ''}
+        ${S.beta && S.token ? `<a class="btn" href="${enr}/#kontrolle">Aufmass-Hilfe (Beta)</a>` : ''}${S.beta ? `<a class="btn" href="${enr}/#ar">AR (Beta)</a>` : ''}</div>`
+      : `<p class="info">Noch keine 3D-Ansicht.${pl ? ' Unten DWG und STK hochladen.' : ''}</p>`}
+      ${a.run ? `<p class="info" style="margin-top:10px">${a.run.status === 'completed' ? `<span class="badge fail">Fehler beim Erzeugen</span> <a href="${esc(a.run.url)}" target="_blank" rel="noopener">Details auf GitHub</a>` : '<span class="badge run">Wird erzeugt …</span> gestartet ' + esc(fmtDate(a.run.start))}</p>` : ''}</div>
+    ${pl ? `<div class="card block"><h3>${j ? 'Neuen Planstand hochladen' : 'Planstand hochladen (DWG + STK)'}</h3><div id="upPlatz"></div></div>
+    <div class="card block"><h3>Aufmass</h3><div class="acts">
+      <a class="btn${a.pa ? ' primary' : ''}" href="planaufmass.html?nr=${enr}&amp;titel=${esc(encodeURIComponent(a.titel))}">Planaufmass${a.pa ? ` · ${a.pa.fertig != null ? esc(a.pa.fertig) + ' von ' : ''}${esc(a.pa.blaetter ?? 0)} Blättern${a.pa.fertig != null ? ' abgeschlossen' : ''}` : ''}</a>
+      <a class="btn${a.tu ? ' primary' : ''}" href="tueren.html?nr=${enr}&amp;titel=${esc(encodeURIComponent(a.titel))}&amp;kunde=${esc(encodeURIComponent(a.kunde))}">Türaufmass${a.tu ? ` · ${esc(a.tu.anzahl ?? 0)} Türen` : ''}</a></div></div>
+    <div class="card block"><h3>Angaben</h3>
+      <div class="grid" style="margin-bottom:10px"><div><label for="dTitel">Objekt</label><input class="field" id="dTitel" value="${esc(a.titel)}"></div>
+        <div><label for="dKunde">Kunde</label><input class="field" id="dKunde" value="${esc(a.kunde)}"></div></div>
+      <div class="acts"><button class="btn" type="button" id="dSpeichern">Angaben speichern</button>
+        <button class="btn" type="button" id="dArchiv">${a.archiv ? 'Wieder aktiv machen' : 'Archivieren'}</button></div></div>` : ''}`;
+  $('#zurueck').onclick = () => { location.hash = a.archiv ? '#archiv' : ''; };
+  if (!pl) return;
+  uploadEinbetten($('#upPlatz'), nr, a.titel, a.kunde);
+  $('#dSpeichern').onclick = () => speichereUeb(nr, {titel: $('#dTitel').value.trim(), kunde: $('#dKunde').value.trim()});
+  $('#dArchiv').onclick = () => { const neu = !a.archiv; if (neu && !confirm('Auftrag ' + nr + ' archivieren?')) return;
+    speichereUeb(nr, {archiv: neu, titel: a.titel, kunde: a.kunde}, true); location.hash = neu ? '' : '#auftrag=' + encodeURIComponent(nr); };
+}
+addEventListener('hashchange', () => { if (!$('#app').hidden) { zeichne(); scrollTo(0, 0); } });
+$('#q').addEventListener('input', () => zeichne());
+$('#archivBtn').addEventListener('click', () => { location.hash = '#archiv'; });
+$('#zurListe').addEventListener('click', () => { location.hash = ''; });
+$('#list').addEventListener('click', ev => { if (ev.target.closest('a,button')) return; const k = ev.target.closest('[data-auftrag]'); if (k) location.hash = '#auftrag=' + encodeURIComponent(k.dataset.auftrag); });
+$('#list').addEventListener('keydown', ev => { const k = ev.target.closest('[data-auftrag]'); if (k && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); location.hash = '#auftrag=' + encodeURIComponent(k.dataset.auftrag); } });
+$('#neuBtn').addEventListener('click', () => { $('#neuCard').hidden = false; $('#neuMsg').textContent = ''; $('#nNr').focus(); });
+$('#neuZu').addEventListener('click', () => { $('#neuCard').hidden = true; });
+$('#neuCard').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const nr = $('#nNr').value.trim().replace(/[^0-9A-Za-z_-]/g, '-').replace(/^-+|-+$/g, '');
+  if (!nr) { $('#neuMsg').textContent = 'Bitte eine gültige Auftragsnummer eingeben.'; return; }
+  const da = alleAuftraege().find(a => a.nr === nr);
+  if (!da || !ueb.auftraege[nr]) speichereUeb(nr, {titel: $('#nTitel').value.trim() || (da && da.titel) || '', kunde: $('#nKunde').value.trim() || (da && da.kunde) || '', archiv: false}, !!(da && da.archiv));
+  else if (da.archiv) speichereUeb(nr, {archiv: false}, true);
+  $('#neuCard').reset(); $('#neuCard').hidden = true; location.hash = '#auftrag=' + encodeURIComponent(nr);
+});
+$('#app').addEventListener('click', async ev => {
+  const c = ev.target.closest('[data-copy]'), v = ev.target.closest('[data-csv]');
+  if (c) { try { await navigator.clipboard.writeText(c.dataset.copy); toast('Link kopiert.'); } catch(e){ prompt('Link:', c.dataset.copy); } }
+  if (v) csvLaden(v.dataset.csv);
+});
+async function csvLaden(nr){
+  try {
+    const enc = await fetchJSON(encodeURIComponent(nr) + '/positionen.json');
+    if (!enc) return toast('Keine Positionsliste vorhanden.');
+    const blob = new Blob([await decrypt(enc, S.ansichtPw)], {type:'text/csv;charset=utf-8'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Positionslinks_' + nr + '.csv';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  } catch(e){ toast('Positionsliste konnte nicht geladen werden.'); }
+}
+
+// ---------- GitHub-API (nur Planung) ----------
+async function gh(method, path, body){
+  for (let versuch = 0; ; versuch++) {
+    const r = await fetch(API + path, {method, headers:{'Authorization':'Bearer ' + S.token, 'Accept':'application/vnd.github+json',
+      'X-GitHub-Api-Version':'2022-11-28', ...(body ? {'Content-Type':'application/json'} : {})}, body: body ? JSON.stringify(body) : undefined});
+    if (r.ok) return r.status === 204 ? null : r.json();
+    if (versuch < 2 && (r.status >= 500 || r.status === 429)) { await sleep(2000 * (versuch + 1)); continue; }
+    let t = ''; try { t = (await r.json()).message || ''; } catch(e){}
+    if (r.status === 401) { store(K_KEY, null); S.token = null; zeigeUploadBereich(); throw new Error('Upload-Schlüssel abgelaufen oder ungültig – bitte neu einfügen.'); }
+    if (r.status === 403 || r.status === 404) throw new Error('Der Upload-Schlüssel hat keinen Zugriff auf ' + S.repo + ' (Berechtigungen prüfen). GitHub: ' + r.status + (t ? ' ' + t : ''));
+    throw new Error('GitHub meldet ' + r.status + (t ? ': ' + t : ''));
+  }
+}
+
+// ---------- Gerät freischalten (Upload-Schlüssel bleibt lokal) ----------
+function zeigeUploadBereich(){
+  const hat = !!S.token;
+  $('#keyCard').hidden = hat; $('#upCard').hidden = !hat;
+}
+$('#keyCard').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const k = $('#keyIn').value.trim(), b = $('#keyBtn'); $('#keyMsg').textContent = '';
+  if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(k)) { $('#keyMsg').textContent = 'Das sieht nicht wie ein GitHub-Schlüssel aus (beginnt mit github_pat_).'; return; }
+  b.disabled = true; b.textContent = 'Wird geprüft …';
+  try {
+    const r = await fetch(API + '/repos/' + S.repo, {headers:{'Authorization':'Bearer ' + k, 'Accept':'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28'}});
+    if (r.status === 401) throw new Error('Schlüssel ungültig oder abgelaufen.');
+    if (!r.ok) throw new Error('Der Schlüssel hat keinen Zugriff auf ' + S.repo + '.');
+    const info = await r.json();
+    if (info.permissions && !info.permissions.push) throw new Error('Der Schlüssel darf in ' + S.repo + ' nicht schreiben (Contents: Read and write).');
+    store(K_KEY, k); S.token = k; $('#keyIn').value = ''; zeigeUploadBereich(); ladeRuns(); startRunTimer(); ladeUeb(); ladeAufmass(); toast('Gerät freigeschaltet.');
+  } catch(e){ $('#keyMsg').textContent = e.message; }
+  finally { b.disabled = false; b.textContent = 'Freischalten'; }
+});
+$('#keyDel').addEventListener('click', () => {
+  if (!confirm('Upload-Schlüssel von diesem Gerät entfernen?')) return;
+  store(K_KEY, null); S.token = null; clearInterval(runTimer); S.runs = []; zeigeUploadBereich(); zeichneListe();
+});
+
+// ---------- Dateien wählen ----------
+let F = {dwg:null, stk:null};
+// Erkennung am Inhalt, nicht an der Endung (CAD+T-Export heisst je nach Einstellung .stk oder .txt;
+// Android graut unbekannte Endungen im Auswahlfenster aus → deshalb auch kein accept-Filter)
+async function art(f){
+  try {
+    const kopf = new Uint8Array(await f.slice(0, 400).arrayBuffer());
+    const txt = new TextDecoder('windows-1252').decode(kopf);
+    if (/^AC10\d\d/.test(txt)) return 'dwg';                                  // AutoCAD-Zeichnung
+    if (/^\s*\{1[\d.]*\}\{[^}]+\}/.test(txt) && /i:class|posnr|key/.test(txt)) return 'stk';   // CAD+T-Stückliste
+  } catch(e){}
+  const m = f.name.toLowerCase().match(/\.(dwg|stk)$/); return m ? m[1] : null;
+}
+async function nimmDateien(list){
+  const unbekannt = [];
+  for (const f of Array.from(list)) { const a = await art(f); if (a) F[a] = f; else unbekannt.push(f.name); }
+  if (unbekannt.length) toast('Nicht erkannt (keine DWG oder STK-Stückliste): ' + unbekannt.join(', '));
+  if (F.stk && !$('#fTitel').value) { $('#fTitel').value = F.stk.name.replace(/\.(stk|txt)$/i, '').replace(/^\d+[_ ]*/, '').replace(/_/g, ' ').trim(); pruefeBereit(); }
+  zeichneDateien();
+}
+function zeichneDateien(){
+  const row = (a, label, opt) => F[a]
+    ? `<li><span class="k">${label}</span><span class="n">${esc(F[a].name)}</span><span class="s">${fmtMB(F[a].size)}</span><button class="x" type="button" data-rm="${a}" aria-label="${label} entfernen">×</button></li>`
+    : `<li class="miss"><span class="k">${label}</span><span class="n">${opt ? 'optional – für Massivholz, KVL, Granit' : 'fehlt noch'}</span></li>`;
+  $('#files').innerHTML = row('dwg', 'DWG') + row('stk', 'STK');
+  pruefeBereit();
+}
+function pruefeBereit(){ $('#upBtn').disabled = !(F.dwg && F.stk && $('#fNr').value.trim() && $('#fTitel').value.trim()) || laeuft; }
+['#fNr', '#fTitel', '#fKunde'].forEach(s => $(s).addEventListener('input', pruefeBereit));
+$('#files').addEventListener('click', ev => { const b = ev.target.closest('[data-rm]'); if (b) { F[b.dataset.rm] = null; zeichneDateien(); } });
+const drop = $('#drop');
+drop.addEventListener('click', () => $('#fileIn').click());
+drop.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); $('#fileIn').click(); } });
+$('#fileIn').addEventListener('change', ev => { nimmDateien(ev.target.files); ev.target.value = ''; });
+['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, ev => { ev.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => drop.addEventListener(t, ev => { ev.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', ev => nimmDateien(ev.dataTransfer.files));
+
+// ---------- Hochladen ----------
+let laeuft = false;
+const STEPS = [['up', 'Dateien hochladen'], ['start', 'Erzeugung starten'], ['build', '3D erzeugen', 'dauert 2–5 Minuten – die Seite darf geschlossen werden'], ['pub', 'Veröffentlichen']];
+let aktSchritt = 'up';
+function zeigeSchritte(akt, info, fail){
+  if (akt !== 'fertig') aktSchritt = akt;
+  const el = $('#steps'); el.hidden = false; let erreicht = false;
+  el.innerHTML = STEPS.map(([k, t, sub]) => {
+    let cls = '';
+    if (k === akt) { cls = fail ? 'fail' : 'on'; erreicht = true; }
+    else if (!erreicht && akt) cls = 'done';
+    if (akt === 'fertig') cls = 'done';
+    const extra = k === akt && info ? info : (cls === 'on' && sub ? sub : '');
+    return `<li class="${cls}"><span class="dot" aria-hidden="true">${cls === 'done' ? '✓' : cls === 'fail' ? '!' : ''}</span><span>${esc(t)}${extra ? '<small>' + extra + '</small>' : ''}</span></li>`;
+  }).join('');
+}
+function b64(blob){
+  return new Promise((ok, err) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => err(r.error); r.readAsDataURL(blob); });
+}
+
+$('#upBtn').addEventListener('click', async () => {
+  const nr = $('#fNr').value.trim().replace(/[^0-9A-Za-z_-]/g, '-').replace(/^-+|-+$/g, '');
+  if (!nr) { $('#upMsg').textContent = 'Bitte eine gültige Auftragsnummer eingeben.'; return; }
+  laeuft = true; pruefeBereit(); $('#upMsg').textContent = ''; aktSchritt = 'up';
+  const repo = '/repos/' + S.repo;
+  try {
+    // 1. Dateien in Teilen als Git-Blobs hochladen
+    const dateien = ['dwg', 'stk'].filter(a => F[a]).map(a => ({art:a, f:F[a]}));
+    const gesamt = dateien.reduce((s, d) => s + d.f.size, 0); let fertig = 0;
+    const tree = [], manifest = [];
+    for (const d of dateien) {
+      const teile = [];
+      for (let o = 0, i = 0; o < d.f.size || (o === 0 && i === 0); o += TEIL, i++) {
+        const stueck = d.f.slice(o, o + TEIL);
+        zeigeSchritte('up', `${fmtMB(fertig)} von ${fmtMB(gesamt)}<div class="bar"><i style="width:${Math.round(100 * fertig / gesamt)}%"></i></div>`);
+        const blob = await gh('POST', repo + '/git/blobs', {content: await b64(stueck), encoding:'base64'});
+        const pfad = `upload/teile/${d.art}.${String(i).padStart(3, '0')}`;
+        tree.push({path:pfad, mode:'100644', type:'blob', sha:blob.sha}); teile.push(pfad);
+        fertig += stueck.size;
+        if (d.f.size === 0) break;
+      }
+      manifest.push({art:d.art, name:d.f.name, groesse:d.f.size, teile});
+    }
+    zeigeSchritte('up', `${fmtMB(gesamt)} von ${fmtMB(gesamt)}<div class="bar"><i style="width:100%"></i></div>`);
+    // 2. Commit auf neuem Branch upload/<nr>-<zeit> (enthält den Code von main + Upload) – startet den Workflow
+    zeigeSchritte('start');
+    const auftrag = {auftrag:$('#fNr').value.trim(), nr, titel:$('#fTitel').value.trim(), kunde:$('#fKunde').value.trim(), dateien:manifest, hochgeladen:new Date().toISOString()};
+    const mb = await gh('POST', repo + '/git/blobs', {content:JSON.stringify(auftrag, null, 2), encoding:'utf-8'});
+    tree.push({path:'upload/auftrag.json', mode:'100644', type:'blob', sha:mb.sha});
+    const main = await gh('GET', repo + '/git/ref/heads/main');
+    const mc = await gh('GET', repo + '/git/commits/' + main.object.sha);
+    const t = await gh('POST', repo + '/git/trees', {base_tree:mc.tree.sha, tree});
+    const c = await gh('POST', repo + '/git/commits', {message:`Upload ${nr}: ${auftrag.titel}`, tree:t.sha, parents:[main.object.sha]});
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+    const branch = `upload/${nr}-${stamp}`;
+    await gh('POST', repo + '/git/refs', {ref:'refs/heads/' + branch, sha:c.sha});
+    F = {dwg:null, stk:null}; zeichneDateien();
+    // 3. Auf den Lauf warten
+    await verfolge(branch, auftrag);
+  } catch(e) {
+    zeigeSchritte(aktSchritt, esc(e.message), true);
+    $('#upMsg').textContent = e.message;
+  } finally { laeuft = false; pruefeBereit(); }
+});
+
+async function verfolge(branch, auftrag){
+  const repo = '/repos/' + S.repo; const t0 = Date.now(); let run = null;
+  zeigeSchritte('build');
+  while (Date.now() - t0 < 45 * 60000) {
+    await sleep(run ? 10000 : 5000);
+    const r = await gh('GET', repo + '/actions/runs?branch=' + encodeURIComponent(branch) + '&per_page=1');
+    run = r.workflow_runs && r.workflow_runs[0];
+    if (!run) { if (Date.now() - t0 > 120000) throw new Error('Die Erzeugung ist nicht gestartet. Ist der Workflow im Repo vorhanden und Actions aktiviert?'); continue; }
+    const min = Math.max(0, Math.round((Date.now() - new Date(run.created_at)) / 60000));
+    if (run.status !== 'completed') { zeigeSchritte('build', `läuft seit ${min} Min. – die Seite darf geschlossen werden`); continue; }
+    if (run.conclusion !== 'success') {
+      zeigeSchritte('build', `Fehler. <a href="${esc(run.html_url)}" target="_blank" rel="noopener">Details auf GitHub</a>`, true);
+      ladeRuns(); return;
+    }
+    break;
+  }
+  // Beta-Testumgebung (…/3d-beta/): erzeugt wird in der Produktion → Beta-Daten nachführen lassen, dann wie gewohnt warten
+  if (BETA_AKTIV && window.BETA && BETA.nachUpload) { try { zeigeSchritte('pub', 'Beta-Seite wird nachgeführt …'); await BETA.nachUpload(); } catch(e){} }
+  // 4. Warten, bis GitHub Pages die neue Liste ausliefert
+  zeigeSchritte('pub', 'GitHub Pages braucht meist unter 1 Minute');
+  const seit = auftrag.hochgeladen;
+  for (let i = 0; i < 40; i++) {
+    await ladeJobs();
+    const j = S.jobs.find(j => j.nr === auftrag.nr);
+    if (j && j.hochgeladen === seit) {
+      zeigeSchritte('fertig');
+      $('#steps').insertAdjacentHTML('beforeend', `<li class="done"><span class="dot" aria-hidden="true">✓</span><span>Fertig – <a href="${esc(encodeURIComponent(auftrag.nr))}/">3D öffnen</a></span></li>`);
+      ladeRuns(); return;
+    }
+    await sleep(15000);
+  }
+  zeigeSchritte('pub', 'Dauert länger als üblich – Seite später neu laden.', true);
+}
+
+// Laufende/fehlgeschlagene Erzeugungen der letzten 24 h (nur Planung)
+let runTimer;
+function startRunTimer(){ clearInterval(runTimer); runTimer = setInterval(() => { if (!document.hidden) ladeRuns(); }, 30000); }
+async function ladeRuns(){
+  if (S.rolle !== 'planung' || !S.token) return;
+  try {
+    const r = await gh('GET', '/repos/' + S.repo + '/actions/runs?per_page=20&event=push');
+    const grenze = Date.now() - 24 * 3600000; const neu = [];
+    for (const w of r.workflow_runs || []) {
+      if (!String(w.head_branch).startsWith('upload/') || new Date(w.created_at) < grenze) continue;
+      const nr = w.head_branch.slice(7).replace(/-\d{8}-\d{6}$/, '');
+      if (neu.some(x => x.nr === nr)) continue;           // nur der neueste Lauf je Auftrag
+      neu.push({nr, titel:(w.display_title || '').replace(/^Upload [^:]*:\s*/, ''), status:w.status, conclusion:w.conclusion, start:w.created_at, url:w.html_url});
+    }
+    const vorher = JSON.stringify(S.runs); S.runs = neu;
+    if (JSON.stringify(neu) !== vorher) { if (neu.some(x => x.status === 'completed' && x.conclusion === 'success')) await ladeJobs(); else zeichneListe(); }
+  } catch(e){}
+}
+
+// ---------- Als App installieren (Vollbild) ----------
+// Android/PC-Chrome: Installieren-Knopf (beforeinstallprompt). iPhone: Hinweis «Teilen → Zum Home-Bildschirm».
+const ALS_APP = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let installEvt = null;
+function zeigeTipp(){
+  if (ALS_APP || load('tipp-app-weg')) return;
+  if (installEvt) { $('#tippTxt').textContent = 'Ohne Browserleisten, mit eigenem Symbol.'; $('#tippBtn').hidden = false; $('#tipp').hidden = false; }
+  else if (IOS) { $('#tippTxt').textContent = 'Unten auf «Teilen» tippen, dann «Zum Home-Bildschirm».'; $('#tippBtn').hidden = true; $('#tipp').hidden = false; }
+}
+addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); installEvt = ev; if (!$('#app').hidden) zeigeTipp(); });
+$('#tippBtn').addEventListener('click', async () => { if (!installEvt) return; installEvt.prompt(); try { await installEvt.userChoice; } catch(e){} installEvt = null; $('#tipp').hidden = true; });
+$('#tippZu').addEventListener('click', () => { store('tipp-app-weg', '1'); $('#tipp').hidden = true; });
+addEventListener('appinstalled', () => { $('#tipp').hidden = true; });
+
+// ---------- Schnittstelle für die Beta-Oberfläche (beta.js) ----------
+const WERKSTATT = {
+  S: () => S, alleAuftraege, speichereUeb, holeKontrolle, gh, fetchJSON, decrypt, b64utf8, utf8b64, sleep, fmtDate,
+  ladeJobs, ladeUeb, ladeAufmass, ladeRuns, uploadEinbetten, csvLaden, abmelden,
+  scannen: () => window.Scanner && Scanner.open(scanErgebnis), hatScanner: () => !!window.Scanner,
+  uploadLaeuft: () => laeuft,
+};
+// Beta-Testumgebung (…/3d-beta/, Branch «beta»): im Login kennzeichnen
+if (/\/3d-beta\//.test(location.pathname)) { const b = document.querySelector('#login .brand'); if (b) b.textContent += ' · Testumgebung (Beta)'; document.title = '3D-Werkstatt Beta'; }
+zeichneDateien();
+start();
+})();
+</script>
+<script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));   // offline-fähig</script>
+</body>
+</html>

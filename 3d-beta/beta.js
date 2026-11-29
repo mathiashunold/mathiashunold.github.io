@@ -1,0 +1,733 @@
+/* Beta-Oberfläche der 3D-Werkstatt (Wunsch Mathias 29.11.2026, Etappe 1)
+   Wird von index.html nur nach Anmeldung mit dem Beta-Passwort geladen (BETA.start(WERKSTATT)); Planung und Werkstatt behalten die alte Seite.
+   Nutzt die Funktionen der Übersicht (Aufträge laden, Upload DWG + STK, Archiv, Scanner) über die Schnittstelle W.
+   Eigene Daten im privaten Repo, Branch «kontrolle» (gleiches Muster wie Tür-/Planaufmass, Zusammenführen nach «zeit»):
+     tickets/tickets.json        Tickets {v, tickets: {id: {...}}}, Fotos unter tickets/fotos/<id>-<n>.jpg
+     verwaltung/firma.json       Firma, Adresse, Akzentfarbe, Logos (Data-URL, max. 600 px)
+     verwaltung/rechte.json      Gruppen × Module (gespeichert, steuert noch nichts – wirkt mit den persönlichen Logins)
+   Phase und Projektleitung je Auftrag stehen in uebersicht/auftraege.json (Felder phase, pl) – die alte Seite ignoriert sie. */
+(function(){
+'use strict';
+const API = 'https://api.github.com';
+let W = null, root = null, letzteRoute = null, fernGeladen = false, nachModal = false;
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const PFEIL = '<svg width="26" height="10" viewBox="0 0 26 10" aria-hidden="true"><path d="M0 5h24M20 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
+const ls = {
+  get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
+  set(k, v){ try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch(e){} },
+  json(k, d){ try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch(e){ return d; } },
+};
+const jetztIso = () => new Date().toISOString();
+const neueId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+function kurz(iso){
+  if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return String(iso);
+  const tag = d.toDateString() === new Date().toDateString() ? 'heute' : d.toLocaleDateString('de-CH', {day:'2-digit', month:'2-digit', year:'2-digit'});
+  return tag + ' ' + d.toLocaleTimeString('de-CH', {hour:'2-digit', minute:'2-digit'});
+}
+const repoBereit = () => { const s = W.S(); return !!(s.token && s.repo); };
+const BETA_SEITE = /\/3d-beta\//.test(location.pathname);   // separate Testumgebung …/3d-beta/ (Branch «beta»)
+function toast(t){ const el = $('#b-toast'); if (!el) return; el.textContent = t; el.classList.add('an'); clearTimeout(toast.z); toast.z = setTimeout(() => el.classList.remove('an'), 3500); }
+function modal(html){ const m = $('#b-modal'); m.innerHTML = '<div class="modal-box">' + html + '</div>'; m.classList.add('offen'); const f = $('input:not([type=radio]):not([type=checkbox]):not([type=file]),textarea,select', m); if (f) f.focus(); }
+function modalZu(){ const m = $('#b-modal'); if (!m) return; m.classList.remove('offen'); m.innerHTML = ''; if (nachModal) { nachModal = false; zeichne(); } }
+const modalOffen = () => $('#b-modal') && $('#b-modal').classList.contains('offen');
+
+// ---------- Firma, Logo, helle/dunkle Ansicht ----------
+const FIRMA_STANDARD = {name:'Schreinerei Schönmann AG', adresse:'Spinnereistrasse 4 · 8135 Langnau am Albis', akzent:'#8E7861', logoHell:'', logoDunkel:'', zeit:''};
+const LOGO_DATEI = {hell:'logo-hell.png', dunkel:'logo-dunkel.png'};     // Standard-Logos (web/), leer = Standard
+let FIRMA = Object.assign({}, FIRMA_STANDARD, ls.json('beta-firma', {}));
+let THEMA = ls.get('beta-thema') || 'hell';
+let ENTWURF = null;
+const logoVon = (f, art) => f[art === 'dunkel' ? 'logoDunkel' : 'logoHell'] || LOGO_DATEI[art];
+function hexRgb(h){ h = String(h || '#8E7861').replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); const n = parseInt(h, 16) || 0; return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+function mischen(a, b, t){ const x = hexRgb(a), y = hexRgb(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join(''); }
+function firmaAnwenden(){
+  const d = THEMA === 'dunkel', a = FIRMA.akzent || FIRMA_STANDARD.akzent, r = document.documentElement;
+  r.dataset.bthema = THEMA;
+  r.style.setProperty('--b-akzent', a);
+  r.style.setProperty('--b-akzent-text', d ? mischen(a, '#ffffff', .38) : mischen(a, '#000000', .28));
+  r.style.setProperty('--b-knopf', d ? a : mischen(a, '#000000', .15));
+  r.style.setProperty('--b-linie2', d ? mischen(a, '#000000', .55) : mischen(a, '#ffffff', .58));
+  const img = $('#b-logo'); if (img) img.src = logoVon(FIRMA, d ? 'dunkel' : 'hell');
+  $$('[data-firma-name]').forEach(e => e.textContent = FIRMA.name);
+  const t = $('#b-thema'); if (t) { t.textContent = d ? '☀' : '☾'; t.title = d ? 'Helle Ansicht' : 'Dunkle Ansicht'; }
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = d ? '#000000' : '#ffffff';
+}
+
+// ---------- Speichern im Branch «kontrolle» ----------
+async function kontrolleSchreiben(pfad, lokal, misch, nachricht){
+  for (let v = 0; v < 4; v++) {
+    try {
+      const f = await W.holeKontrolle(pfad);
+      const neu = misch(f.d, lokal);
+      await W.gh('PUT', '/repos/' + W.S().repo + '/contents/' + pfad, {message:nachricht, content:W.b64utf8(JSON.stringify(neu, null, 1)), branch:'kontrolle', ...(f.sha ? {sha:f.sha} : {})});
+      return neu;
+    } catch(e){ if (v === 3) throw e; await W.sleep(1200 * (v + 1)); }
+  }
+}
+const blobB64 = b => new Promise((ok, nein) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => nein(r.error); r.readAsDataURL(b); });
+async function dateiSchreiben(pfad, blob, nachricht){
+  return W.gh('PUT', '/repos/' + W.S().repo + '/contents/' + pfad, {message:nachricht, content:await blobB64(blob), branch:'kontrolle'});
+}
+const fotoCache = {};
+async function fotoUrl(pfad){
+  if (fotoCache[pfad]) return fotoCache[pfad];
+  const s = W.S();
+  const r = await fetch(`${API}/repos/${s.repo}/contents/${pfad}?ref=kontrolle`, {headers:{Authorization:'Bearer ' + s.token, Accept:'application/vnd.github.raw'}});
+  if (!r.ok) throw new Error('GitHub ' + r.status);
+  return fotoCache[pfad] = URL.createObjectURL(await r.blob());
+}
+async function bildVerkleinern(datei, max, art, q){
+  const url = URL.createObjectURL(datei);
+  try {
+    const img = await new Promise((ok, nein) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => nein(new Error('Bild nicht lesbar')); i.src = url; });
+    const s = Math.min(1, max / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.naturalWidth * s)); c.height = Math.max(1, Math.round(img.naturalHeight * s));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return {img, c, blob:await new Promise(ok => c.toBlob(ok, art || 'image/jpeg', q || .82))};
+  } finally { URL.revokeObjectURL(url); }
+}
+
+// ---------- Daten aus der Übersicht ----------
+const PHASEN = ['Aufmass','Planung','Kunde','Produktion','Abgeschlossen'];
+function phase(a){
+  if (a.m && a.m.phase != null && a.m.phase !== '') return Math.max(0, Math.min(4, +a.m.phase));
+  if (a.archiv) return 4;
+  return a.job ? 1 : 0;
+}
+const auftraege = () => W.alleAuftraege();
+const auftrag = nr => auftraege().find(a => a.nr === nr) || {nr, titel:'', kunde:''};
+const pl = a => (a.m && a.m.pl) || '';
+const ticketsZu = nr => alleTickets().filter(t => new RegExp('(^|\\D)' + String(nr).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\D|$)').test(t.bezug || ''));
+const phasenHtml = p => `<span class="phasen" title="${PHASEN[p]}">${PHASEN.map((_, i) => `<i class="${i < p ? 'fertig' : i === p ? 'jetzt' : ''}"></i>`).join('')}</span>`;
+function chipsAuftrag(a, mitLink){
+  const c = [];
+  if (a.run) c.push(a.run.status === 'completed' ? '<span class="bchip fehler">Fehler beim Erzeugen</span>' : '<span class="bchip pruefen">3D wird erzeugt …</span>');
+  if (a.job) c.push(mitLink ? `<a class="bchip" href="${esc(encodeURIComponent(a.nr))}/">3D öffnen</a>` : '<span class="bchip akzent">3D</span>');
+  if (a.pa) c.push(`<span class="bchip">Plan ${a.pa.fertig != null ? esc(a.pa.fertig) + '/' : ''}${esc(a.pa.blaetter ?? 0)}</span>`);
+  if (a.tu) c.push(`<span class="bchip">Türen ${esc(a.tu.anzahl ?? 0)}</span>`);
+  const t = ticketsZu(a.nr).filter(x => AKTIV.includes(x.status)).length;
+  if (t) c.push(`<span class="bchip fehler">${t} Ticket${t > 1 ? 's' : ''}</span>`);
+  return c.join('');
+}
+function seitenkopf(ueber, titel, rechts, brot, meta){
+  return `<div class="seitenkopf"><div>${brot ? `<div class="brot">${brot}</div>` : ''}<div class="ueber">${ueber}</div><h1>${titel}</h1>${meta ? `<div class="meta">${meta}</div>` : ''}</div>${rechts ? `<div class="rechts">${rechts}</div>` : ''}</div>`;
+}
+const keinRepoHinweis = () => repoBereit() ? '' : '<div class="hilfebox warn">Dieses Gerät ist noch nicht freigeschaltet – Speichern im Repo geht erst mit dem Upload-Schlüssel (Verwaltung → Gerät).</div>';
+
+// ---------- Aufbau, Navigation, Router ----------
+const NAV = [['', 'Übersicht'], ['auftraege', 'Aufträge'], ['aufmass', 'Aufmass'], ['tickets', 'Tickets'], ['verwaltung', 'Verwaltung']];
+function aufbauen(){
+  document.documentElement.classList.add('beta');
+  if (!$('#b-schriften')) document.head.insertAdjacentHTML('beforeend', '<link id="b-schriften" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Khand:wght@400;500;600&family=Roboto:wght@300;400;500;700&display=swap">');
+  root = document.createElement('div'); root.id = 'beta';
+  root.innerHTML = `
+  <header id="b-kopf">
+    <a class="logo" href="#/" aria-label="Zur Übersicht"><img id="b-logo" alt="Firmenlogo"><span class="marke">BETA</span></a>
+    <nav id="b-nav" aria-label="Hauptnavigation"></nav>
+    <div class="rechts">
+      <button class="icon-knopf" id="b-thema" type="button" data-a="thema" aria-label="Helle oder dunkle Ansicht">☾</button>
+      <button class="textknopf" id="b-abmelden" type="button" data-a="abmelden">Abmelden</button>
+      <button class="icon-knopf" id="b-burger" type="button" data-a="menu" aria-label="Menü">☰</button>
+    </div>
+  </header>
+  <main id="b-app"></main>
+  <footer id="b-fuss"><span>© ${new Date().getFullYear()} <span data-firma-name></span> · 3D-Werkstatt</span><span>${BETA_SEITE ? 'Testumgebung (Beta) – Daten wie Produktion · <button class="textknopf" type="button" data-a="beta-sync">Beta-Daten aktualisieren</button>' : 'Beta – neue Oberfläche, Etappe 1'} · <button class="textknopf" type="button" data-a="abmelden">Abmelden</button></span></footer>
+  <button class="knopf ticket-knopf" type="button" data-a="ticket-neu" aria-label="Ticket melden" title="Fehler oder Wunsch melden"><b>!</b><span class="tk-t">Ticket melden</span></button>
+  <div id="b-modal" role="dialog" aria-modal="true"></div>
+  <div id="b-toast" role="status" aria-live="polite"></div>`;
+  document.body.appendChild(root);
+  root.addEventListener('click', klick);
+  root.addEventListener('submit', absenden);
+  root.addEventListener('input', eingabe);
+  root.addEventListener('change', aenderung);
+  root.addEventListener('keydown', ev => { if (ev.key === 'Escape' && modalOffen()) modalZu(); });
+}
+function navZeichnen(name){
+  const offen = alleTickets().filter(t => AKTIV.includes(t.status)).length;
+  $('#b-nav').innerHTML = NAV.map(([r, t]) => `<a href="#/${r}" class="${r === name || (name === 'auftrag' && r === 'auftraege') ? 'an' : ''}">${t}${r === 'tickets' && offen ? `<span class="zahl">${offen}</span>` : ''}</a>`).join('');
+}
+function aktuell(){
+  const h = location.hash;
+  if (!h.startsWith('#/')) return {name:'', args:[], q:new URLSearchParams()};
+  const [p, q] = h.slice(2).split('?');
+  const t = p.split('/').filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch(e){ return x; } });
+  return {name:t[0] || '', args:t.slice(1), q:new URLSearchParams(q || '')};
+}
+const SEITEN = {'':seiteUebersicht, auftraege:seiteAuftraege, auftrag:seiteAuftrag, aufmass:seiteAufmass, tickets:seiteTickets, verwaltung:seiteVerwaltung};
+function uploadParken(){ const up = document.getElementById('upload'), ab = document.getElementById('ablage'); if (up && ab && root && root.contains(up)) ab.appendChild(up); }
+function render(neu){
+  if (!root) return;
+  const r = aktuell(); if (!(r.name in SEITEN)) r.name = '';
+  uploadParken();
+  $('#b-nav').classList.remove('offen');
+  navZeichnen(r.name);
+  SEITEN[r.name](r.args, r.q);
+  firmaAnwenden();
+  if (neu) window.scrollTo(0, 0);
+}
+function route(){ modalZu(); const k = location.hash; render(k !== letzteRoute); letzteRoute = k; }
+// Neu zeichnen, wenn die Übersicht neue Daten hat – nicht während einer Eingabe oder bei offenem Fenster
+function zeichne(){
+  if (!root) return;
+  if (repoBereit() && !fernGeladen) fernLaden();
+  if (modalOffen()) { nachModal = true; return; }
+  const ae = document.activeElement;
+  if (ae && root.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && !(ae.closest && ae.closest('#upload'))) return;
+  render(false);
+}
+async function fernLaden(){
+  fernGeladen = true;
+  await Promise.all([
+    W.holeKontrolle(T_PFAD).then(f => { if (f.d) { TICKETS = ticketsMischen(f.d, TICKETS); ls.set('beta-tickets', JSON.stringify(TICKETS)); } }).catch(() => {}),
+    W.holeKontrolle('verwaltung/firma.json').then(f => { if (f.d && String(f.d.zeit || '') > String(FIRMA.zeit || '')) { FIRMA = Object.assign({}, FIRMA_STANDARD, f.d); ls.set('beta-firma', JSON.stringify(FIRMA)); } }).catch(() => {}),
+    W.holeKontrolle('verwaltung/rechte.json').then(f => { if (f.d && String(f.d.zeit || '') > String(RECHTE.zeit || '')) { RECHTE = f.d; ls.set('beta-rechte', JSON.stringify(RECHTE)); } }).catch(() => {}),
+  ]);
+  zeichne();
+}
+
+// ====================================================================
+// Seiten
+// ====================================================================
+
+// ---------- Übersicht: nur aktuelle Aufträge ----------
+let SUCHE = {uebersicht:'', auftraege:'', tickets:''};
+function seiteUebersicht(){
+  const liste = auftraege().filter(a => !a.archiv && phase(a) < 4);
+  const q = SUCHE.uebersicht.toLowerCase();
+  $('#b-app').innerHTML = `<div class="bw">
+  ${seitenkopf('Übersicht', 'Aktuelle Aufträge', `${W.hatScanner() ? '<button class="knopf" type="button" data-a="scannen">Etikett scannen</button>' : ''}<button class="knopf leer" type="button" data-a="auftrag-neu">+ Auftrag</button>`)}
+  ${keinRepoHinweis()}
+  <div class="zwischen" style="margin-bottom:16px"><span class="matt klein">${liste.length} Aufträge in Arbeit</span>
+    <input class="eingabe suche" type="search" placeholder="Suchen: Nr., Objekt, Kunde" data-suche="uebersicht" value="${esc(SUCHE.uebersicht)}" aria-label="Aufträge suchen"></div>
+  <div class="raster r3" id="b-liste">${liste.map(a => {
+    const p = phase(a), txt = (a.nr + ' ' + a.titel + ' ' + a.kunde + ' ' + pl(a)).toLowerCase();
+    return `<div class="karte klickbar ak" data-href="#/auftrag/${esc(encodeURIComponent(a.nr))}" data-text="${esc(txt)}" ${q && !txt.includes(q) ? 'hidden' : ''}>
+      <div class="zwischen"><span class="anr">${esc(a.nr)}</span>${phasenHtml(p)}</div>
+      <div><div class="obj">${esc(a.titel || '–')}</div><div class="klein matt">${esc(a.kunde || '')}${a.kunde && pl(a) ? ' · ' : ''}${pl(a) ? 'Projektleitung ' + esc(pl(a)) : ''}</div></div>
+      <div class="zeile">${chipsAuftrag(a, true) || '<span class="bchip matt">noch nichts erfasst</span>'}</div>
+      <div class="fuss"><span class="klein"><b>${PHASEN[p]}</b></span><span class="matt">→</span></div></div>`; }).join('') || '<div class="leerhinweis">Keine aktuellen Aufträge. Oben «+ Auftrag».</div>'}</div>
+  <p class="klein" style="margin-top:18px"><a href="#/auftraege">Alle Aufträge und Archiv →</a></p></div>`;
+}
+
+// ---------- Aufträge (Liste, Archiv) ----------
+let AUFTR_FILTER = 'aktiv';
+function seiteAuftraege(){
+  const liste = auftraege().filter(a => AUFTR_FILTER === 'alle' ? true : AUFTR_FILTER === 'archiv' ? a.archiv : !a.archiv);
+  const q = SUCHE.auftraege.toLowerCase();
+  $('#b-app').innerHTML = `<div class="bw">
+  ${seitenkopf('Aufträge', 'Alle Aufträge', '<button class="knopf" type="button" data-a="auftrag-neu">+ Auftrag</button>')}
+  <div class="zwischen" style="margin-bottom:16px">
+    <div class="filter">${[['aktiv','Aktiv'],['archiv','Archiv'],['alle','Alle']].map(f => `<button type="button" class="${AUFTR_FILTER === f[0] ? 'an' : ''}" data-a="auftr-filter" data-wert="${f[0]}">${f[1]}</button>`).join('')}</div>
+    <input class="eingabe suche" type="search" placeholder="Suchen: Nr., Objekt, Kunde" data-suche="auftraege" value="${esc(SUCHE.auftraege)}" aria-label="Aufträge suchen">
+  </div>
+  <div class="tw"><table class="tabelle"><thead><tr><th>Nr.</th><th>Objekt / Kunde</th><th>Projektleitung</th><th>Phase</th><th>Stand</th><th></th></tr></thead>
+    <tbody id="b-liste">${liste.map(a => { const txt = (a.nr + ' ' + a.titel + ' ' + a.kunde + ' ' + pl(a)).toLowerCase();
+      return `<tr class="klickbar" data-href="#/auftrag/${esc(encodeURIComponent(a.nr))}" data-text="${esc(txt)}" ${q && !txt.includes(q) ? 'hidden' : ''}>
+      <td class="tnr">${esc(a.nr)}</td><td><span style="color:var(--b-stark)">${esc(a.titel || '–')}</span><div class="sehrklein matt">${esc(a.kunde || '')}</div></td>
+      <td class="klein">${esc(pl(a)) || '<span class="matt">–</span>'}</td><td>${phasenHtml(phase(a))}<div class="sehrklein matt">${a.archiv ? 'Archiv' : PHASEN[phase(a)]}</div></td>
+      <td><div class="zeile">${chipsAuftrag(a, false)}</div></td><td class="re matt">→</td></tr>`; }).join('') ||
+      `<tr><td colspan="6" class="matt" style="text-align:center;padding:28px">${AUFTR_FILTER === 'archiv' ? 'Keine archivierten Aufträge.' : 'Keine Aufträge.'}</td></tr>`}</tbody></table></div></div>`;
+}
+
+// ---------- Auftrag ----------
+function seiteAuftrag(args){
+  const nr = args[0] || '', a = auftrag(nr), j = a.job, s = W.S(), p = phase(a), enr = esc(encodeURIComponent(nr));
+  const link = new URL(encodeURIComponent(nr) + '/', location.href).href;
+  const tickets = ticketsZu(nr).sort(ticketSort);
+  $('#b-app').innerHTML = `<div class="bw">
+  ${seitenkopf('Auftrag ' + esc(nr), esc(a.titel || 'Ohne Objekt'), j ? `<a class="knopf" href="${enr}/">3D öffnen ${PFEIL}</a>` : '',
+    `<a href="#/auftraege">Aufträge</a> / ${esc(nr)}`,
+    `${a.kunde ? `<span>${esc(a.kunde)}</span>` : ''}${pl(a) ? `<span>Projektleitung ${esc(pl(a))}</span>` : ''}${a.archiv ? '<span class="bchip pruefen">Archiviert</span>' : ''}`)}
+  <div class="stepper" role="group" aria-label="Phase des Auftrags">${PHASEN.map((x, i) => `<button type="button" class="${i < p ? 'fertig' : i === p ? 'jetzt' : ''}" data-a="phase" data-nr="${esc(nr)}" data-wert="${i}" aria-pressed="${i === p}">
+    <span class="n">0${i + 1}</span><span class="t">${x}</span><span class="u">${i < p ? 'erledigt' : i === p ? 'jetzt' : 'offen'}</span></button>`).join('')}</div>
+  <div class="raster r2">
+    <div class="karte"><h3>3D-Ansicht</h3>
+      ${j ? `<p>Planstand ${esc(j.stand || '–')} · ${esc(j.teile ?? '?')} Teile${j.beschlaege ? ' · ' + esc(j.beschlaege) + ' Beschläge' : ''}</p>
+        <p class="klein matt">Erzeugt ${esc(W.fmtDate(j.hochgeladen || j.aktualisiert))}. Teil antippen zeigt Masse, Material und Bearbeitungen.</p>
+        <div class="kfuss"><a class="knopf klein" href="${enr}/">3D öffnen</a><button class="knopf klein leer" type="button" data-a="kopieren" data-wert="${esc(link)}">Link kopieren</button>
+        <button class="knopf klein leer" type="button" data-a="csv" data-nr="${esc(nr)}">Positionsliste (CSV)</button>
+        ${s.token ? `<a class="knopf klein leer" href="${enr}/#kontrolle">Aufmass-Hilfe</a>` : ''}<a class="knopf klein leer" href="${enr}/#ar">AR</a></div>`
+      : '<p class="matt">Noch keine 3D-Ansicht. Unten DWG und STK hochladen.</p>'}
+      ${a.run ? `<p class="klein" style="margin-top:12px">${a.run.status === 'completed' ? `<span class="bchip fehler">Fehler beim Erzeugen</span> <a href="${esc(a.run.url)}" target="_blank" rel="noopener">Details auf GitHub</a>` : '<span class="bchip pruefen">Wird erzeugt …</span> gestartet ' + esc(W.fmtDate(a.run.start))}</p>` : ''}</div>
+    <div class="karte"><h3>Aufmass</h3>
+      <ul class="liste-einfach">
+        <li><span style="flex:1"><b>Türaufmass</b><br><span class="klein matt">${a.tu ? esc(a.tu.anzahl ?? 0) + ' Türen erfasst' : 'noch nicht begonnen'}</span></span>
+          <a class="knopf klein ${a.tu ? '' : 'leer'}" href="tueren.html?nr=${enr}&amp;titel=${esc(encodeURIComponent(a.titel))}&amp;kunde=${esc(encodeURIComponent(a.kunde))}">${a.tu ? 'Öffnen' : 'Beginnen'}</a></li>
+        <li><span style="flex:1"><b>Planaufmass</b><br><span class="klein matt">${a.pa ? `${a.pa.fertig != null ? esc(a.pa.fertig) + ' von ' : ''}${esc(a.pa.blaetter ?? 0)} Blättern${a.pa.fertig != null ? ' abgeschlossen' : ''}` : 'noch nicht begonnen'}</span></span>
+          <a class="knopf klein ${a.pa ? '' : 'leer'}" href="planaufmass.html?nr=${enr}&amp;titel=${esc(encodeURIComponent(a.titel))}">${a.pa ? 'Öffnen' : 'Beginnen'}</a></li>
+        <li><span style="flex:1"><b class="matt">Raumaufmass mit Höhen</b><br><span class="klein matt">folgt in Etappe 2</span></span></li>
+      </ul></div>
+    <div class="karte"><h3>Angaben</h3>
+      <form data-form="angaben" data-nr="${esc(nr)}">
+        <label class="feld"><span>Objekt</span><input name="titel" value="${esc(a.titel)}"></label>
+        <label class="feld"><span>Kunde</span><input name="kunde" value="${esc(a.kunde)}"></label>
+        <label class="feld"><span>Projektleitung</span><input name="pl" value="${esc(pl(a))}" placeholder="z. B. MH" list="b-personen"></label>
+        <div class="kfuss"><button class="knopf klein" type="submit">Speichern</button>
+          <button class="knopf klein leer" type="button" data-a="archiv" data-nr="${esc(nr)}">${a.archiv ? 'Wieder aktiv machen' : 'Archivieren'}</button></div>
+      </form>${personenListe()}</div>
+    <div class="karte"><div class="zwischen"><h3 style="margin:0">Tickets</h3><button class="knopf klein leer" type="button" data-a="ticket-neu" data-bezug="Auftrag ${esc(nr)}">+ Ticket</button></div>
+      ${tickets.length ? `<ul class="liste-einfach" style="margin-top:10px">${tickets.slice(0, 6).map(t => `<li><span class="prio ${t.prio}" style="min-width:0">${PRIO[t.prio][0]}</span><a href="#/tickets/${t.nr}">#${t.nr} ${esc(t.titel)}</a><span class="klein matt" style="margin-left:auto">${TSTATUS[t.status][0]}</span></li>`).join('')}</ul>`
+        : '<p class="klein matt" style="margin-top:10px">Keine Tickets zu diesem Auftrag.</p>'}</div>
+  </div>
+  <div class="karte abschnitt"><h3>${j ? 'Neuen Planstand hochladen' : 'DWG + STK hochladen'}</h3><p class="klein matt">Die neue 3D-Ansicht ersetzt die bisherige. Link und QR-Codes bleiben gleich.</p><div id="b-upplatz"></div></div>
+  </div>`;
+  W.uploadEinbetten($('#b-upplatz'), nr, a.titel, a.kunde);
+}
+function personenListe(){
+  const n = new Set(); auftraege().forEach(a => pl(a) && n.add(pl(a))); alleTickets().forEach(t => { if (t.von) n.add(t.von); if (t.zust) n.add(t.zust); });
+  return `<datalist id="b-personen">${[...n].sort().map(x => `<option value="${esc(x)}">`).join('')}</datalist>`;
+}
+
+// ---------- Aufmass ----------
+const IKON = {
+  tuer:'<svg width="46" height="46" viewBox="0 0 46 46" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M10 42V5h26v37M15 42V9h16v33M27 25h2"/><path d="M4 42h38"/></svg>',
+  raum:'<svg width="46" height="46" viewBox="0 0 46 46" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 8h22v8h12v24H6z"/><path d="M40 6v8M38 6h4M38 14h4"/></svg>',
+  plan:'<svg width="46" height="46" viewBox="0 0 46 46" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 4h22l8 8v30H8zM30 4v8h8"/><path d="M13 30h20M13 27v6M33 27v6" stroke="#d84f3f"/></svg>',
+};
+function seiteAufmass(){
+  const liste = [];
+  auftraege().forEach(a => {
+    if (a.tu) liste.push({a, art:'Türe', stand:`${a.tu.anzahl ?? 0} Türen`, zeit:a.tu.zeit, href:`tueren.html?nr=${encodeURIComponent(a.nr)}&titel=${encodeURIComponent(a.titel)}&kunde=${encodeURIComponent(a.kunde)}`});
+    if (a.pa) liste.push({a, art:'Plan', stand:`${a.pa.fertig != null ? a.pa.fertig + ' / ' : ''}${a.pa.blaetter ?? 0} Blätter${a.pa.fertig != null ? ' abgeschl.' : ''}`, zeit:a.pa.zeit, href:`planaufmass.html?nr=${encodeURIComponent(a.nr)}&titel=${encodeURIComponent(a.titel)}`});
+  });
+  liste.sort((x, y) => String(y.zeit || '').localeCompare(String(x.zeit || '')));
+  $('#b-app').innerHTML = `<div class="bw">
+  ${seitenkopf('Aufmass', 'Aufmass')}
+  <div class="raster r3">
+    <a class="karte klickbar" href="tueren.html" style="color:inherit"><div class="zwischen" style="color:var(--b-akzent-text)">${IKON.tuer}<span class="bchip gut">in Betrieb</span></div>
+      <div class="titel" style="font-size:22px;margin-top:10px;color:var(--b-stark)">Türe</div><p class="klein matt" style="margin:4px 0 0">Lichtmass, Wand, Rahmen, Anschlag, Beschläge – mit Skizze je Typ.</p></a>
+    <div class="karte" style="opacity:.7"><div class="zwischen" style="color:var(--b-akzent-text)">${IKON.raum}<span class="bchip matt">folgt</span></div>
+      <div class="titel" style="font-size:22px;margin-top:10px;color:var(--b-stark)">Raum mit Höhen</div><p class="klein matt" style="margin:4px 0 0">Wände, Diagonalen, Raumhöhe an jeder Ecke, Öffnungen mit Brüstung und Sturz – Etappe 2.</p></div>
+    <a class="karte klickbar" href="planaufmass.html" style="color:inherit"><div class="zwischen" style="color:var(--b-akzent-text)">${IKON.plan}<span class="bchip gut">in Betrieb</span></div>
+      <div class="titel" style="font-size:22px;margin-top:10px;color:var(--b-stark)">Plan</div><p class="klein matt" style="margin:4px 0 0">Masslinien auf den Architektenplan, am Tablet ausfüllen.</p></a>
+  </div>
+  <div class="abschnitt"><h3>Laufende Aufmasse</h3>
+  <div class="tw"><table class="tabelle"><thead><tr><th>Nr.</th><th>Objekt</th><th>Art</th><th>Stand</th><th>Geändert</th><th></th></tr></thead><tbody>
+    ${liste.map(x => `<tr class="klickbar" data-href="${esc(x.href)}" data-extern="1"><td class="tnr">${esc(x.a.nr)}</td><td>${esc(x.a.titel || '–')}${x.a.archiv ? ' <span class="bchip matt">Archiv</span>' : ''}</td><td>${x.art}</td><td>${esc(x.stand)}</td><td class="klein matt">${esc(kurz(x.zeit))}</td><td class="re matt">→</td></tr>`).join('') ||
+      '<tr><td colspan="6" class="matt" style="text-align:center;padding:28px">Noch keine Aufmasse.</td></tr>'}
+  </tbody></table></div></div></div>`;
+}
+
+// ---------- Tickets ----------
+const T_PFAD = 'tickets/tickets.json';
+const PRIO = {dringend:['Dringend','blockiert die Arbeit – sofort'], hoch:['Hoch','stört stark – diese Woche'], mittel:['Mittel','bald erledigen'], tief:['Tief','wenn Zeit ist']};
+const PRIO_RANG = {dringend:0, hoch:1, mittel:2, tief:3};
+const TSTATUS = {offen:['Offen','akzent'], quittiert:['Quittiert','hinweis'], in_arbeit:['In Arbeit','pruefen'], erledigt:['Erledigt','gut'], abgelehnt:['Abgelehnt','matt']};
+const AKTIV = ['offen','quittiert','in_arbeit'];
+const BEREICHE = ['Übersicht','Aufträge','Auftrag','Aufmass','3D-Ansicht','Tickets','Verwaltung','Allgemein'];
+let TICKETS = ls.json('beta-tickets', {v:1, tickets:{}});
+let T_FILTER = {status:'aktiv', typ:'alle', prio:'alle'};
+const alleTickets = () => Object.values((TICKETS && TICKETS.tickets) || {}).filter(t => t && !t.weg);
+const ticketSort = (a, b) => PRIO_RANG[a.prio] - PRIO_RANG[b.prio] || b.nr - a.nr;
+// Zusammenführen je Ticket nach «zeit»; Kommentare und Fotos werden vereinigt; doppelte Nummern (zwei Geräte gleichzeitig) → jüngeres Ticket neu nummeriert
+function ticketsMischen(a, b){
+  const m = {};
+  for (const quelle of [a, b]) for (const [id, t] of Object.entries((quelle && quelle.tickets) || {})) {
+    const x = m[id];
+    if (!x) { m[id] = JSON.parse(JSON.stringify(t)); continue; }
+    const neuer = String(t.zeit || '') > String(x.zeit || '') ? t : x;
+    const komm = {}; [...(x.komm || []), ...(t.komm || [])].forEach(k => { komm[k.id] = k; });
+    m[id] = Object.assign({}, JSON.parse(JSON.stringify(neuer)), {komm:Object.values(komm).sort((p, q) => String(p.zeit).localeCompare(String(q.zeit))), fotos:[...new Set([...(x.fotos || []), ...(t.fotos || [])])]});
+  }
+  const liste = Object.values(m).sort((p, q) => String(p.erstellt).localeCompare(String(q.erstellt)) || String(p.id).localeCompare(String(q.id)));
+  let max = Math.max(0, ...liste.map(t => +t.nr || 0)); const genutzt = new Set();
+  liste.forEach(t => { if (!t.nr || genutzt.has(+t.nr)) t.nr = ++max; t.nr = +t.nr; genutzt.add(t.nr); });
+  return {v:1, tickets:m};
+}
+async function ticketsSpeichern(nachricht){
+  ls.set('beta-tickets', JSON.stringify(TICKETS));
+  if (!repoBereit()) { toast('Nur auf diesem Gerät gespeichert – Gerät unter Verwaltung → Gerät freischalten.'); return; }
+  try { TICKETS = await kontrolleSchreiben(T_PFAD, TICKETS, ticketsMischen, nachricht); ls.set('beta-tickets', JSON.stringify(TICKETS)); }
+  catch(e){ toast('Speichern im Repo fehlgeschlagen: ' + e.message); }
+  zeichne();
+}
+function seiteTickets(args, q){
+  if (args[0] === 'neu') { history.replaceState(null, '', '#/tickets'); letzteRoute = '#/tickets'; seiteTickets([]); ticketFormular({bezug:q.get('bezug') || '', bereich:q.get('bereich') || '', typ:q.get('typ') || 'fehler', prio:q.get('prio') || ''}); return; }
+  if (args[0]) return seiteTicket(+args[0]);
+  const f = T_FILTER, alle = alleTickets(), aktiv = alle.filter(t => AKTIV.includes(t.status)), qq = SUCHE.tickets.toLowerCase();
+  const liste = alle.filter(t => (f.status === 'alle' || (f.status === 'aktiv' ? AKTIV.includes(t.status) : !AKTIV.includes(t.status))) && (f.typ === 'alle' || t.typ === f.typ) && (f.prio === 'alle' || t.prio === f.prio)).sort(ticketSort);
+  const farbe = p => p === 'dringend' ? 'var(--b-fehler)' : p === 'hoch' ? 'var(--b-pruefen)' : p === 'mittel' ? 'var(--b-hinweis)' : 'var(--b-matt)';
+  $('#b-app').innerHTML = `<div class="bw">
+  ${seitenkopf('Fehler und Wünsche', 'Tickets', '<button class="knopf" type="button" data-a="ticket-neu">+ Ticket</button>')}
+  ${keinRepoHinweis()}
+  <div class="raster r4" style="margin-bottom:20px">${Object.keys(PRIO).map(p => `<button type="button" class="kz ${f.prio === p ? 'an' : ''}" data-a="t-prio" data-wert="${p}">
+    <div class="zahl" style="color:${farbe(p)}">${aktiv.filter(t => t.prio === p).length}</div><div class="was">${PRIO[p][0]}</div><div class="wo">${PRIO[p][1]}</div></button>`).join('')}</div>
+  <div class="zwischen" style="margin-bottom:14px"><div class="zeile">
+    <div class="filter">${[['aktiv','Offen / in Arbeit'],['erledigt','Erledigt / abgelehnt'],['alle','Alle']].map(x => `<button type="button" class="${f.status === x[0] ? 'an' : ''}" data-a="t-filter" data-feld="status" data-wert="${x[0]}">${x[1]}</button>`).join('')}</div>
+    <div class="filter">${[['alle','Alle'],['fehler','Fehler'],['wunsch','Wünsche']].map(x => `<button type="button" class="${f.typ === x[0] ? 'an' : ''}" data-a="t-filter" data-feld="typ" data-wert="${x[0]}">${x[1]}</button>`).join('')}</div>
+    ${f.prio !== 'alle' ? `<button class="textknopf" type="button" data-a="t-prio" data-wert="${f.prio}">Priorität «${PRIO[f.prio][0]}» aufheben</button>` : ''}</div>
+    <input class="eingabe suche" type="search" placeholder="Suchen" data-suche="tickets" value="${esc(SUCHE.tickets)}" aria-label="Tickets suchen"></div>
+  <div class="tw"><table class="tabelle"><thead><tr><th>Nr.</th><th>Priorität</th><th>Titel</th><th>Art</th><th>Status</th><th>Bereich</th><th>Gemeldet</th><th>Zuständig</th></tr></thead>
+    <tbody id="b-liste">${liste.map(t => { const txt = (t.nr + ' ' + t.titel + ' ' + t.bereich + ' ' + t.bezug + ' ' + t.von).toLowerCase();
+      return `<tr class="klickbar" data-href="#/tickets/${t.nr}" data-text="${esc(txt)}" ${qq && !txt.includes(qq) ? 'hidden' : ''}>
+      <td class="tnr">#${t.nr}</td><td><span class="prio ${t.prio}">${PRIO[t.prio][0]}</span></td>
+      <td><span style="color:var(--b-stark)">${esc(t.titel)}</span>${t.bezug ? `<div class="sehrklein matt">${esc(t.bezug)}</div>` : ''}</td>
+      <td>${t.typ === 'fehler' ? '<span class="bchip fehler">Fehler</span>' : '<span class="bchip hinweis">Wunsch</span>'}</td>
+      <td><span class="bchip ${TSTATUS[t.status][1]}">${TSTATUS[t.status][0]}</span></td><td class="klein">${esc(t.bereich)}</td>
+      <td class="klein">${esc(t.von || '–')}<div class="sehrklein matt">${esc(kurz(t.erstellt))}</div></td><td class="klein">${esc(t.zust) || '<span class="matt">–</span>'}</td></tr>`; }).join('') ||
+      '<tr><td colspan="8" class="matt" style="text-align:center;padding:28px">Keine Tickets mit diesem Filter.</td></tr>'}</tbody></table></div>
+  <p class="klein matt" style="margin-top:12px">Melden geht von jeder Seite über «Ticket melden» unten rechts – in der 3D-Ansicht direkt mit Position.</p></div>`;
+}
+function seiteTicket(nr){
+  const t = alleTickets().find(x => x.nr === nr);
+  if (!t) { $('#b-app').innerHTML = `<div class="bw"><p>Ticket #${esc(nr)} nicht gefunden. <a href="#/tickets">Zur Liste</a></p></div>`; return; }
+  $('#b-app').innerHTML = `<div class="bw">
+  ${seitenkopf('Ticket #' + t.nr, esc(t.titel), '', '<a href="#/tickets">Tickets</a> / #' + t.nr,
+    `<span class="prio ${t.prio}">${PRIO[t.prio][0]}</span>${t.typ === 'fehler' ? '<span class="bchip fehler">Fehler</span>' : '<span class="bchip hinweis">Wunsch</span>'}<span class="bchip ${TSTATUS[t.status][1]}">${TSTATUS[t.status][0]}</span><span>gemeldet von ${esc(t.von || '–')} · ${esc(kurz(t.erstellt))}</span>`)}
+  <div class="ticket-kopf">
+    <div>
+      <div class="karte"><h4>Beschreibung</h4><p style="white-space:pre-wrap">${esc(t.text) || '<span class="matt">Keine Beschreibung.</span>'}</p>
+        <dl style="display:grid;grid-template-columns:90px minmax(0,1fr);gap:6px 12px;font-size:14px;margin:14px 0 0"><dt class="matt">Bereich</dt><dd style="margin:0">${esc(t.bereich)}</dd><dt class="matt">Bezug</dt><dd style="margin:0">${t.bezug ? bezugLink(t.bezug) : '–'}</dd></dl>
+        ${(t.fotos || []).length ? `<h4 style="margin-top:16px">Fotos</h4><div class="fotos">${t.fotos.map(p => `<button type="button" class="foto" data-foto="${esc(p)}" data-a="foto-gross" aria-label="Foto ansehen">…</button>`).join('')}</div>` : ''}</div>
+      <div class="karte" style="margin-top:16px"><h4>Verlauf</h4>
+        <div class="kommentar"><div class="wer">${esc(t.von || '–')} · ${esc(kurz(t.erstellt))}</div>Ticket erfasst (${PRIO[t.prio][0]})</div>
+        ${(t.komm || []).map(k => `<div class="kommentar"><div class="wer">${esc(k.wer || '–')} · ${esc(kurz(k.zeit))}</div>${esc(k.text)}</div>`).join('')}
+        <form data-form="kommentar" data-id="${esc(t.id)}" style="margin-top:14px">
+          <label class="feld"><span>Kommentar</span><textarea name="text" required placeholder="Antwort, Rückfrage, Lösung …"></textarea></label>
+          <label class="feld"><span>Dein Name</span><input name="wer" value="${esc(ls.get('beta-name') || '')}" list="b-personen" required></label>
+          <button class="knopf klein" type="submit">Kommentar senden</button></form>${personenListe()}</div>
+    </div>
+    <div class="karte"><h4>Bearbeitung</h4>
+      <form data-form="ticket-status" data-id="${esc(t.id)}">
+        <label class="feld"><span>Status</span><select name="status">${Object.keys(TSTATUS).map(x => `<option value="${x}" ${x === t.status ? 'selected' : ''}>${TSTATUS[x][0]}</option>`).join('')}</select></label>
+        <label class="feld"><span>Priorität</span><select name="prio">${Object.keys(PRIO).map(x => `<option value="${x}" ${x === t.prio ? 'selected' : ''}>${PRIO[x][0]} – ${PRIO[x][1]}</option>`).join('')}</select></label>
+        <label class="feld"><span>Zuständig</span><input name="zust" value="${esc(t.zust || '')}" list="b-personen"></label>
+        <button class="knopf voll" type="submit">Speichern</button></form>
+    </div>
+  </div></div>`;
+  $$('[data-foto]').forEach(async b => { try { b.style.backgroundImage = `url("${await fotoUrl(b.dataset.foto)}")`; b.textContent = ''; } catch(e){ b.textContent = 'Foto'; } });
+}
+function bezugLink(bezug){
+  const m = String(bezug).match(/Auftrag\s+([0-9A-Za-z_-]+)/);
+  return m ? `<a href="#/auftrag/${esc(encodeURIComponent(m[1]))}">${esc(bezug)}</a>` : esc(bezug);
+}
+function ticketFormular(vor){
+  vor = vor || {};
+  const r = aktuell();
+  const bereich = vor.bereich || {'':'Übersicht', auftraege:'Aufträge', auftrag:'Auftrag', aufmass:'Aufmass', tickets:'Tickets', verwaltung:'Verwaltung'}[r.name] || 'Allgemein';
+  const bezug = vor.bezug != null && vor.bezug !== '' ? vor.bezug : (r.name === 'auftrag' ? 'Auftrag ' + (r.args[0] || '') : '');
+  modal(`<h3>${vor.typ === 'wunsch' ? 'Wunsch melden' : 'Ticket melden'}</h3><form data-form="ticket">
+    <div class="feld"><span>Art</span><div class="wahl2"><label><input type="radio" name="typ" value="fehler" ${vor.typ !== 'wunsch' ? 'checked' : ''}> Fehler</label><label><input type="radio" name="typ" value="wunsch" ${vor.typ === 'wunsch' ? 'checked' : ''}> Wunsch / Idee</label></div></div>
+    <label class="feld"><span>Titel</span><input name="titel" required maxlength="140" placeholder="Kurz: Was ist los?" value="${esc(vor.titel || '')}"></label>
+    <div class="feld"><span>Priorität</span><div class="wahlliste">${Object.keys(PRIO).map(p => `<label><input type="radio" name="prio" value="${p}" ${p === (vor.prio || 'mittel') ? 'checked' : ''}><span class="prio ${p}">${PRIO[p][0]}</span><span class="klein matt">${PRIO[p][1]}</span></label>`).join('')}</div></div>
+    <label class="feld"><span>Beschreibung</span><textarea name="text" placeholder="Was hast du gemacht, was ist passiert, was hättest du erwartet?"></textarea></label>
+    <div class="raster r2"><label class="feld"><span>Bereich</span><select name="bereich">${BEREICHE.map(b => `<option ${b === bereich ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
+      <label class="feld"><span>Bezug</span><input name="bezug" value="${esc(bezug)}" placeholder="z. B. Auftrag 26431 · Pos. 2.15"></label></div>
+    <div class="raster r2"><label class="feld"><span>Dein Name</span><input name="von" required value="${esc(ls.get('beta-name') || '')}" list="b-personen"></label>
+      <label class="feld"><span>Fotos (optional)</span><input name="fotos" type="file" accept="image/*" multiple></label></div>
+    ${personenListe()}
+    <div class="modal-fuss"><button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">Ticket senden</button></div></form>`);
+}
+async function ticketAnlegen(d, dateien){
+  const id = neueId(), z = jetztIso();
+  ls.set('beta-name', d.von);
+  const nr = Math.max(0, ...alleTickets().map(t => t.nr || 0)) + 1;
+  const t = {id, nr, typ:d.typ, prio:d.prio, status:'offen', titel:d.titel.trim(), text:(d.text || '').trim(), bereich:d.bereich, bezug:(d.bezug || '').trim(), von:d.von.trim(), zust:'', erstellt:z, zeit:z, komm:[], fotos:[]};
+  if (dateien.length && repoBereit()) {
+    toast('Fotos werden hochgeladen …');
+    for (let i = 0; i < dateien.length; i++) {
+      try { const {blob} = await bildVerkleinern(dateien[i], 1600); const pfad = `tickets/fotos/${id}-${i + 1}.jpg`; await dateiSchreiben(pfad, blob, `Ticket #${nr}: Foto ${i + 1}`); t.fotos.push(pfad); }
+      catch(e){ toast('Foto ' + (i + 1) + ' nicht gespeichert: ' + e.message); }
+    }
+  } else if (dateien.length) toast('Fotos brauchen ein freigeschaltetes Gerät – Ticket ohne Fotos gespeichert.');
+  TICKETS.tickets[id] = t;
+  await ticketsSpeichern(`Ticket #${nr}: ${t.titel}`);
+  const neu = alleTickets().find(x => x.id === id);
+  toast(`Ticket #${neu ? neu.nr : nr} erfasst (${PRIO[t.prio][0]}).`);
+}
+
+// ---------- Verwaltung ----------
+const V_REITER = [['firma','Firma und Logo'],['gruppen','Gruppen und Rechte'],['geraet','Gerät']];
+const STUFE = ['Kein Zugriff','Ansehen','Bearbeiten'];
+const MODULE = [
+  {k:'uebersicht', t:'Übersicht', d:'aktuelle Aufträge', stufen:[0,1]},
+  {k:'auftraege', t:'Aufträge', d:'Liste, Auftragsseite, Archiv · Bearbeiten: anlegen, archivieren', stufen:[0,1,2]},
+  {k:'aufmass', t:'Aufmass', d:'Türe, Raum, Plan · Bearbeiten: erfassen, abschliessen', stufen:[0,1,2]},
+  {k:'3d', t:'3D-Ansicht', d:'Werkstattansicht, Etikett scannen · Bearbeiten: DWG + STK hochladen', stufen:[0,1,2]},
+  {k:'bearbeitungen', t:'3D: Bearbeitungen', d:'Bohrungen und Nuten beim Antippen eines Teils', stufen:[0,1]},
+  {k:'cnc', t:'CNC-Check', d:'Befunde der CNC-Vorabkontrolle (Etappe 2) · Bearbeiten: quittieren', stufen:[0,1,2]},
+  {k:'kunde', t:'Kundenlink', d:'3D-Link mit eigenem Passwort (Etappe 2)', stufen:[0,1,2]},
+  {k:'tickets', t:'Tickets', d:'Ansehen: melden und alle sehen · Bearbeiten: Status, Priorität, zuweisen', stufen:[0,1,2]},
+  {k:'verwaltung', t:'Verwaltung', d:'Firma, Logo, Gruppen – nur Admin', stufen:[0,2], fix:true},
+];
+const GRUPPEN_STANDARD = {
+  admin:{name:'Admin', r:{uebersicht:1, auftraege:1, aufmass:0, '3d':1, bearbeitungen:1, cnc:0, kunde:0, tickets:2, verwaltung:2}},
+  projektleitung:{name:'Projektleitung', r:{uebersicht:1, auftraege:2, aufmass:2, '3d':2, bearbeitungen:1, cnc:2, kunde:2, tickets:1, verwaltung:0}},
+  planung:{name:'Planung / AVOR', r:{uebersicht:1, auftraege:1, aufmass:2, '3d':2, bearbeitungen:1, cnc:0, kunde:1, tickets:1, verwaltung:0}},
+  werkstatt:{name:'Werkstatt', r:{uebersicht:1, auftraege:0, aufmass:0, '3d':1, bearbeitungen:1, cnc:0, kunde:0, tickets:1, verwaltung:0}},
+};
+let RECHTE = ls.json('beta-rechte', {v:1, zeit:'', gruppen:JSON.parse(JSON.stringify(GRUPPEN_STANDARD))});
+function seiteVerwaltung(args){
+  const r = V_REITER.some(x => x[0] === args[0]) ? args[0] : 'firma';
+  $('#b-app').innerHTML = `<div class="bw">${seitenkopf('Verwaltung', 'Verwaltung')}
+    <nav class="reiter">${V_REITER.map(x => `<a href="#/verwaltung/${x[0]}" class="${x[0] === r ? 'an' : ''}">${x[1]}</a>`).join('')}</nav><div id="b-v"></div></div>`;
+  ({firma:vFirma, gruppen:vGruppen, geraet:vGeraet})[r]();
+}
+function logoSlot(slot, titel, wo){
+  return `<div class="logo-slot"><div class="logo-vorschau ${slot}"><img data-entwurf-logo="${slot}" alt="Logo für ${slot === 'hell' ? 'hellen' : 'dunklen'} Grund"></div>
+    <div><b>${titel}</b><div class="klein matt">${wo}</div>
+      <div class="zeile" style="margin-top:10px"><label class="knopf klein">Datei wählen<input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" data-logo-datei="${slot}" hidden></label>
+        <button class="knopf klein leer" type="button" data-a="logo-standard" data-wert="${slot}">Standard</button></div>
+      <div class="ablage" data-logo-ablage="${slot}">oder Datei hierher ziehen</div>
+      <div class="logo-info" data-logo-info="${slot}">PNG oder SVG mit transparentem Hintergrund, mindestens 400 px breit.</div></div></div>`;
+}
+function vFirma(){
+  ENTWURF = Object.assign({}, FIRMA);
+  $('#b-v').innerHTML = `${keinRepoHinweis()}<div class="raster r2">
+    <div class="karte"><h3>Firma</h3>
+      <label class="feld"><span>Firmenname</span><input data-entwurf="name" value="${esc(ENTWURF.name)}"></label>
+      <label class="feld"><span>Adresse</span><input data-entwurf="adresse" value="${esc(ENTWURF.adresse)}"></label>
+      <div class="feld"><span>Akzentfarbe</span><div class="farbwahl"><input type="color" data-entwurf="akzent" value="${esc((ENTWURF.akzent || '#8E7861').toLowerCase())}" aria-label="Akzentfarbe"><code id="b-farbcode">${esc((ENTWURF.akzent || '').toUpperCase())}</code><button class="textknopf" type="button" data-a="farbe-standard">Standard</button></div></div>
+      <p class="klein matt">Gilt für die ganze Beta-Oberfläche, auf allen Geräten. PDFs und Etiketten folgen.</p></div>
+    <div class="karte"><h3>Logo</h3>
+      ${logoSlot('hell', 'Logo für hellen Grund', 'Kopfzeile in der hellen Ansicht, später PDF und Druck')}
+      ${logoSlot('dunkel', 'Logo für dunklen Grund', 'Kopfzeile in der dunklen Ansicht')}</div></div>
+  <div class="abschnitt"><h3>Vorschau</h3><div class="raster r2">
+    <div class="vorschau-kopf hell"><img data-entwurf-logo="hell" alt=""><span>Übersicht</span><span class="v-an">Aufträge</span></div>
+    <div class="vorschau-kopf dunkel"><img data-entwurf-logo="dunkel" alt=""><span>Übersicht</span><span class="v-an">Aufträge</span></div></div></div>
+  <div class="zeile abschnitt" style="margin-top:26px"><button class="knopf" type="button" data-a="firma-speichern">Speichern ${PFEIL}</button><button class="knopf leer" type="button" data-a="firma-standard">Alles auf Standard</button></div>`;
+  vorschau();
+  $$('[data-logo-ablage]').forEach(abl => {
+    ['dragenter','dragover'].forEach(e => abl.addEventListener(e, ev => { ev.preventDefault(); abl.classList.add('drueber'); }));
+    ['dragleave','drop'].forEach(e => abl.addEventListener(e, ev => { ev.preventDefault(); abl.classList.remove('drueber'); }));
+    abl.addEventListener('drop', ev => { const f = ev.dataTransfer.files[0]; if (f) logoLaden(f, abl.dataset.logoAblage); });
+    abl.addEventListener('click', () => $(`[data-logo-datei="${abl.dataset.logoAblage}"]`).click());
+  });
+}
+function vorschau(){
+  if (!ENTWURF) return;
+  $$('[data-entwurf-logo]').forEach(i => { i.src = logoVon(ENTWURF, i.dataset.entwurfLogo); });
+  $$('.vorschau-kopf .v-an').forEach(k => { k.style.borderBottomColor = ENTWURF.akzent; });
+  const fc = $('#b-farbcode'); if (fc) fc.textContent = String(ENTWURF.akzent || '').toUpperCase();
+}
+function bildAnalyse(img){
+  try {
+    const c = document.createElement('canvas'), w = 64, h = Math.max(1, Math.round(64 * (img.naturalHeight || 1) / (img.naturalWidth || 1)));
+    c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(img, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data; let s = 0, n = 0, tr = 0;
+    for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 250) tr++; if (d[i + 3] > 40) { s += (.2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2]) / 255; n++; } }
+    return {hell:n ? s / n : .5, transparent:tr > 0};
+  } catch(e){ return null; }
+}
+async function logoLaden(datei, slot){
+  const info = $(`[data-logo-info="${slot}"]`);
+  if (!['image/png','image/jpeg','image/svg+xml','image/webp'].includes(datei.type)) { info.innerHTML = '<span class="t-fehler">Dateiart nicht unterstützt – bitte PNG, JPG, SVG oder WebP.</span>'; return; }
+  if (datei.size > 5 * 1024 * 1024) { info.innerHTML = '<span class="t-fehler">Datei zu gross (höchstens 5 MB).</span>'; return; }
+  let url, img, w, h; const hinweise = [];
+  try {
+    if (datei.type === 'image/svg+xml') {
+      if (datei.size > 300 * 1024) { info.innerHTML = '<span class="t-fehler">SVG zu gross (höchstens 300 KB).</span>'; return; }
+      url = await new Promise((ok, nein) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = nein; r.readAsDataURL(datei); });
+      img = await new Promise((ok, nein) => { const i = new Image(); i.onload = () => ok(i); i.onerror = nein; i.src = url; });
+      w = img.naturalWidth; h = img.naturalHeight;
+    } else {
+      const v = await bildVerkleinern(datei, 600, 'image/png'); img = v.img; w = img.naturalWidth; h = img.naturalHeight;
+      url = v.c.toDataURL('image/png');
+      if (w > 600 || h > 600) hinweise.push(`auf ${v.c.width} × ${v.c.height} px verkleinert (war ${w} × ${h} px)`);
+      if (w < 300) hinweise.push('<span class="t-pruefen">wenig Pixel – wirkt im PDF evtl. unscharf, besser SVG oder breiter</span>');
+    }
+  } catch(e){ info.innerHTML = '<span class="t-fehler">Bild konnte nicht gelesen werden.</span>'; return; }
+  const a = bildAnalyse(img);
+  if (a) {
+    if (datei.type === 'image/jpeg' || !a.transparent) hinweise.push('<span class="t-pruefen">kein transparenter Hintergrund – auf dem Grund ist ein Kasten sichtbar</span>');
+    if (slot === 'dunkel' && a.hell < .35) hinweise.push('<span class="t-pruefen">Logo ist dunkel – auf dunklem Grund schlecht lesbar</span>');
+    if (slot === 'hell' && a.hell > .82) hinweise.push('<span class="t-pruefen">Logo ist hell – auf weissem Grund schlecht lesbar</span>');
+  }
+  if (w / h > 6) hinweise.push('sehr breit – wird auf höchstens 42 px Höhe gesetzt');
+  ENTWURF[slot === 'dunkel' ? 'logoDunkel' : 'logoHell'] = url;
+  info.innerHTML = `<span class="t-gut">✓ ${esc(datei.name)}</span> · ${w} × ${h} px${hinweise.length ? '<br>' + hinweise.join('<br>') : ''}<br><span class="matt">Noch nicht gespeichert.</span>`;
+  vorschau();
+}
+async function firmaSpeichern(){
+  FIRMA = Object.assign({}, ENTWURF, {zeit:jetztIso()});
+  ls.set('beta-firma', JSON.stringify(FIRMA)); firmaAnwenden();
+  if (!repoBereit()) { toast('Nur auf diesem Gerät gespeichert – Gerät freischalten, damit es überall gilt.'); return; }
+  try {
+    const neu = await kontrolleSchreiben('verwaltung/firma.json', FIRMA, (fern, lokal) => (!fern || String(lokal.zeit) >= String(fern.zeit || '')) ? lokal : fern, 'Verwaltung: Firma und Logo');
+    FIRMA = Object.assign({}, FIRMA_STANDARD, neu); ls.set('beta-firma', JSON.stringify(FIRMA)); firmaAnwenden();
+    toast('Gespeichert – Logo und Farbe gelten jetzt auf allen Beta-Geräten.');
+  } catch(e){ toast('Speichern im Repo fehlgeschlagen: ' + e.message); }
+}
+function vGruppen(){
+  const g = RECHTE.gruppen, gk = Object.keys(g);
+  const zelle = (k, m) => {
+    if (m.fix) return `<span class="klein matt">${k === 'admin' ? 'Bearbeiten 🔒' : 'Kein Zugriff 🔒'}</span>`;
+    const s = (g[k].r || {})[m.k] || 0;
+    return `<select class="s${s}" data-recht="${esc(k)}|${m.k}" aria-label="${esc(g[k].name)}: ${m.t}">${m.stufen.map(x => `<option value="${x}" ${x === s ? 'selected' : ''}>${STUFE[x]}</option>`).join('')}</select>`;
+  };
+  $('#b-v').innerHTML = `${keinRepoHinweis()}
+  <div class="hilfebox">Die Rechte werden gespeichert, <b>steuern aber noch nichts</b>: Sie wirken, sobald es persönliche Logins gibt. Bis dahin gelten die drei Passwörter (Planung, Werkstatt, Beta).</div>
+  <div class="zwischen" style="margin-bottom:12px"><h3 style="margin:0">Gruppen und Rechte</h3><div class="zeile"><button class="knopf klein leer" type="button" data-a="rechte-standard">Standard</button><button class="knopf klein" type="button" data-a="gruppe-neu">+ Gruppe</button></div></div>
+  <div class="tw rechte"><table class="tabelle"><thead><tr><th>Modul</th>${gk.map(k => `<th>${esc(g[k].name)}</th>`).join('')}</tr></thead><tbody>
+    ${MODULE.map(m => `<tr><td><span style="color:var(--b-stark);font-weight:500">${m.t}</span><div class="sehrklein matt">${m.d}</div></td>${gk.map(k => `<td>${zelle(k, m)}</td>`).join('')}</tr>`).join('')}
+  </tbody></table></div>
+  <p class="klein matt" style="margin-top:10px">${RECHTE.zeit ? 'Zuletzt gespeichert ' + esc(kurz(RECHTE.zeit)) + '.' : 'Noch nicht gespeichert (Standard).'} Benutzer kommen zusammen mit den persönlichen Logins.</p>`;
+}
+let rechteTimer;
+function rechteSpeichern(){
+  RECHTE.zeit = jetztIso(); ls.set('beta-rechte', JSON.stringify(RECHTE));
+  clearTimeout(rechteTimer);
+  if (!repoBereit()) return;
+  rechteTimer = setTimeout(async () => {
+    try { RECHTE = await kontrolleSchreiben('verwaltung/rechte.json', RECHTE, (fern, lokal) => (!fern || String(lokal.zeit) >= String(fern.zeit || '')) ? lokal : fern, 'Verwaltung: Gruppen und Rechte'); ls.set('beta-rechte', JSON.stringify(RECHTE)); toast('Rechte gespeichert.'); }
+    catch(e){ toast('Rechte nicht im Repo gespeichert: ' + e.message); }
+  }, 1200);
+}
+function vGeraet(){
+  const s = W.S();
+  if (!s.token) {
+    $('#b-v').innerHTML = `<div class="karte"><h3>Gerät freischalten</h3><p class="klein matt">Damit dieses Gerät hochladen und speichern kann (Tickets, Logo, Aufmass, Angaben), einmal den Upload-Schlüssel einfügen. Er bleibt nur auf diesem Gerät.</p><div id="b-upplatz"></div></div>`;
+    W.uploadEinbetten($('#b-upplatz'), '', '', '');
+    return;
+  }
+  $('#b-v').innerHTML = `<div class="karte"><h3>Gerät</h3><p><span class="t-gut">✓</span> Dieses Gerät ist freigeschaltet (Upload-Schlüssel gespeichert) · Repo <code>${esc(s.repo)}</code></p>
+    <p class="klein matt">Tickets, Firma/Logo und Rechte werden im privaten Repo gespeichert (Branch «kontrolle»).</p>
+    <div class="kfuss"><button class="knopf klein leer" type="button" data-a="schluessel-weg">Schlüssel von diesem Gerät entfernen</button></div></div>
+    ${BETA_SEITE ? `<div class="karte abschnitt"><h3>Testumgebung</h3><p class="klein">Diese Seite (…/3d-beta/) zeigt den Stand des Branches «beta» mit den Daten der Produktion. Neue Uploads und Auftragsdaten kommen nach einem Upload automatisch, sonst mit dem Knopf (dauert 1–2 Minuten).</p>
+      <p class="klein matt">${ls.get('beta-sync-zeit') ? 'Zuletzt angestossen ' + esc(kurz(ls.get('beta-sync-zeit'))) + '.' : ''}</p>
+      <div class="kfuss"><button class="knopf klein" type="button" data-a="beta-sync">Beta-Daten aktualisieren</button><a class="knopf klein leer" href="../3d/">Zur Produktion</a></div></div>` : ''}`;
+}
+// Beta-Testumgebung: leerer Commit (Baum von «beta») auf beta-sync/<zeit> → Workflow «Beta-Seite veröffentlichen» übernimmt die Produktionsdaten
+async function betaSync(){
+  const repo = '/repos/' + W.S().repo;
+  const b = await W.gh('GET', repo + '/git/ref/heads/beta'), c = await W.gh('GET', repo + '/git/commits/' + b.object.sha);
+  const n = await W.gh('POST', repo + '/git/commits', {message:'Beta-Seite: Daten aus der Produktion übernehmen', tree:c.tree.sha, parents:[b.object.sha]});
+  await W.gh('POST', repo + '/git/refs', {ref:'refs/heads/beta-sync/' + new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15), sha:n.sha});
+  ls.set('beta-sync-zeit', jetztIso());
+}
+
+// ====================================================================
+// Ereignisse
+// ====================================================================
+const AKTION = {
+  thema(){ THEMA = THEMA === 'hell' ? 'dunkel' : 'hell'; ls.set('beta-thema', THEMA); firmaAnwenden(); },
+  abmelden(){ W.abmelden(); },
+  menu(){ $('#b-nav').classList.toggle('offen'); },
+  zu(){ modalZu(); },
+  scannen(){ W.scannen(); },
+  kopieren(el){ navigator.clipboard.writeText(el.dataset.wert).then(() => toast('Link kopiert.'), () => prompt('Link:', el.dataset.wert)); },
+  csv(el){ W.csvLaden(el.dataset.nr); },
+  'auftrag-neu'(){
+    modal(`<h3>Neuer Auftrag</h3><form data-form="auftrag-neu"><div class="raster r2"><label class="feld"><span>Auftragsnummer</span><input name="nr" required inputmode="numeric" placeholder="26432"></label>
+      <label class="feld"><span>Projektleitung</span><input name="pl" list="b-personen"></label></div>
+      <label class="feld"><span>Objekt</span><input name="titel" placeholder="z. B. Küche Wohnung …"></label><label class="feld"><span>Kunde</span><input name="kunde"></label>${personenListe()}
+      <div class="modal-fuss"><button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">Anlegen und öffnen</button></div></form>`);
+  },
+  'auftr-filter'(el){ AUFTR_FILTER = el.dataset.wert; render(false); },
+  phase(el){
+    const nr = el.dataset.nr, i = +el.dataset.wert;
+    W.speichereUeb(nr, {phase:i}); toast(`Phase «${PHASEN[i]}» gesetzt.`);
+  },
+  archiv(el){
+    const a = auftrag(el.dataset.nr), neu = !a.archiv;
+    if (neu && !confirm('Auftrag ' + a.nr + ' archivieren?')) return;
+    W.speichereUeb(a.nr, {archiv:neu, titel:a.titel, kunde:a.kunde}, true);
+    if (neu) location.hash = '#/';
+  },
+  'ticket-neu'(el){ ticketFormular({bezug:el.dataset.bezug}); },
+  't-filter'(el){ T_FILTER[el.dataset.feld] = el.dataset.wert; render(false); },
+  't-prio'(el){ T_FILTER.prio = T_FILTER.prio === el.dataset.wert ? 'alle' : el.dataset.wert; render(false); },
+  async 'foto-gross'(el){ try { window.open(await fotoUrl(el.dataset.foto), '_blank', 'noopener'); } catch(e){ toast('Foto nicht geladen.'); } },
+  'firma-speichern'(){ firmaSpeichern(); },
+  'firma-standard'(){ ENTWURF = Object.assign({}, FIRMA_STANDARD); $$('[data-entwurf]').forEach(i => { i.value = i.type === 'color' ? ENTWURF[i.dataset.entwurf].toLowerCase() : ENTWURF[i.dataset.entwurf]; }); vorschau(); $$('[data-logo-info]').forEach(i => { i.textContent = 'Standard geladen – noch nicht gespeichert.'; }); },
+  'logo-standard'(el){ const s = el.dataset.wert; ENTWURF[s === 'dunkel' ? 'logoDunkel' : 'logoHell'] = ''; vorschau(); $(`[data-logo-info="${s}"]`).textContent = 'Standard-Logo – noch nicht gespeichert.'; },
+  'farbe-standard'(){ ENTWURF.akzent = FIRMA_STANDARD.akzent; const i = $('[data-entwurf=akzent]'); if (i) i.value = ENTWURF.akzent.toLowerCase(); vorschau(); },
+  'rechte-standard'(){ if (!confirm('Alle Rechte auf den Standard zurücksetzen?')) return; RECHTE.gruppen = JSON.parse(JSON.stringify(GRUPPEN_STANDARD)); rechteSpeichern(); vGruppen(); },
+  'gruppe-neu'(){ modal(`<h3>Neue Gruppe</h3><form data-form="gruppe"><label class="feld"><span>Name</span><input name="name" required placeholder="z. B. Lernende"></label>
+    <p class="klein matt">Die neue Gruppe startet ohne Zugriff. Danach die Rechte in der Tabelle setzen.</p>
+    <div class="modal-fuss"><button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">Anlegen</button></div></form>`); },
+  async 'beta-sync'(){
+    if (!repoBereit()) { toast('Zuerst das Gerät freischalten (Verwaltung → Gerät).'); return; }
+    try { await betaSync(); toast('Beta-Daten werden übernommen – in 1–2 Minuten neu laden.'); if (aktuell().name === 'verwaltung') render(false); }
+    catch(e){ toast('Aktualisieren fehlgeschlagen: ' + e.message); }
+  },
+  'schluessel-weg'(){ const b = document.getElementById('keyDel'); if (b) b.click(); setTimeout(() => render(false), 50); },
+};
+function klick(ev){
+  const a = ev.target.closest('[data-a]');
+  if (a && root.contains(a) && AKTION[a.dataset.a]) { if (a.tagName !== 'A') ev.preventDefault(); AKTION[a.dataset.a](a, ev); return; }
+  if (ev.target.id === 'b-modal') { modalZu(); return; }
+  const z = ev.target.closest('[data-href]');
+  if (z && !ev.target.closest('a,button,input,select,label,textarea')) { if (z.dataset.extern) location.href = z.dataset.href; else location.hash = z.dataset.href; }
+}
+function eingabe(ev){
+  const t = ev.target;
+  if (t.dataset.suche) { SUCHE[t.dataset.suche] = t.value; const q = t.value.toLowerCase(); $$('#b-liste [data-text]').forEach(r => { r.hidden = !!q && !r.dataset.text.includes(q); }); }
+  if (t.dataset.entwurf && ENTWURF) { ENTWURF[t.dataset.entwurf] = t.value; vorschau(); }
+}
+function aenderung(ev){
+  const t = ev.target;
+  if (t.dataset.logoDatei && t.files[0]) { logoLaden(t.files[0], t.dataset.logoDatei); t.value = ''; }
+  if (t.dataset.recht) {
+    const [k, m] = t.dataset.recht.split('|'), s = +t.value;
+    RECHTE.gruppen[k].r = RECHTE.gruppen[k].r || {}; RECHTE.gruppen[k].r[m] = s; t.className = 's' + s; rechteSpeichern();
+  }
+}
+async function absenden(ev){
+  const f = ev.target; if (!f.dataset || !f.dataset.form) return;
+  ev.preventDefault();
+  const d = Object.fromEntries([...new FormData(f).entries()].filter(([, v]) => typeof v === 'string'));
+  const knopf = $('button[type=submit]', f); if (knopf) knopf.disabled = true;
+  try {
+    if (f.dataset.form === 'auftrag-neu') {
+      const nr = String(d.nr || '').trim().replace(/[^0-9A-Za-z_-]/g, '-').replace(/^-+|-+$/g, '');
+      if (!nr) { toast('Bitte eine gültige Auftragsnummer eingeben.'); return; }
+      const da = auftraege().find(a => a.nr === nr);
+      if (!da || !da.m) W.speichereUeb(nr, {titel:(d.titel || '').trim() || (da && da.titel) || '', kunde:(d.kunde || '').trim() || (da && da.kunde) || '', pl:(d.pl || '').trim(), archiv:false}, !!(da && da.archiv));
+      else if (da.archiv) W.speichereUeb(nr, {archiv:false}, true);
+      modalZu(); location.hash = '#/auftrag/' + encodeURIComponent(nr);
+    }
+    if (f.dataset.form === 'angaben') {
+      W.speichereUeb(f.dataset.nr, {titel:(d.titel || '').trim(), kunde:(d.kunde || '').trim(), pl:(d.pl || '').trim()}); toast('Angaben gespeichert.');
+      document.activeElement && document.activeElement.blur && document.activeElement.blur(); render(false);
+    }
+    if (f.dataset.form === 'ticket') {
+      const dateien = [...((f.fotos && f.fotos.files) || [])];
+      modalZu(); await ticketAnlegen(d, dateien);
+      if (aktuell().name === 'tickets') render(false);
+    }
+    if (f.dataset.form === 'kommentar') {
+      const t = TICKETS.tickets[f.dataset.id]; if (!t) return;
+      ls.set('beta-name', d.wer.trim());
+      t.komm = t.komm || []; t.komm.push({id:neueId(), wer:d.wer.trim(), zeit:jetztIso(), text:d.text.trim()}); t.zeit = jetztIso();
+      f.reset(); await ticketsSpeichern(`Ticket #${t.nr}: Kommentar`); toast('Kommentar gesendet.');
+    }
+    if (f.dataset.form === 'ticket-status') {
+      const t = TICKETS.tickets[f.dataset.id]; if (!t) return;
+      const vorher = t.status, wer = ls.get('beta-name') || 'Beta';
+      Object.assign(t, {status:d.status, prio:d.prio, zust:(d.zust || '').trim(), zeit:jetztIso()});
+      if (vorher !== d.status) t.komm = (t.komm || []).concat([{id:neueId(), wer, zeit:jetztIso(), text:`Status: ${TSTATUS[vorher][0]} → ${TSTATUS[d.status][0]}`}]);
+      await ticketsSpeichern(`Ticket #${t.nr}: ${TSTATUS[d.status][0]}`); toast('Ticket gespeichert.');
+    }
+    if (f.dataset.form === 'gruppe') {
+      const k = 'g' + Date.now().toString(36);
+      RECHTE.gruppen[k] = {name:d.name.trim(), r:Object.fromEntries(MODULE.map(m => [m.k, 0]))};
+      modalZu(); rechteSpeichern(); vGruppen(); toast(`Gruppe «${d.name.trim()}» angelegt – jetzt Rechte setzen.`);
+    }
+  } finally { if (knopf) knopf.disabled = false; }
+}
+
+// ---------- Schnittstelle zu index.html ----------
+window.BETA = {
+  start(w){
+    W = w; fernGeladen = false;
+    if (!root) aufbauen();
+    firmaAnwenden();
+    addEventListener('hashchange', route);
+    letzteRoute = null; route();
+    if (repoBereit()) fernLaden();
+  },
+  stop(){
+    uploadParken();
+    removeEventListener('hashchange', route);
+    if (root) root.remove(); root = null;
+    document.documentElement.classList.remove('beta'); delete document.documentElement.dataset.bthema;
+    ['--b-akzent','--b-akzent-text','--b-knopf','--b-linie2'].forEach(p => document.documentElement.style.removeProperty(p));
+    if (location.hash.startsWith('#/')) history.replaceState(null, '', location.pathname + location.search);
+  },
+  zeichne,
+  async nachUpload(){ if (BETA_SEITE && repoBereit()) { await betaSync(); toast('Erzeugt – die Beta-Seite übernimmt den neuen Stand.'); } },
+};
+})();
