@@ -495,7 +495,7 @@ function vFirma(){
     <div class="karte"><h3>Logo</h3>
       ${logoSlot('hell', 'Logo für hellen Grund', 'Kopfzeile in der hellen Ansicht, später PDF und Druck')}
       ${logoSlot('dunkel', 'Logo für dunklen Grund', 'Kopfzeile in der dunklen Ansicht')}</div></div>
-  <div class="abschnitt"><h3>Vorschau</h3><div class="raster r2">
+  <div class="abschnitt"><h3>Vorschau</h3><div class="raster r2 vorschau-raster">
     <div class="vorschau-kopf hell"><img data-entwurf-logo="hell" alt=""><span>Übersicht</span><span class="v-an">Aufträge</span></div>
     <div class="vorschau-kopf dunkel"><img data-entwurf-logo="dunkel" alt=""><span>Übersicht</span><span class="v-an">Aufträge</span></div></div></div>
   <div class="zeile abschnitt" style="margin-top:26px"><button class="knopf" type="button" data-a="firma-speichern">Speichern ${PFEIL}</button><button class="knopf leer" type="button" data-a="firma-standard">Alles auf Standard</button></div>`;
