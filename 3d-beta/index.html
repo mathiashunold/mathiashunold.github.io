@@ -305,16 +305,25 @@ async function anmelden(pw, still){
     const p = JSON.parse(await decrypt(z.planung, pw));
     S.rolle = 'planung'; S.ansichtPw = p.ansicht; S.repo = p.repo; S.token = load(K_KEY);
     store('planung-repo', p.repo);          // für die Baustellen-Kontrolle in der 3D-Seite (Speichern im privaten Repo)
-    S.beta = false;
+    S.beta = false; S.benutzer = null;
   } catch(e) {
     try {                                    // Beta = alles wie Planung + Aufmass-Hilfe + AR (Funktionen im Test)
       if (!z.beta) throw new Error('kein Beta');
       const p = JSON.parse(await decrypt(z.beta, pw));
       S.rolle = 'planung'; S.beta = true; S.ansichtPw = p.ansicht; S.repo = p.repo; S.token = load(K_KEY);
+      S.benutzer = {id:'admin', not:true};   // Beta-Passwort = Admin-Notzugang
       store('planung-repo', p.repo);
     } catch(e1) {
-      try { await decrypt(z.ansicht, pw); S.rolle = 'bank'; S.beta = false; S.ansichtPw = pw; }
-      catch(e2) { throw new Error(still ? '' : 'Passwort falsch.'); }
+      try { await decrypt(z.ansicht, pw); S.rolle = 'bank'; S.beta = false; S.benutzer = null; S.ansichtPw = pw; }
+      catch(e2) {
+        // persönliche Logins (nur Beta-Seite, zugang.json.benutzer – je Person mit dem eigenen Passwort verschlüsselt)
+        const liste = Array.isArray(z.benutzer) ? z.benutzer : [];
+        const p = liste.length ? await Promise.any(liste.map(async e => JSON.parse(await decrypt(e, pw)))).catch(() => null) : null;
+        if (!p || !p.id || !p.ansicht) throw new Error(still ? '' : 'Passwort falsch.');
+        S.rolle = 'planung'; S.beta = true; S.ansichtPw = p.ansicht; S.repo = p.repo; S.token = load(K_KEY);
+        S.benutzer = {id:p.id};
+        store('planung-repo', p.repo);
+      }
     }
   }
   store('beta', S.beta ? '1' : null);       // 3D-Seiten zeigen Aufmass-Hilfe und AR nur mit Beta
@@ -329,16 +338,18 @@ $('#loginForm').addEventListener('submit', async ev => {
 });
 function abmelden(){
   if (BETA_AKTIV) { BETA_AKTIV = false; window.BETA && BETA.stop(); }
-  store(K_APP, null); store(K_VIEW, null); store('planung-repo', null); store('beta', null); S = {rolle:null, jobs:[], runs:[]}; clearInterval(runTimer);
+  store(K_APP, null); store(K_VIEW, null); store('planung-repo', null); store('beta', null); store('beta-bearb', null); S = {rolle:null, jobs:[], runs:[]}; clearInterval(runTimer);
   $('#app').hidden = true; $('#login').hidden = false; $('#pw').focus();
 }
 $('#logout').addEventListener('click', abmelden);
 
 async function start(){
   // angemeldet bleiben; wer sich schon auf einer 3D-Seite (QR-Link) angemeldet hat, ist hier als Werkstatt angemeldet
-  for (const pw of [load(K_APP), load(K_VIEW)]) {
+  const app = load(K_APP);
+  for (const pw of [app, load(K_VIEW)]) {
     if (!pw) continue;
-    try { await anmelden(pw, true); await zeigeApp(); return; } catch(e){}
+    try { await anmelden(pw, true); await zeigeApp(); return; }
+    catch(e){ if (pw === app && e.message === '') { store(K_VIEW, null); break; } }   // Passwort gilt nicht mehr (z. B. Benutzer gesperrt): ganz abmelden, nicht still als Werkstatt weiter
   }
   store(K_APP, null);
   $('#login').hidden = false;

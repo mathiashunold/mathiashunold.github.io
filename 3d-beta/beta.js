@@ -212,7 +212,7 @@ function aufbauen(){
     <nav id="b-nav" aria-label="Hauptnavigation"></nav>
     <div class="rechts">
       <button class="icon-knopf" id="b-thema" type="button" data-a="thema" aria-label="Helle oder dunkle Ansicht">☾</button>
-      <button class="textknopf" id="b-abmelden" type="button" data-a="abmelden">Abmelden</button>
+      <span class="klein matt" id="b-wer"></span><button class="textknopf" id="b-abmelden" type="button" data-a="abmelden">Abmelden</button>
       <button class="icon-knopf" id="b-burger" type="button" data-a="menu" aria-label="Menü">☰</button>
     </div>
   </header>
@@ -228,10 +228,15 @@ function aufbauen(){
   root.addEventListener('change', aenderung);
   root.addEventListener('keydown', ev => { if (ev.key === 'Escape' && modalOffen()) modalZu(); });
 }
-function navListe(){ const n = NAV.slice(); ERW.nav.forEach(([r, t, nach]) => { const i = n.findIndex(x => x[0] === nach); n.splice(i < 0 ? n.length : i + 1, 0, [r, t]); }); return n; }
+function navListe(){
+  const n = NAV.slice(); ERW.nav.forEach(([r, t, nach]) => { const i = n.findIndex(x => x[0] === nach); n.splice(i < 0 ? n.length : i + 1, 0, [r, t]); });
+  const erlaubt = n.filter(([r]) => !SEITE_MODUL.hasOwnProperty(r) || recht(SEITE_MODUL[r]) >= 1);
+  if (recht('verwaltung') < 1) erlaubt.push(['verwaltung/geraet', 'Gerät']);
+  return erlaubt;
+}
 function navZeichnen(name){
   const offen = alleTickets().filter(t => AKTIV.includes(t.status)).length;
-  $('#b-nav').innerHTML = navListe().map(([r, t]) => `<a href="#/${r}" class="${r === name || (name === 'auftrag' && r === 'auftraege') ? 'an' : ''}">${t}${r === 'tickets' && offen ? `<span class="zahl">${offen}</span>` : ''}</a>`).join('') + '<a href="#/" class="nur-menue" data-a="abmelden">Abmelden</a>';
+  $('#b-nav').innerHTML = navListe().map(([r, t]) => `<a href="#/${r}" class="${r === name || r.split('/')[0] === name || (name === 'auftrag' && r === 'auftraege') ? 'an' : ''}">${t}${r === 'tickets' && offen ? `<span class="zahl">${offen}</span>` : ''}</a>`).join('') + '<a href="#/" class="nur-menue" data-a="abmelden">Abmelden</a>';
 }
 function aktuell(){
   const h = location.hash;
@@ -248,8 +253,10 @@ function render(neu){
   uploadParken();
   $('#b-nav').classList.remove('offen');
   navZeichnen(r.name);
-  (SEITEN[r.name] || ERW.seiten[r.name])(r.args, r.q);
-  firmaAnwenden();
+  const m = SEITE_MODUL[r.name], frei = r.name === 'verwaltung' && (r.args[0] === 'geraet' || recht('verwaltung') < 1);
+  if (m && recht(m) < 1 && !frei) { if (r.name === '' && navListe()[0]) { location.replace('#/' + navListe()[0][0]); return; } keinZugriff(); }
+  else (SEITEN[r.name] || ERW.seiten[r.name])(r.args, r.q);
+  firmaAnwenden(); rechteAnwenden();
   if (neu) window.scrollTo(0, 0);
 }
 function route(){ modalZu(); const k = location.hash; render(k !== letzteRoute); letzteRoute = k; }
@@ -267,6 +274,7 @@ async function fernLaden(){
   await Promise.all([
     W.holeKontrolle(T_PFAD).then(f => { if (f.d) { TICKETS = ticketsMischen(f.d, TICKETS); ls.set('beta-tickets', JSON.stringify(TICKETS)); } }).catch(() => {}),
     W.holeKontrolle('verwaltung/firma.json').then(f => { if (f.d && String(f.d.zeit || '') > String(FIRMA.zeit || '')) { FIRMA = Object.assign({}, FIRMA_STANDARD, f.d); ls.set('beta-firma', JSON.stringify(FIRMA)); } }).catch(() => {}),
+    W.holeKontrolle(B_PFAD).then(f => { if (f.d) { BENUTZER = benutzerMischen(f.d, BENUTZER); ls.set('beta-benutzer', JSON.stringify(BENUTZER)); } }).catch(() => {}),
     W.holeKontrolle('verwaltung/rechte.json').then(f => { if (f.d && String(f.d.zeit || '') > String(RECHTE.zeit || '')) { RECHTE = f.d; ls.set('beta-rechte', JSON.stringify(RECHTE)); } }).catch(() => {}),
     ...ERW.laden.map(fn => Promise.resolve().then(fn).catch(() => {})),
   ]);
@@ -321,7 +329,7 @@ function seiteAuftraege(){
 // Karten, die für einen Auftrag ohne Positionen und für jede Position gleich sind (d = Eintrag mit nr = Schlüssel, job, run, tu, pa, ra)
 function karte3d(d){
   const j = d.job, s = W.S(), enr = esc(encodeURIComponent(d.nr)), link = new URL(encodeURIComponent(d.nr) + '/', location.href).href;
-  return `<div class="karte"><h3>3D-Ansicht</h3>
+  return `<div class="karte" data-modul="3d"><h3>3D-Ansicht</h3>
     ${j ? `<p>Planstand ${esc(j.stand || '–')} · ${esc(j.teile ?? '?')} Teile${j.beschlaege ? ' · ' + esc(j.beschlaege) + ' Beschläge' : ''}</p>
       <p class="klein matt">Erzeugt ${esc(W.fmtDate(j.hochgeladen || j.aktualisiert))}. Teil antippen zeigt Masse, Material und Bearbeitungen.</p>
       <div class="kfuss"><a class="knopf klein" href="${enr}/">3D öffnen</a><button class="knopf klein leer" type="button" data-a="kopieren" data-wert="${esc(link)}">Link kopieren</button>
@@ -333,7 +341,7 @@ function karte3d(d){
 }
 function karteAufmass(d){
   const k = t => (d.keys && d.keys[t]) || d.nr, etu = esc(encodeURIComponent(k('tu'))), epa = esc(encodeURIComponent(k('pa')));
-  return `<div class="karte"><h3>Aufmass</h3>
+  return `<div class="karte" data-modul="aufmass"><h3>Aufmass</h3>
     <ul class="liste-einfach">
       <li><span style="flex:1"><b>Türaufmass</b><br><span class="klein matt">${d.tu ? esc(mz(d.tu.anzahl, 'Türe', 'Türen')) + ' erfasst' : 'noch nicht begonnen'}</span></span>
         ${d.tu ? zuKnopf('tu', k('tu')) : ''}<a class="knopf klein ${d.tu ? '' : 'leer'}" href="tueren.html?nr=${etu}&amp;titel=${esc(encodeURIComponent(d.titel))}&amp;kunde=${esc(encodeURIComponent(d.kunde || ''))}">${d.tu ? 'Öffnen' : 'Beginnen'}</a></li>
@@ -343,7 +351,7 @@ function karteAufmass(d){
     </ul></div>`;
 }
 function karteUpload(d){
-  return `<div class="karte abschnitt"><h3>${d.job ? 'Neuen Planstand hochladen' : 'DWG + STK hochladen'}</h3><p class="klein matt">Die neue 3D-Ansicht ersetzt die bisherige. Link und QR-Codes bleiben gleich.</p><div id="b-upplatz"></div></div>`;
+  return `<div class="karte abschnitt" data-modul-schreib="3d"><h3>${d.job ? 'Neuen Planstand hochladen' : 'DWG + STK hochladen'}</h3><p class="klein matt">Die neue 3D-Ansicht ersetzt die bisherige. Link und QR-Codes bleiben gleich.</p><div id="b-upplatz"></div></div>`;
 }
 const stepper = (p, aktion, daten) => `<div class="stepper" role="group" aria-label="Phase">${PHASEN.map((x, i) => `<button type="button" class="${i < p ? 'fertig' : i === p ? 'jetzt' : ''}" data-a="${aktion}" ${daten} data-wert="${i}" aria-pressed="${i === p}">
   <span class="n">0${i + 1}</span><span class="t">${x}</span><span class="u">${i < p ? 'erledigt' : i === p ? 'jetzt' : 'offen'}</span></button>`).join('')}</div>`;
@@ -386,7 +394,7 @@ function seiteAuftrag(args){
         <label class="feld"><span>Projektleitung</span><input name="pl" value="${esc(pl(a))}" placeholder="z. B. MH" list="b-personen"></label>
         <div class="kfuss"><button class="knopf klein" type="submit">Speichern</button></div>
       </form>${personenListe()}</div>
-    <div class="karte"><div class="zwischen"><h3 style="margin:0">Tickets</h3><button class="knopf klein leer" type="button" data-a="ticket-neu" data-bezug="Auftrag ${esc(nr)}">+ Ticket</button></div>
+    <div class="karte" data-modul="tickets"><div class="zwischen"><h3 style="margin:0">Tickets</h3><button class="knopf klein leer" type="button" data-a="ticket-neu" data-bezug="Auftrag ${esc(nr)}">+ Ticket</button></div>
       ${tickets.length ? `<ul class="liste-einfach" style="margin-top:10px">${tickets.slice(0, 6).map(t => `<li><span class="prio ${t.prio}" style="min-width:0;flex-shrink:0">${PRIO[t.prio][0]}</span><a href="#/tickets/${t.nr}">#${t.nr} ${esc(t.titel)}</a><span class="klein matt" style="margin-left:auto">${TSTATUS[t.status][0]}</span></li>`).join('')}</ul>`
         : '<p class="klein matt" style="margin-top:10px">Keine Tickets zu diesem Auftrag.</p>'}</div>
   </div>
@@ -510,7 +518,7 @@ async function plaeneLaden(key, neu){
 const groesse = n => n > 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
 function kartePlaene(d){
   const key = d.nr, pl = PLAENE[key], lauf = PLAN_LAEUFT[key];
-  return `<div class="karte" data-plaene="${esc(key)}"><div class="zwischen"><h3 style="margin:0">Pläne</h3>
+  return `<div class="karte" data-modul="3d" data-plaene="${esc(key)}"><div class="zwischen"><h3 style="margin:0">Pläne</h3>
     <label class="knopf klein leer">+ PDF<input type="file" accept="application/pdf,.pdf" multiple hidden data-plan-datei="${esc(key)}"></label></div>
     ${lauf ? `<div class="hilfebox" style="margin:10px 0 0"><span class="cnc-dreh" aria-hidden="true"></span> ${esc(lauf.text)}</div>` : ''}
     ${!pl || pl.laedt ? '<p class="klein matt" style="margin-top:10px">Pläne werden geladen …</p>'
@@ -766,7 +774,7 @@ function gtestText(){ return [...GTEST.liste, ...(GTEST.bosch ? [{name:'Bosch-Me
   .map(x => `${x.ok === true ? '✓' : x.ok === false ? '✗' : '·'} ${x.name}: ${x.text}`).join('\n') + '\n\n' + navigator.userAgent; }
 
 // ---------- Verwaltung ----------
-const V_REITER = [['firma','Firma und Logo'],['gruppen','Gruppen und Rechte'],['geraet','Gerät']];
+const V_REITER = [['benutzer','Benutzer'],['gruppen','Gruppen und Rechte'],['firma','Firma und Logo'],['geraet','Gerät']];
 const STUFE = ['Kein Zugriff','Ansehen','Bearbeiten'];
 const MODULE = [
   {k:'uebersicht', t:'Übersicht', d:'aktuelle Aufträge', stufen:[0,1]},
@@ -779,18 +787,179 @@ const MODULE = [
   {k:'tickets', t:'Tickets', d:'Ansehen: melden und alle sehen · Bearbeiten: Status, Priorität, zuweisen', stufen:[0,1,2]},
   {k:'verwaltung', t:'Verwaltung', d:'Firma, Logo, Gruppen – nur Admin', stufen:[0,2], fix:true},
 ];
-const GRUPPEN_STANDARD = {
-  admin:{name:'Admin', r:{uebersicht:1, auftraege:1, aufmass:0, '3d':1, bearbeitungen:1, cnc:0, kunde:0, tickets:2, verwaltung:2}},
-  projektleitung:{name:'Projektleitung', r:{uebersicht:1, auftraege:2, aufmass:2, '3d':2, bearbeitungen:1, cnc:2, kunde:2, tickets:1, verwaltung:0}},
-  planung:{name:'Planung / AVOR', r:{uebersicht:1, auftraege:1, aufmass:2, '3d':2, bearbeitungen:1, cnc:0, kunde:1, tickets:1, verwaltung:0}},
-  werkstatt:{name:'Werkstatt', r:{uebersicht:1, auftraege:0, aufmass:0, '3d':1, bearbeitungen:1, cnc:0, kunde:0, tickets:1, verwaltung:0}},
+const GRUPPEN_STANDARD = {      // Entscheid Mathias 30.11.: drei Gruppen
+  admin:{name:'Verwaltung / Admin', r:{uebersicht:1, auftraege:2, aufmass:2, '3d':2, bearbeitungen:1, cnc:2, kunde:2, tickets:2, verwaltung:2}},
+  projektleitung:{name:'Projektleitung / AVOR', r:{uebersicht:1, auftraege:2, aufmass:2, '3d':2, bearbeitungen:1, cnc:2, kunde:2, tickets:2, verwaltung:0}},
+  werkstatt:{name:'Werkstatt', r:{uebersicht:1, auftraege:1, aufmass:0, '3d':1, bearbeitungen:1, cnc:0, kunde:0, tickets:1, verwaltung:0}},
 };
 let RECHTE = ls.json('beta-rechte', {v:1, zeit:'', gruppen:JSON.parse(JSON.stringify(GRUPPEN_STANDARD))});
+
+// ---------- Persönliche Logins und Rechte (nur Beta, Wunsch Mathias 30.11.) ----------
+// Anmeldung: index.html probiert das Passwort gegen zugang.json.benutzer (je Person verschlüsselt) → S.benutzer = {id, …}.
+// Name/Kürzel/Gruppe + Rechte stehen verschlüsselt (Werkstatt-Passwort) in benutzer.json auf der Beta-Seite; Geräte mit Upload-Schlüssel
+// lesen zusätzlich verwaltung/benutzer.json + rechte.json direkt. Beta-Passwort = Admin-Notzugang (alles erlaubt).
+// Rechte wirken nur in der Oberfläche (Knöpfe/Bereiche ausblenden) – echte Durchsetzung erst mit eigenem Server.
+let B_INFO = ls.json('beta-benutzer-info', {});      // veröffentlichte Angaben {id: {name, kuerzel, gruppe, zeit}} (auch ohne Upload-Schlüssel lesbar)
+const ICH = () => {
+  const b = W && W.S().benutzer; if (!b) return null;
+  const x = (BENUTZER.benutzer || {})[b.id], y = B_INFO[b.id], i = !x ? y : !y ? x : (String(x.zeit || '') >= String(y.zeit || '') ? x : y);
+  return Object.assign({}, b, i || {}, {id:b.id, not:!!b.not});
+};
+async function benutzerVeroeffentlichtLaden(){
+  const s = W.S();
+  if (s.benutzer && !s.benutzer.not && BETA_SEITE) {
+    try { const enc = await W.fetchJSON('benutzer.json');
+      if (enc) { const d = JSON.parse(await W.decrypt(enc, s.ansichtPw)); B_INFO = d.benutzer || {}; ls.set('beta-benutzer-info', JSON.stringify(B_INFO));
+        if (d.rechte && String(d.rechte.zeit || '') > String(RECHTE.zeit || '')) { RECHTE = d.rechte; ls.set('beta-rechte', JSON.stringify(RECHTE)); } } } catch(e){}
+  }
+  const ich = ICH();
+  if (ich && !ich.not && ich.name) { ls.set('beta-name', ich.name); ls.set('kuerzel', ich.kuerzel || ich.name); }
+  ls.set('beta-bearb', recht('bearbeitungen') >= 1 ? null : '0');     // 3D-Ansicht: Bearbeitungen nur mit Recht
+}
+function recht(m){
+  const b = W && W.S().benutzer;
+  if (!b || b.not) return 2;                               // Beta-Passwort (Notzugang) oder alte Anmeldung: alles
+  const ich = ICH(), g = (RECHTE.gruppen || {})[ich.gruppe];
+  if (m === 'verwaltung') return ich.gruppe === 'admin' ? 2 : 0;
+  if (!g) return m === 'uebersicht' ? 1 : 0;
+  return +((g.r || {})[m] || 0);
+}
+const SEITE_MODUL = {'':'uebersicht', auftraege:'auftraege', auftrag:'auftraege', aufmass:'aufmass', raum:'aufmass', cnc:'cnc', 'cnc-quitt':'cnc', tickets:'tickets', verwaltung:'verwaltung'};
+// Aktionen/Formulare, die etwas ändern → brauchen «Bearbeiten» im jeweiligen Modul
+const SCHREIB = {
+  auftraege:['auftrag-neu','archiv','phase','pos-phase','pos-neu','pos-bearb','pos-weg','plan-weg'],
+  aufmass:['r-auftrag-neu','r-neu','r-fertig','r-glm','r-hoehe-plus','r-inst-plus','r-loeschen','r-oeff-plus','r-wand-minus','r-wand-plus','r-weg'],
+  cnc:['cnc-neu','cnc-erneut','cnc-quitt','cnc-quitt-weg','cnc-lauf-weg'],
+  tickets:['t-prio'],
+  verwaltung:['firma-speichern','firma-standard','farbe-standard','logo-standard','gruppe-neu','rechte-standard','benutzer-neu','benutzer-bearb'],
+};
+const SCHREIB_FORM = {auftraege:['angaben','auftrag-neu','pos'], aufmass:['r-auftrag','r-neu'], cnc:['cnc-quitt','cnc-start'], tickets:['ticket-status'], verwaltung:['gruppe','benutzer']};
+const ZU_MODUL = {'3d':'3d', plan:'auftraege', tu:'aufmass', pa:'aufmass', ra:'aufmass', cnc:'cnc'};
+function schreibModul(el){
+  const a = el.dataset && el.dataset.a, f = el.dataset && el.dataset.form;
+  if (a === 'zu-start') return ZU_MODUL[el.dataset.typ] || 'auftraege';
+  for (const [m, l] of Object.entries(SCHREIB)) if (a && l.includes(a)) return m;
+  for (const [m, l] of Object.entries(SCHREIB_FORM)) if (f && l.includes(f)) return m;
+  if (el.dataset && el.dataset.planDatei !== undefined) return 'auftraege';
+  return null;
+}
+const darf = el => { const m = schreibModul(el); return !m || recht(m) >= 2; };
+// nach jedem Zeichnen: was nicht erlaubt ist, ausblenden; Namensfelder mit dem eigenen Namen füllen
+let rechteBeob = null;
+function rechteAnwenden(){
+  if (!root) return;
+  const ich = ICH(), wer = $('#b-wer');
+  if (wer) wer.textContent = ich ? (ich.not ? 'Admin (Beta-Passwort)' : (ich.name || 'Angemeldet')) : '';
+  const tk = $('.ticket-knopf', root); if (tk) tk.hidden = recht('tickets') < 1;
+  if (!ich || ich.not) return;
+  $$('[data-a],[data-plan-datei]', root).forEach(el => { if (darf(el)) return;
+    if (el.dataset.a === 'phase' || el.dataset.a === 'pos-phase') { el.disabled = true; return; }      // Phase sichtbar lassen, nur nicht änderbar
+    const z = el.dataset.planDatei !== undefined ? el.closest('label') || el : el; z.hidden = true; });
+  $$('form[data-form]', root).forEach(f => { if (!darf(f)) $$('input,select,textarea,button', f).forEach(x => { x.disabled = true; }); });
+  $$('[data-modul]', root).forEach(el => { el.hidden = recht(el.dataset.modul) < 1; });
+  $$('[data-modul-schreib]', root).forEach(el => { el.hidden = recht(el.dataset.modulSchreib) < 2; });
+  if (recht('aufmass') < 2) $$('a[href^="tueren.html"],a[href^="planaufmass.html"]', root).forEach(a => { if (/Beginnen/.test(a.textContent)) a.hidden = true; });
+  const r = aktuell(), m = SEITE_MODUL[r.name];
+  if (m && m !== 'tickets' && m !== 'verwaltung' && recht(m) === 1) $$('#b-app input:not([data-suche]):not([type=search]),#b-app select,#b-app textarea', root).forEach(x => { if (!x.closest('#upload')) x.disabled = true; });
+  if (ich.name) $$('input[name=wer],input[name=von]', root).forEach(x => { if (x.closest('[data-form]') && x.dataset.ich !== '1') { x.value = ich.name; x.readOnly = true; x.dataset.ich = '1'; } });
+}
+function rechteBeobachten(){
+  if (rechteBeob || !root) return;
+  let t = null; rechteBeob = new MutationObserver(() => { if (!t) t = requestAnimationFrame(() => { t = null; rechteAnwenden(); }); });
+  rechteBeob.observe(root, {childList:true, subtree:true});
+}
+function keinZugriff(){
+  const erst = navListe()[0];
+  $('#b-app').innerHTML = `<div class="bw">${seitenkopf('Kein Zugriff', 'Dieser Bereich ist für deine Gruppe gesperrt')}
+    <p>Wenn du ihn brauchst, frag Mathias (Verwaltung → Gruppen und Rechte).</p>${erst ? `<p><a class="knopf" href="#/${erst[0]}">Zu «${esc(erst[1])}»</a></p>` : ''}</div>`;
+}
+
+// ---------- Benutzer (Verwaltung → Benutzer, nur Admin) ----------
+const B_PFAD = 'verwaltung/benutzer.json';
+let BENUTZER = ls.json('beta-benutzer', {v:1, zeit:'', benutzer:{}});
+function benutzerMischen(fern, lokal){
+  const a = (fern && fern.benutzer) || {}, b = (lokal && lokal.benutzer) || {}, m = {};
+  for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) m[id] = !a[id] ? b[id] : !b[id] ? a[id] : (String(b[id].zeit || '') >= String(a[id].zeit || '') ? b[id] : a[id]);
+  return {v:1, zeit:jetztIso(), benutzer:m};
+}
+// gleiches Format wie tools/krypto.py (PBKDF2-SHA256 310000, deflate-raw, AES-GCM) → index.html kann es mit decrypt() lesen
+async function verschluesselnText(text, pw){
+  const salz = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), n = 310000;
+  const basis = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({name:'PBKDF2', salt:salz, iterations:n, hash:'SHA-256'}, basis, {name:'AES-GCM', length:256}, false, ['encrypt']);
+  const gepackt = await new Response(new Blob([new TextEncoder().encode(text)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+  const c = new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM', iv}, key, gepackt));
+  const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); };
+  return {s:b64(salz), i:b64(iv), n, c:b64(c)};
+}
+function pwVorschlag(){
+  const W1 = ['Hobel','Leim','Zwinge','Furnier','Kante','Dübel','Fräse','Säge','Schraube','Platte','Eiche','Buche','Ahorn','Lärche','Nussbaum','Winkel','Falz','Nut'];
+  const z = crypto.getRandomValues(new Uint32Array(4));
+  return W1[z[0] % W1.length] + '-' + W1[z[1] % W1.length] + '-' + (100 + z[2] % 900);
+}
+const gruppeName = k => ((RECHTE.gruppen || {})[k] || {}).name || k || '–';
+function vBenutzer(){
+  const liste = Object.values(BENUTZER.benutzer || {}).filter(b => !b.weg).sort((x, y) => String(x.name).localeCompare(String(y.name), 'de'));
+  $('#b-v').innerHTML = `${keinRepoHinweis()}
+  <div class="zwischen" style="margin-bottom:12px"><h3 style="margin:0">Benutzer</h3><button class="knopf klein" type="button" data-a="benutzer-neu">+ Benutzer</button></div>
+  ${liste.length ? `<div class="tw"><table class="tabelle mkarten"><thead><tr><th>Name</th><th>Kürzel</th><th>Gruppe</th><th>Status</th><th></th></tr></thead><tbody>
+    ${liste.map(b => `<tr><td class="m-haupt"><span style="color:var(--b-stark)">${esc(b.name)}</span></td><td>${esc(b.kuerzel || '')}</td><td>${esc(gruppeName(b.gruppe))}</td>
+      <td>${b.aktiv === false ? '<span class="bchip fehler">gesperrt</span>' : '<span class="bchip ok">aktiv</span>'}<div class="sehrklein matt">Passwort ${esc(kurz(b.pwzeit))}</div></td>
+      <td class="re"><button class="knopf klein leer" type="button" data-a="benutzer-bearb" data-id="${esc(b.id)}">Bearbeiten</button></td></tr>`).join('')}</tbody></table></div>`
+    : '<div class="leerhinweis">Noch keine Benutzer. «+ Benutzer» – jede Person bekommt ein eigenes Passwort für die Beta.</div>'}
+  <div class="hilfebox" style="margin-top:16px">Anmelden auf der Beta-Seite mit dem <b>eigenen Passwort</b> (gleiches Feld wie bisher). Neue Benutzer, Sperren und Passwörter gelten
+    nach etwa <b>1 Minute</b> (die Beta-Seite wird neu veröffentlicht). Das Beta-Passwort bleibt als Notzugang für dich.<br>
+    Was jemand sehen und ändern darf, bestimmt die Gruppe (Reiter «Gruppen und Rechte»). Namen bei Tickets, Aufmass und Quittierungen werden automatisch eingetragen.</div>`;
+}
+function benutzerFenster(id){
+  const b = id ? (BENUTZER.benutzer || {})[id] : null, gk = Object.keys(RECHTE.gruppen || {});
+  modal(`<h3>${b ? 'Benutzer bearbeiten' : 'Neuer Benutzer'}</h3>
+    <form data-form="benutzer" data-id="${esc(id || '')}">
+      <div class="raster r2"><label class="feld"><span>Name</span><input name="name" required value="${esc(b ? b.name : '')}" placeholder="Vorname Name"></label>
+        <label class="feld"><span>Kürzel</span><input name="kuerzel" value="${esc(b ? b.kuerzel || '' : '')}" placeholder="z. B. MH" maxlength="6"></label></div>
+      <label class="feld"><span>Gruppe</span><select name="gruppe">${gk.map(k => `<option value="${esc(k)}" ${(b ? b.gruppe : 'werkstatt') === k ? 'selected' : ''}>${esc(gruppeName(k))}</option>`).join('')}</select></label>
+      <label class="feld"><span>${b ? 'Neues Passwort (leer = unverändert)' : 'Passwort'}</span><input name="pw" ${b ? '' : 'required'} minlength="8" autocomplete="new-password" value="${b ? '' : esc(pwVorschlag())}"></label>
+      <p class="sehrklein matt" style="margin-top:-6px">Mindestens 8 Zeichen. Vorschlag ist zufällig – der Person mitteilen, sie kann es nicht selbst ändern.</p>
+      ${b ? `<div class="wahlliste" style="margin-bottom:14px"><label><input type="checkbox" name="aktiv" value="1" ${b.aktiv === false ? '' : 'checked'}><span>Aktiv – kann sich anmelden<br><span class="sehrklein matt">Haken weg = gesperrt</span></span></label></div>` : ''}
+      <div class="modal-fuss">${b ? '<button type="button" class="knopf leer" data-a="benutzer-weg" data-id="' + esc(id) + '">Löschen</button>' : ''}<button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">Speichern</button></div>
+    </form>`);
+}
+let syncTimer = null;
+function spaeterVeroeffentlichen(){ if (!BETA_SEITE || !repoBereit()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => betaSync().catch(e => toast('Veröffentlichen fehlgeschlagen: ' + e.message)), 4000); }
+async function benutzerSpeichern(f){
+  if (!repoBereit()) { toast('Zuerst das Gerät freischalten (Verwaltung → Gerät).'); return; }
+  const s = W.S(), d = Object.fromEntries(new FormData(f).entries()), id = f.dataset.id || neueId(), alt = (BENUTZER.benutzer || {})[id];
+  const name = String(d.name || '').trim(), pw = String(d.pw || '');
+  if (!name) return;
+  if (pw && pw.length < 8) { toast('Passwort: mindestens 8 Zeichen.'); return; }
+  if (!alt && !pw) { toast('Passwort fehlt.'); return; }
+  if (!s.ansichtPw || !s.repo) { toast('Anmeldedaten fehlen – neu anmelden.'); return; }
+  const knopf = $('button[type=submit]', f); if (knopf) { knopf.disabled = true; knopf.textContent = 'Speichern …'; }
+  try {
+    const b = Object.assign({id, erstellt:jetztIso()}, alt || {}, {name, kuerzel:String(d.kuerzel || '').trim(), gruppe:d.gruppe, aktiv:alt ? d.aktiv === '1' : true, zeit:jetztIso(), weg:false});
+    if (pw) { b.zugang = await verschluesselnText(JSON.stringify({rolle:'benutzer', id, ansicht:s.ansichtPw, repo:s.repo}), pw); b.pwzeit = jetztIso(); }
+    BENUTZER.benutzer[id] = b; ls.set('beta-benutzer', JSON.stringify(BENUTZER));
+    BENUTZER = await kontrolleSchreiben(B_PFAD, BENUTZER, (fern, lokal) => benutzerMischen(fern, lokal), `Verwaltung: Benutzer ${name}`);
+    ls.set('beta-benutzer', JSON.stringify(BENUTZER));
+    modalZu(); spaeterVeroeffentlichen(); render(false);
+    if (pw) modal(`<h3>Passwort für ${esc(name)}</h3><p>Bitte der Person mitteilen (es wird nirgends im Klartext gespeichert):</p>
+      <p style="font-size:22px;letter-spacing:.04em"><b data-pw>${esc(pw)}</b></p><p class="klein matt">Gilt in etwa 1 Minute auf …/3d-beta/.</p>
+      <div class="modal-fuss"><button type="button" class="knopf leer" data-a="kopieren" data-wert="${esc(pw)}">Kopieren</button><button type="button" class="knopf" data-a="zu">Fertig</button></div>`);
+    else toast('Gespeichert – gilt in etwa 1 Minute.');
+  } catch(e){ toast('Speichern fehlgeschlagen: ' + e.message); if (knopf) { knopf.disabled = false; knopf.textContent = 'Speichern'; } }
+}
+async function benutzerLoeschen(id){
+  const b = (BENUTZER.benutzer || {})[id]; if (!b || !confirm(`Benutzer «${b.name}» löschen? Die Anmeldung mit seinem Passwort geht danach nicht mehr.`)) return;
+  Object.assign(b, {weg:true, aktiv:false, zugang:null, zeit:jetztIso()});
+  try { BENUTZER = await kontrolleSchreiben(B_PFAD, BENUTZER, (fern, lokal) => benutzerMischen(fern, lokal), `Verwaltung: Benutzer ${b.name} gelöscht`); ls.set('beta-benutzer', JSON.stringify(BENUTZER)); modalZu(); spaeterVeroeffentlichen(); render(false); toast('Gelöscht – gilt in etwa 1 Minute.'); }
+  catch(e){ toast('Löschen fehlgeschlagen: ' + e.message); }
+}
 function seiteVerwaltung(args){
-  const r = V_REITER.some(x => x[0] === args[0]) ? args[0] : 'firma';
-  $('#b-app').innerHTML = `<div class="bw">${seitenkopf('Firma · Rechte · Gerät', 'Verwaltung')}
-    <nav class="reiter">${V_REITER.map(x => `<a href="#/verwaltung/${x[0]}" class="${x[0] === r ? 'an' : ''}">${x[1]}</a>`).join('')}</nav><div id="b-v"></div></div>`;
-  ({firma:vFirma, gruppen:vGruppen, geraet:vGeraet})[r]();
+  const admin = recht('verwaltung') >= 2, reiter = admin ? V_REITER : V_REITER.filter(x => x[0] === 'geraet');
+  const r = reiter.some(x => x[0] === args[0]) ? args[0] : reiter[0][0];
+  $('#b-app').innerHTML = `<div class="bw">${seitenkopf(admin ? 'Benutzer · Rechte · Firma · Gerät' : 'Dieses Gerät', admin ? 'Verwaltung' : 'Gerät')}
+    ${reiter.length > 1 ? `<nav class="reiter">${reiter.map(x => `<a href="#/verwaltung/${x[0]}" class="${x[0] === r ? 'an' : ''}">${x[1]}</a>`).join('')}</nav>` : ''}<div id="b-v"></div></div>`;
+  ({firma:vFirma, gruppen:vGruppen, geraet:vGeraet, benutzer:vBenutzer})[r]();
 }
 function logoSlot(slot, titel, wo){
   return `<div class="logo-slot"><div class="logo-vorschau ${slot}"><img data-entwurf-logo="${slot}" alt="Logo für ${slot === 'hell' ? 'hellen' : 'dunklen'} Grund"></div>
@@ -885,12 +1054,13 @@ function vGruppen(){
     return `<select class="s${s}" data-recht="${esc(k)}|${m.k}" aria-label="${esc(g[k].name)}: ${m.t}">${m.stufen.map(x => `<option value="${x}" ${x === s ? 'selected' : ''}>${STUFE[x]}</option>`).join('')}</select>`;
   };
   $('#b-v').innerHTML = `${keinRepoHinweis()}
-  <div class="hilfebox">Die Rechte werden gespeichert, <b>steuern aber noch nichts</b>: Sie wirken, sobald es persönliche Logins gibt. Bis dahin gelten die drei Passwörter (Planung, Werkstatt, Beta).</div>
+  <div class="hilfebox">Die Rechte gelten für alle, die sich mit ihrem <b>persönlichen Passwort</b> anmelden (Reiter «Benutzer»). «Ansehen» blendet Knöpfe zum Ändern aus,
+    «Kein Zugriff» den ganzen Bereich. Hinweis: Das ist eine Sperre in der Oberfläche – echte Server-Rechte kommen mit dem eigenen Server. Wer mit dem Beta-Passwort anmeldet, ist Admin (Notzugang).</div>
   <div class="zwischen" style="margin-bottom:12px"><h3 style="margin:0">Gruppen und Rechte</h3><div class="zeile"><button class="knopf klein leer" type="button" data-a="rechte-standard">Standard</button><button class="knopf klein" type="button" data-a="gruppe-neu">+ Gruppe</button></div></div>
   <div class="tw rechte"><table class="tabelle"><thead><tr><th>Modul</th>${gk.map(k => `<th>${esc(g[k].name)}</th>`).join('')}</tr></thead><tbody>
     ${MODULE.map(m => `<tr><td><span style="color:var(--b-stark);font-weight:500">${m.t}</span><div class="sehrklein matt">${m.d}</div></td>${gk.map(k => `<td>${zelle(k, m)}</td>`).join('')}</tr>`).join('')}
   </tbody></table></div>
-  <p class="klein matt" style="margin-top:10px">${RECHTE.zeit ? 'Zuletzt gespeichert ' + esc(kurz(RECHTE.zeit)) + '.' : 'Noch nicht gespeichert (Standard).'} Benutzer kommen zusammen mit den persönlichen Logins.</p>`;
+  <p class="klein matt" style="margin-top:10px">${RECHTE.zeit ? 'Zuletzt gespeichert ' + esc(kurz(RECHTE.zeit)) + '.' : 'Noch nicht gespeichert (Standard).'} Geräte ohne Upload-Schlüssel bekommen Änderungen mit der nächsten Veröffentlichung (etwa 1 Minute).</p>`;
 }
 let rechteTimer;
 function rechteSpeichern(){
@@ -898,7 +1068,7 @@ function rechteSpeichern(){
   clearTimeout(rechteTimer);
   if (!repoBereit()) return;
   rechteTimer = setTimeout(async () => {
-    try { RECHTE = await kontrolleSchreiben('verwaltung/rechte.json', RECHTE, (fern, lokal) => (!fern || String(lokal.zeit) >= String(fern.zeit || '')) ? lokal : fern, 'Verwaltung: Gruppen und Rechte'); ls.set('beta-rechte', JSON.stringify(RECHTE)); toast('Rechte gespeichert.'); }
+    try { RECHTE = await kontrolleSchreiben('verwaltung/rechte.json', RECHTE, (fern, lokal) => (!fern || String(lokal.zeit) >= String(fern.zeit || '')) ? lokal : fern, 'Verwaltung: Gruppen und Rechte'); ls.set('beta-rechte', JSON.stringify(RECHTE)); toast('Rechte gespeichert.'); spaeterVeroeffentlichen(); }
     catch(e){ toast('Rechte nicht im Repo gespeichert: ' + e.message); }
   }, 1200);
 }
@@ -964,6 +1134,9 @@ const AKTION = {
   menu(){ $('#b-nav').classList.toggle('offen'); },
   zu(){ modalZu(); },
   scannen(){ W.scannen(); },
+  'benutzer-neu'(){ benutzerFenster(''); },
+  'benutzer-bearb'(el){ benutzerFenster(el.dataset.id); },
+  'benutzer-weg'(el){ if (recht('verwaltung') >= 2) benutzerLoeschen(el.dataset.id); },
   kopieren(el){ navigator.clipboard.writeText(el.dataset.wert).then(() => toast('Link kopiert.'), () => prompt('Link:', el.dataset.wert)); },
   csv(el){ W.csvLaden(el.dataset.nr); },
   'auftrag-neu'(){
@@ -1071,6 +1244,7 @@ const AKTION = {
 function klick(ev){
   const a = ev.target.closest('[data-a]');
   const fn = a && root.contains(a) && (AKTION[a.dataset.a] || ERW.aktionen[a.dataset.a]);
+  if (fn && !darf(a)) { ev.preventDefault(); toast('Nur Ansehen – dafür fehlt deiner Gruppe die Berechtigung.'); return; }
   if (fn) { if (a.tagName !== 'A') ev.preventDefault(); fn(a, ev); return; }
   if (ev.target.id === 'b-modal') { modalZu(); return; }
   const z = ev.target.closest('[data-href]');
@@ -1085,8 +1259,10 @@ function eingabe(ev){
 function aenderung(ev){
   const t = ev.target;
   if (t.dataset.logoDatei && t.files[0]) { logoLaden(t.files[0], t.dataset.logoDatei); t.value = ''; }
+  if (t.dataset.planDatei !== undefined && !darf(t)) { t.value = ''; return; }
   if (t.dataset.planDatei && t.files && t.files.length) { planHochladen(t.dataset.planDatei, [...t.files]); t.value = ''; }
   if (t.dataset.fotozahlQuelle !== undefined) { const z = $('[data-fotozahl]', t.form || root); if (z) z.textContent = t.files.length ? (t.files.length === 1 ? t.files[0].name : t.files.length + ' Fotos') : 'keine'; }
+  if (t.dataset.recht && recht('verwaltung') < 2) return;
   if (t.dataset.recht) {
     const [k, m] = t.dataset.recht.split('|'), s = +t.value;
     RECHTE.gruppen[k].r = RECHTE.gruppen[k].r || {}; RECHTE.gruppen[k].r[m] = s; t.className = 's' + s; rechteSpeichern();
@@ -1096,6 +1272,8 @@ function aenderung(ev){
 async function absenden(ev){
   const f = ev.target; if (!f.dataset || !f.dataset.form) return;
   ev.preventDefault();
+  if (!darf(f)) { toast('Nur Ansehen – dafür fehlt deiner Gruppe die Berechtigung.'); return; }
+  if (f.dataset.form === 'benutzer') return benutzerSpeichern(f);
   if (ERW.formulare[f.dataset.form]) return ERW.formulare[f.dataset.form](f, ev);
   const d = Object.fromEntries([...new FormData(f).entries()].filter(([, v]) => typeof v === 'string'));
   const knopf = $('button[type=submit]', f); if (knopf) knopf.disabled = true;
@@ -1166,10 +1344,11 @@ window.BETA = {
   async start(w){
     W = w; fernGeladen = false;
     if (!root) aufbauen();
+    await benutzerVeroeffentlichtLaden();
     firmaAnwenden();
     if (!BETA.modulGeladen) { BETA.modulGeladen = true; await Promise.all(MODULDATEIEN.map(modulLaden)); }
     addEventListener('hashchange', route);
-    letzteRoute = null; route();
+    letzteRoute = null; route(); rechteBeobachten();
     if (repoBereit()) fernLaden();
   },
   // für Erweiterungsmodule
@@ -1179,6 +1358,7 @@ window.BETA = {
   stop(){
     uploadParken();
     removeEventListener('hashchange', route);
+    if (rechteBeob) { rechteBeob.disconnect(); rechteBeob = null; }
     if (root) root.remove(); root = null;
     document.documentElement.classList.remove('beta'); delete document.documentElement.dataset.bthema;
     ['--b-akzent','--b-akzent-text','--b-knopf','--b-linie2'].forEach(p => document.documentElement.style.removeProperty(p));
