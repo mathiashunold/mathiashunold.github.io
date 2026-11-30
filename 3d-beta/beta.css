@@ -332,6 +332,7 @@ html.beta[data-bthema="dunkel"] #beta h3{color:var(--b-akzent)}
   #beta .mkarten td[colspan]{flex:1 1 100%}
   #beta .mkarten td.m-leer:has(> .matt:only-child){display:none}
   #beta .mkarten .m-nur{display:inline;color:var(--b-matt)}
+  #beta .mkarten.ohne-nr td.m-haupt{flex-basis:calc(100% - 50px)}
   #beta .tw:has(.mkarten){overflow:visible}
   #beta .mkarten tr.klickbar:hover td{background:none}
   #beta .mkarten tr.klickbar:hover{background:var(--b-f2)}
@@ -342,3 +343,17 @@ html.beta[data-bthema="dunkel"] #beta h3{color:var(--b-akzent)}
 #beta .r-formen label:has(input:focus-visible){outline:2px solid var(--b-akzent);outline-offset:2px}
 #beta .r-formen svg{color:var(--b-akzent-text);flex-shrink:0}
 @media (max-width:520px){ #beta .wahl2 > label{flex:1 1 0;justify-content:center;white-space:nowrap} }
+/* ---------- CNC-Check (beta-cnc.js) ---------- */
+#beta .cnc-schwere{margin:26px 0 10px;font-size:22px}
+#beta .cnc-schwere .klein{text-transform:none;letter-spacing:0;font-family:Roboto,system-ui,sans-serif;font-size:13px}
+#beta .cnc-gruppe{margin-bottom:12px;padding-bottom:6px}
+#beta .cnc-gruppe > .zwischen{flex-wrap:nowrap;gap:10px;align-items:flex-start}
+#beta .cnc-befund{display:flex;gap:14px;align-items:flex-start;justify-content:space-between;padding:10px 0;border-top:1px solid var(--b-linie)}
+#beta .cnc-befund:first-of-type{margin-top:10px}
+#beta .cnc-befund > div{min-width:0}
+#beta .cnc-befund .knopf{flex-shrink:0}
+#beta .cnc-teil{font-family:var(--b-titel);letter-spacing:.06em;font-size:16px;color:var(--b-stark)}
+#beta .cnc-aus{white-space:pre-wrap;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--b-f2);padding:12px;max-height:420px;overflow:auto;color:var(--b-text)}
+#beta .cnc-dreh{display:inline-block;width:12px;height:12px;border:2px solid var(--b-akzent);border-right-color:transparent;border-radius:50%;vertical-align:-1px;margin-right:6px;animation:cnc-dreh 1s linear infinite}
+@keyframes cnc-dreh{to{transform:rotate(360deg)}}
+@media (max-width:620px){ #beta .cnc-befund{flex-direction:column;gap:6px} }

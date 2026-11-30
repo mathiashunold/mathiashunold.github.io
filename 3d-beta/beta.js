@@ -458,7 +458,7 @@ const MODULE = [
   {k:'aufmass', t:'Aufmass', d:'Türe, Raum, Plan · Bearbeiten: erfassen, abschliessen', stufen:[0,1,2]},
   {k:'3d', t:'3D-Ansicht', d:'Werkstattansicht, Etikett scannen · Bearbeiten: DWG + STK hochladen', stufen:[0,1,2]},
   {k:'bearbeitungen', t:'3D: Bearbeitungen', d:'Bohrungen und Nuten beim Antippen eines Teils', stufen:[0,1]},
-  {k:'cnc', t:'CNC-Check', d:'Befunde der CNC-Vorabkontrolle (Etappe 2) · Bearbeiten: quittieren', stufen:[0,1,2]},
+  {k:'cnc', t:'CNC-Check', d:'Befunde der CNC-Vorabkontrolle · Bearbeiten: prüfen lassen, quittieren', stufen:[0,1,2]},
   {k:'kunde', t:'Kundenlink', d:'3D-Link mit eigenem Passwort (Etappe 2)', stufen:[0,1,2]},
   {k:'tickets', t:'Tickets', d:'Ansehen: melden und alle sehen · Bearbeiten: Status, Priorität, zuweisen', stufen:[0,1,2]},
   {k:'verwaltung', t:'Verwaltung', d:'Firma, Logo, Gruppen – nur Admin', stufen:[0,2], fix:true},
