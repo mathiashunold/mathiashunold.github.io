@@ -338,7 +338,7 @@ $('#loginForm').addEventListener('submit', async ev => {
 });
 function abmelden(){
   if (BETA_AKTIV) { BETA_AKTIV = false; window.BETA && BETA.stop(); }
-  store(K_APP, null); store(K_VIEW, null); store('planung-repo', null); store('beta', null); store('beta-bearb', null); S = {rolle:null, jobs:[], runs:[]}; clearInterval(runTimer);
+  store(K_APP, null); store(K_VIEW, null); store('planung-repo', null); store('beta', null); store('beta-bearb', null); store('protokoll-wer', null); S = {rolle:null, jobs:[], runs:[]}; clearInterval(runTimer);
   $('#app').hidden = true; $('#login').hidden = false; $('#pw').focus();
 }
 $('#logout').addEventListener('click', abmelden);
@@ -583,7 +583,9 @@ async function csvLaden(nr){
 }
 
 // ---------- GitHub-API (nur Planung) ----------
+const _mitWer = b => { try { const w = localStorage.getItem('protokoll-wer'); if (w && b && typeof b.message === 'string' && localStorage.getItem('beta') === '1' && !b.message.includes(' · von ')) return Object.assign({}, b, {message: b.message + ' · von ' + w.replace(/[\r\n]+/g, ' ').slice(0, 60)}); } catch(e){} return b; };   // Protokoll (Beta): wer hat gespeichert
 async function gh(method, path, body){
+  body = _mitWer(body);
   for (let versuch = 0; ; versuch++) {
     const r = await fetch(API + path, {method, headers:{'Authorization':'Bearer ' + S.token, 'Accept':'application/vnd.github+json',
       'X-GitHub-Api-Version':'2022-11-28', ...(body ? {'Content-Type':'application/json'} : {})}, body: body ? JSON.stringify(body) : undefined});

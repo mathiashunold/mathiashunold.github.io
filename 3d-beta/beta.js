@@ -774,7 +774,7 @@ function gtestText(){ return [...GTEST.liste, ...(GTEST.bosch ? [{name:'Bosch-Me
   .map(x => `${x.ok === true ? '✓' : x.ok === false ? '✗' : '·'} ${x.name}: ${x.text}`).join('\n') + '\n\n' + navigator.userAgent; }
 
 // ---------- Verwaltung ----------
-const V_REITER = [['benutzer','Benutzer'],['gruppen','Gruppen und Rechte'],['firma','Firma und Logo'],['geraet','Gerät']];
+const V_REITER = [['benutzer','Benutzer'],['gruppen','Gruppen und Rechte'],['protokoll','Protokoll'],['firma','Firma und Logo'],['geraet','Gerät']];
 const STUFE = ['Kein Zugriff','Ansehen','Bearbeiten'];
 const MODULE = [
   {k:'uebersicht', t:'Übersicht', d:'aktuelle Aufträge', stufen:[0,1]},
@@ -814,6 +814,7 @@ async function benutzerVeroeffentlichtLaden(){
   }
   const ich = ICH();
   if (ich && !ich.not && ich.name) { ls.set('beta-name', ich.name); ls.set('kuerzel', ich.kuerzel || ich.name); }
+  ls.set('protokoll-wer', ich ? (ich.not ? (ls.get('beta-name') ? ls.get('beta-name') + ' (Admin)' : 'Admin') : (ich.name || ich.id)) : null);
   ls.set('beta-bearb', recht('bearbeitungen') >= 1 ? null : '0');     // 3D-Ansicht: Bearbeitungen nur mit Recht
 }
 function recht(m){
@@ -872,6 +873,75 @@ function keinZugriff(){
   const erst = navListe()[0];
   $('#b-app').innerHTML = `<div class="bw">${seitenkopf('Kein Zugriff', 'Dieser Bereich ist für deine Gruppe gesperrt')}
     <p>Wenn du ihn brauchst, frag Mathias (Verwaltung → Gruppen und Rechte).</p>${erst ? `<p><a class="knopf" href="#/${erst[0]}">Zu «${esc(erst[1])}»</a></p>` : ''}</div>`;
+}
+
+// ---------- Protokoll (Verwaltung, nur Admin; Wunsch Mathias 30.11.) ----------
+// Quelle: Commits im Branch «kontrolle» (jede gespeicherte Änderung) + Workflow-Läufe (Upload/3D, CNC, Pläne, Zuordnen).
+// Wer: seit 30.11. hängen alle Speicherstellen « · von <Name>» an die Commit-Meldung (localStorage protokoll-wer); ältere Einträge ohne Namen.
+const PROT = {eintraege:null, seite:0, mehr:true, laedt:false, fehler:'', filter:{wer:'', bereich:'', q:''}};
+const PROT_WF = {'3D-Ansicht erzeugen':'3D / Upload', 'CNC-Vorabkontrolle':'CNC-Check', 'CNC-Prüfung':'CNC-Check', 'Pläne veröffentlichen':'Pläne', 'Zuordnen':'Zuordnen'};
+function protBereich(t){
+  return /^Verwaltung/.test(t) ? 'Verwaltung' : /^Ticket/.test(t) ? 'Tickets' : /aufmass|Tür|Raum/i.test(t) ? 'Aufmass'
+    : /^Übersicht|^Auftrag|Archiv/.test(t) ? 'Aufträge' : /CNC/.test(t) ? 'CNC-Check' : /Aufmass-Hilfe|Kontrolle/i.test(t) ? 'Aufmass-Hilfe' : 'Sonstiges';
+}
+function protZerlegen(msg){
+  const z = String(msg || '').split('\n')[0], m = z.match(/^(.*) · von (.+)$/);
+  return m ? {was:m[1], wer:m[2]} : {was:z, wer:''};
+}
+async function protLaden(weiter){
+  if (PROT.laedt || !repoBereit()) return; PROT.laedt = true; PROT.fehler = '';
+  const repo = '/repos/' + W.S().repo;
+  try {
+    if (!weiter) { PROT.eintraege = []; PROT.seite = 0; PROT.mehr = true; }
+    const s = ++PROT.seite, neu = [];
+    const c = await W.gh('GET', `${repo}/commits?sha=kontrolle&per_page=100&page=${s}`);
+    for (const x of c || []) { const z = protZerlegen(x.commit.message);
+      if (/: Auftragsliste$|Index$/.test(z.was)) continue;          // Begleit-Commits (Liste/Index) – die eigentliche Änderung steht daneben
+      neu.push({zeit:x.commit.author.date, wer:z.wer, was:z.was, bereich:protBereich(z.was)}); }
+    if (s === 1) {
+      const r = await W.gh('GET', `${repo}/actions/runs?per_page=100`).catch(() => null);
+      for (const x of (r && r.workflow_runs) || []) { const b = PROT_WF[x.name]; if (!b || /^(beta|main)$/.test(x.head_branch)) continue;
+        const z = protZerlegen((x.head_commit || {}).message);
+        neu.push({zeit:x.created_at, wer:z.wer, was:z.was || x.head_branch, bereich:/^uebersicht\//.test(x.head_branch) ? 'Aufträge' : b,
+          status:x.status !== 'completed' ? 'läuft' : x.conclusion === 'success' ? '' : 'fehlgeschlagen', url:x.html_url}); }
+    }
+    PROT.mehr = (c || []).length === 100;
+    PROT.eintraege = PROT.eintraege.concat(neu).sort((a, b) => String(b.zeit).localeCompare(String(a.zeit)));
+  } catch(e){ PROT.fehler = e.message; }
+  PROT.laedt = false;
+  if (aktuell().name === 'verwaltung' && aktuell().args[0] === 'protokoll') vProtokoll();
+}
+function protGefiltert(){
+  const f = PROT.filter, q = f.q.toLowerCase(), aus = [];
+  for (const e of PROT.eintraege || []) {
+    if (f.wer && (e.wer || '–') !== f.wer) continue; if (f.bereich && e.bereich !== f.bereich) continue;
+    if (q && !(e.was + ' ' + e.wer).toLowerCase().includes(q)) continue;
+    const l = aus[aus.length - 1];   // gleiche Änderung derselben Person kurz hintereinander zusammenfassen (z. B. Rechte-Matrix)
+    if (l && l.was === e.was && l.wer === e.wer && !e.status && !l.status && Math.abs(new Date(l.bis || l.zeit) - new Date(e.zeit)) < 15 * 60000) { l.n = (l.n || 1) + 1; l.bis = e.zeit; continue; }
+    aus.push(Object.assign({}, e));
+  }
+  return aus;
+}
+function vProtokoll(){
+  const el = $('#b-v'); if (!el) return;
+  if (!repoBereit()) { el.innerHTML = keinRepoHinweis(); return; }
+  if (!PROT.eintraege && !PROT.laedt) { protLaden(false); }
+  const alle = PROT.eintraege || [], liste = protGefiltert(), f = PROT.filter;
+  const wers = [...new Set(alle.map(e => e.wer || '–'))].sort(), bereiche = [...new Set(alle.map(e => e.bereich))].sort();
+  el.innerHTML = `<div class="zwischen" style="margin-bottom:12px;gap:10px;flex-wrap:wrap"><h3 style="margin:0">Protokoll</h3>
+    <div class="zeile" style="flex-wrap:wrap">
+      <select class="eingabe" data-prot="wer" aria-label="Person"><option value="">Alle Personen</option>${wers.map(w => `<option ${w === f.wer ? 'selected' : ''}>${esc(w)}</option>`).join('')}</select>
+      <select class="eingabe" data-prot="bereich" aria-label="Bereich"><option value="">Alle Bereiche</option>${bereiche.map(w => `<option ${w === f.bereich ? 'selected' : ''}>${esc(w)}</option>`).join('')}</select>
+      <input class="eingabe suche" type="search" data-prot="q" value="${esc(f.q)}" placeholder="Suchen: Auftrag, Ticket …" aria-label="Protokoll durchsuchen">
+      <button class="knopf klein leer" type="button" data-a="prot-neu">Aktualisieren</button></div></div>
+  ${PROT.fehler ? `<p class="t-fehler klein">Protokoll nicht geladen: ${esc(PROT.fehler)}</p>` : ''}
+  ${!PROT.eintraege ? '<p class="matt">Protokoll wird geladen …</p>' : liste.length ? `<div class="tw"><table class="tabelle mkarten"><thead><tr><th>Zeit</th><th>Wer</th><th>Was</th><th>Bereich</th></tr></thead><tbody>
+    ${liste.map(e => `<tr><td class="klein" style="white-space:nowrap">${esc(kurz(e.zeit))}</td><td>${e.wer ? esc(e.wer) : '<span class="matt">–</span>'}</td>
+      <td class="m-haupt"><span style="color:var(--b-stark)">${esc(e.was)}</span>${e.n ? ` <span class="bchip">${e.n}×</span>` : ''}${e.status ? ` <span class="bchip ${e.status === 'läuft' ? 'pruefen' : 'fehler'}">${esc(e.status)}</span>` : ''}${e.url ? ` <a class="klein" href="${esc(e.url)}" target="_blank" rel="noopener">Lauf</a>` : ''}</td>
+      <td class="klein">${esc(e.bereich)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="leerhinweis">Keine Einträge für diese Auswahl.</div>'}
+  ${PROT.eintraege && PROT.mehr ? `<p style="margin-top:14px"><button class="knopf leer" type="button" data-a="prot-mehr" ${PROT.laedt ? 'disabled' : ''}>${PROT.laedt ? 'Lädt …' : 'Ältere laden'}</button></p>` : ''}
+  <p class="klein matt" style="margin-top:12px">Alle gespeicherten Änderungen (Aufträge, Aufmass, Tickets, CNC, Verwaltung) und Hintergrund-Läufe (3D erzeugen, CNC-Prüfung, Pläne, Zuordnen).
+    «Wer» steht seit 30.11.2026 dabei – ältere Einträge ohne Namen. Mehrere gleiche Änderungen kurz hintereinander sind zusammengefasst.</p>`;
 }
 
 // ---------- Benutzer (Verwaltung → Benutzer, nur Admin) ----------
@@ -957,9 +1027,9 @@ async function benutzerLoeschen(id){
 function seiteVerwaltung(args){
   const admin = recht('verwaltung') >= 2, reiter = admin ? V_REITER : V_REITER.filter(x => x[0] === 'geraet');
   const r = reiter.some(x => x[0] === args[0]) ? args[0] : reiter[0][0];
-  $('#b-app').innerHTML = `<div class="bw">${seitenkopf(admin ? 'Benutzer · Rechte · Firma · Gerät' : 'Dieses Gerät', admin ? 'Verwaltung' : 'Gerät')}
+  $('#b-app').innerHTML = `<div class="bw">${seitenkopf(admin ? 'Benutzer · Rechte · Protokoll · Firma · Gerät' : 'Dieses Gerät', admin ? 'Verwaltung' : 'Gerät')}
     ${reiter.length > 1 ? `<nav class="reiter">${reiter.map(x => `<a href="#/verwaltung/${x[0]}" class="${x[0] === r ? 'an' : ''}">${x[1]}</a>`).join('')}</nav>` : ''}<div id="b-v"></div></div>`;
-  ({firma:vFirma, gruppen:vGruppen, geraet:vGeraet, benutzer:vBenutzer})[r]();
+  ({firma:vFirma, gruppen:vGruppen, geraet:vGeraet, benutzer:vBenutzer, protokoll:vProtokoll})[r]();
 }
 function logoSlot(slot, titel, wo){
   return `<div class="logo-slot"><div class="logo-vorschau ${slot}"><img data-entwurf-logo="${slot}" alt="Logo für ${slot === 'hell' ? 'hellen' : 'dunklen'} Grund"></div>
@@ -1135,6 +1205,8 @@ const AKTION = {
   zu(){ modalZu(); },
   scannen(){ W.scannen(); },
   'benutzer-neu'(){ benutzerFenster(''); },
+  'prot-neu'(){ PROT.eintraege = null; protLaden(false); vProtokoll(); },
+  'prot-mehr'(){ protLaden(true); vProtokoll(); },
   'benutzer-bearb'(el){ benutzerFenster(el.dataset.id); },
   'benutzer-weg'(el){ if (recht('verwaltung') >= 2) benutzerLoeschen(el.dataset.id); },
   kopieren(el){ navigator.clipboard.writeText(el.dataset.wert).then(() => toast('Link kopiert.'), () => prompt('Link:', el.dataset.wert)); },
@@ -1252,6 +1324,7 @@ function klick(ev){
 }
 function eingabe(ev){
   const t = ev.target;
+  if (t.dataset.prot === 'q') { PROT.filter.q = t.value; clearTimeout(PROT.t); PROT.t = setTimeout(() => { vProtokoll(); const x = $('[data-prot=q]'); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }, 300); }
   if (t.dataset.suche) { SUCHE[t.dataset.suche] = t.value; const q = t.value.toLowerCase(); $$('#b-liste [data-text]').forEach(r => { r.hidden = !!q && !r.dataset.text.includes(q); }); }
   if (t.dataset.entwurf && ENTWURF) { ENTWURF[t.dataset.entwurf] = t.value; vorschau(); }
   ERW.eingaben.forEach(fn => fn(ev));
@@ -1262,6 +1335,7 @@ function aenderung(ev){
   if (t.dataset.planDatei !== undefined && !darf(t)) { t.value = ''; return; }
   if (t.dataset.planDatei && t.files && t.files.length) { planHochladen(t.dataset.planDatei, [...t.files]); t.value = ''; }
   if (t.dataset.fotozahlQuelle !== undefined) { const z = $('[data-fotozahl]', t.form || root); if (z) z.textContent = t.files.length ? (t.files.length === 1 ? t.files[0].name : t.files.length + ' Fotos') : 'keine'; }
+  if (t.dataset.prot && t.dataset.prot !== 'q') { PROT.filter[t.dataset.prot] = t.value; vProtokoll(); return; }
   if (t.dataset.recht && recht('verwaltung') < 2) return;
   if (t.dataset.recht) {
     const [k, m] = t.dataset.recht.split('|'), s = +t.value;
