@@ -435,7 +435,7 @@ async function ticketAnlegen(d, dateien){
   const id = neueId(), z = jetztIso();
   ls.set('beta-name', d.von);
   const nr = Math.max(0, ...alleTickets().map(t => t.nr || 0)) + 1;
-  const t = {id, nr, typ:d.typ, prio:d.prio, status:'offen', titel:d.titel.trim(), text:(d.text || '').trim(), bereich:d.bereich, bezug:(d.bezug || '').trim(), von:d.von.trim(), zust:'', erstellt:z, zeit:z, komm:[], fotos:[]};
+  const t = {id, nr, typ:d.typ, prio:d.prio, status:d.status || 'offen', titel:d.titel.trim(), text:(d.text || '').trim(), bereich:d.bereich, bezug:(d.bezug || '').trim(), von:d.von.trim(), zust:'', erstellt:z, zeit:z, komm:[], fotos:[]};
   if (dateien.length && repoBereit()) {
     toast('Fotos werden hochgeladen …');
     for (let i = 0; i < dateien.length; i++) {
@@ -447,7 +447,47 @@ async function ticketAnlegen(d, dateien){
   await ticketsSpeichern(`Ticket #${nr}: ${t.titel}`);
   const neu = alleTickets().find(x => x.id === id);
   toast(`Ticket #${neu ? neu.nr : nr} erfasst (${PRIO[t.prio][0]}).`);
+  return neu || t;
 }
+
+// ---------- Gerätetest (Verwaltung → Gerät): prüft, was die Beta auf diesem Gerät braucht; Ergebnis als Ticket ----------
+let GTEST = null;
+const kurzUA = () => { const u = navigator.userAgent;
+  const geraet = /iPad/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1) ? 'iPad' : /iPhone/.test(u) ? 'iPhone' : (u.match(/Android [\d.]+; ([^;)]+)/) || [])[1] ? 'Android ' + u.match(/Android [\d.]+; ([^;)]+)/)[1] : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows-PC' : /Macintosh/.test(u) ? 'Mac' : /Linux/.test(u) ? 'Linux' : 'Gerät';
+  const browser = /EdgA?\//.test(u) ? 'Edge' : /CriOS|Chrome\//.test(u) ? 'Chrome' : /FxiOS|Firefox\//.test(u) ? 'Firefox' : /Safari\//.test(u) ? 'Safari' : 'Browser';
+  return geraet + ' · ' + browser; };
+async function geraetPruefen(){
+  const r = [], add = (name, ok, text) => r.push({name, ok, text});
+  add('Gerät', null, `${kurzUA()} · Bildschirm ${innerWidth}×${innerHeight}, Pixeldichte ${devicePixelRatio}${matchMedia('(pointer: coarse)').matches ? ', Touch' : ''}`);
+  try { const c = document.createElement('canvas'), gl = c.getContext('webgl2') || c.getContext('webgl');
+    if (!gl) add('3D-Grafik', false, 'kein WebGL – die 3D-Ansicht geht auf diesem Gerät nicht');
+    else { const i = gl.getExtension('WEBGL_debug_renderer_info'); add('3D-Grafik', true, (gl instanceof WebGL2RenderingContext ? 'WebGL 2' : 'WebGL 1') + (i ? ' · ' + gl.getParameter(i.UNMASKED_RENDERER_WEBGL) : '') + ' · Textur bis ' + gl.getParameter(gl.MAX_TEXTURE_SIZE) + ' px'); }
+  } catch(e){ add('3D-Grafik', false, e.message); }
+  try { localStorage.setItem('gtest', '1'); const ok = localStorage.getItem('gtest') === '1'; localStorage.removeItem('gtest');
+    const db = await new Promise((j, n) => { const q = indexedDB.open('gtest', 1); q.onsuccess = () => j(q.result); q.onerror = () => n(q.error); }); db.close(); indexedDB.deleteDatabase('gtest');
+    let platz = ''; try { const e = await navigator.storage.estimate(); platz = ` · frei ca. ${Math.round((e.quota - e.usage) / 1e6)} MB`; } catch(e){}
+    add('Speicher (offline Aufmass, Fotos)', ok, (ok ? 'Gerätespeicher und Datenbank ok' : 'Gerätespeicher gesperrt (privater Modus?)') + platz);
+  } catch(e){ add('Speicher (offline Aufmass, Fotos)', false, 'Datenbank nicht verfügbar: ' + e.message); }
+  try { const k = 'caches' in window ? (await caches.keys()).filter(x => x.startsWith('werkstatt')) : [];
+    const da = !!(navigator.serviceWorker && navigator.serviceWorker.controller) || k.length > 0;
+    add('Offline-Kopie', da || null, da ? 'gespeichert' + (k.length ? ': ' + k.join(', ') : '') : 'noch keine – wird beim nächsten Laden angelegt'); } catch(e){ add('Offline-Kopie', null, 'nicht verfügbar: ' + e.message); }
+  add('Kamera (Fotos, Etikett scannen)', !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia), (navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? 'Kamera ansprechbar' : 'keine Kamera-Schnittstelle') + ('BarcodeDetector' in window ? ' · Etiketten-Erkennung eingebaut' : ' · Etiketten über Zusatzprogramm (zxing)'));
+  if (navigator.bluetooth) { let v = null; try { v = navigator.bluetooth.getAvailability ? await navigator.bluetooth.getAvailability() : true; } catch(e){}
+    add('Bluetooth (Bosch-Laser)', v !== false, v === false ? 'Bluetooth ist ausgeschaltet oder fehlt' : 'verfügbar – unten «Bosch testen»'); }
+  else add('Bluetooth (Bosch-Laser)', null, 'nicht in diesem Browser – Bosch geht nur mit Chrome auf Android oder PC (iPhone/iPad: Masse von Hand eintippen)');
+  let ar = false; try { ar = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-ar')); } catch(e){}
+  add('AR (Möbel im Raum)', ar || null, ar ? 'unterstützt' : 'nicht auf diesem Gerät (nur Android mit ARCore und Chrome)');
+  add('Freischaltung', repoBereit(), repoBereit() ? 'freigeschaltet – Speichern für alle Geräte' : 'nicht freigeschaltet – Eingaben bleiben auf dem Gerät');
+  add('Netz', navigator.onLine, navigator.onLine ? 'online' : 'offline');
+  return r;
+}
+function gtestZeigen(){
+  const el = $('#b-gtest'); if (!el || !GTEST) return;
+  el.innerHTML = `<ul class="liste-einfach gtest">${GTEST.liste.map(x => `<li><span class="gt-${x.ok === true ? 'ok' : x.ok === false ? 'nein' : 'info'}">${x.ok === true ? '✓' : x.ok === false ? '✗' : 'ℹ'}</span><span><b>${esc(x.name)}</b><br><span class="klein matt">${esc(x.text)}</span></span></li>`).join('')}
+    ${GTEST.bosch ? `<li><span class="gt-${GTEST.bosch.ok ? 'ok' : 'nein'}">${GTEST.bosch.ok ? '✓' : '✗'}</span><span><b>Bosch-Messung</b><br><span class="klein matt">${esc(GTEST.bosch.text)}</span></span></li>` : ''}</ul>`;
+}
+function gtestText(){ return [...GTEST.liste, ...(GTEST.bosch ? [{name:'Bosch-Messung', ok:GTEST.bosch.ok, text:GTEST.bosch.text}] : [])]
+  .map(x => `${x.ok === true ? '✓' : x.ok === false ? '✗' : '·'} ${x.name}: ${x.text}`).join('\n') + '\n\n' + navigator.userAgent; }
 
 // ---------- Verwaltung ----------
 const V_REITER = [['firma','Firma und Logo'],['gruppen','Gruppen und Rechte'],['geraet','Gerät']];
@@ -590,8 +630,8 @@ function vGeraet(){
   const s = W.S();
   if (!s.token) {
     $('#b-v').innerHTML = `<div class="karte"><h3>Gerät freischalten</h3><p>Damit dieses Gerät Pläne hochladen und Aufmasse, Tickets und Angaben für alle speichern kann, einmal den Freischalt-Schlüssel einfügen (von Mathias). Er bleibt nur auf diesem Gerät.</p>
-      <p class="klein matt">Ohne Freischaltung lässt sich alles ansehen; Eingaben bleiben dann nur auf diesem Gerät.</p><div id="b-upplatz"></div></div>`;
-    W.uploadEinbetten($('#b-upplatz'), '', '', '');
+      <p class="klein matt">Ohne Freischaltung lässt sich alles ansehen; Eingaben bleiben dann nur auf diesem Gerät.</p><div id="b-upplatz"></div></div>${GTEST_KARTE()}`;
+    W.uploadEinbetten($('#b-upplatz'), '', '', ''); gtestZeigen();
     return;
   }
   $('#b-v').innerHTML = `<div class="karte"><h3>Gerät</h3><p><span class="t-gut">✓</span> Dieses Gerät ist freigeschaltet: Pläne hochladen, Aufmasse, Tickets und Angaben werden zentral gespeichert und sind auf allen freigeschalteten Geräten gleich.</p>
@@ -600,8 +640,16 @@ function vGeraet(){
     ${BETA_SEITE ? `<div class="karte abschnitt"><h3>Testumgebung</h3><p>Hier werden neue Funktionen mit den echten Daten getestet, bevor sie in die normale 3D-Werkstatt kommen. Was hier gespeichert wird (Aufmass, Tickets, Uploads), gilt auch dort.</p>
       <p class="klein matt">Neue 3D-Ansichten erscheinen nach einem Upload automatisch. Wurde in der normalen 3D-Werkstatt hochgeladen: «Beta-Daten aktualisieren» und nach 1–2 Minuten neu laden.</p>
       <p class="klein matt">${ls.get('beta-sync-zeit') ? 'Zuletzt angestossen ' + esc(kurz(ls.get('beta-sync-zeit'))) + '.' : ''}</p>
-      <div class="kfuss"><button class="knopf klein" type="button" data-a="beta-sync">Beta-Daten aktualisieren</button><a class="knopf klein leer" href="../3d/">Zur normalen 3D-Werkstatt</a></div></div>` : ''}`;
+      <div class="kfuss"><button class="knopf klein" type="button" data-a="beta-sync">Beta-Daten aktualisieren</button><a class="knopf klein leer" href="../3d/">Zur normalen 3D-Werkstatt</a></div></div>` : ''}${GTEST_KARTE()}`;
+  gtestZeigen();
 }
+const GTEST_KARTE = () => `<div class="karte abschnitt"><h3>Gerät prüfen</h3>
+  <p class="klein">Prüft mit einem Tipp, was die 3D-Werkstatt auf diesem Handy, Tablet oder PC braucht: 3D-Grafik, Speicher, Offline, Kamera, Bluetooth für den Bosch-Laser, AR.
+    Das Ergebnis kann als Ticket gespeichert werden – so sehen wir, welche Geräte funktionieren.</p>
+  <div class="kfuss"><button class="knopf klein" type="button" data-a="geraet-test">Gerät prüfen</button>
+    <button class="knopf klein leer" type="button" data-a="geraet-bosch">Bosch testen</button>
+    <button class="knopf klein leer" type="button" data-a="geraet-ticket" ${GTEST ? '' : 'disabled'}>Ergebnis als Ticket senden</button></div>
+  <div id="b-gtest" style="margin-top:12px"></div></div>`;
 // Beta-Testumgebung: leerer Commit (Baum von «beta») auf beta-sync/<zeit> → Workflow «Beta-Seite veröffentlichen» übernimmt die Produktionsdaten
 async function betaSync(){
   const repo = '/repos/' + W.S().repo;
@@ -655,6 +703,30 @@ const AKTION = {
     if (!repoBereit()) { toast('Zuerst das Gerät freischalten (Verwaltung → Gerät).'); return; }
     try { await betaSync(); toast('Beta-Daten werden übernommen – in 1–2 Minuten neu laden.'); if (aktuell().name === 'verwaltung') render(false); }
     catch(e){ toast('Aktualisieren fehlgeschlagen: ' + e.message); }
+  },
+  async 'geraet-test'(el){
+    el.disabled = true; el.textContent = 'Prüfe …';
+    try { GTEST = Object.assign(GTEST || {}, {liste:await geraetPruefen(), zeit:jetztIso()}); } finally { el.disabled = false; el.textContent = 'Nochmals prüfen'; }
+    gtestZeigen(); const t = $('[data-a=geraet-ticket]'); if (t) t.disabled = false;
+    const n = GTEST.liste.filter(x => x.ok === false).length; toast(n ? `${n} Punkt(e) nicht verfügbar – siehe Liste.` : 'Alles verfügbar.');
+  },
+  async 'geraet-bosch'(){
+    if (!navigator.bluetooth) { toast('Bosch geht nur mit Chrome auf Android oder PC – auf iPhone/iPad Masse von Hand eintippen.'); return; }
+    try {
+      if (!window.GLM) await new Promise((ok, nein) => { const sc = document.createElement('script'); sc.src = 'glm.js'; sc.onload = ok; sc.onerror = () => nein(new Error('glm.js nicht geladen')); document.head.appendChild(sc); });
+      GTEST = Object.assign(GTEST || {liste:[]}, {bosch:{ok:false, text:'Verbinden … am Laser messen, sobald «verbunden» erscheint.'}}); gtestZeigen();
+      window.GLM.beiStatus = st => { if (!GTEST.bosch.wert) { GTEST.bosch.text = window.GLM.text() + (st === 'fehler' || st === 'keins' ? ' – ' + window.GLM.hinweis() : st === 'ok' ? ' – jetzt am Laser messen' : ''); gtestZeigen(); } };
+      window.GLM.beiWert = v => { GTEST.bosch = {ok:true, wert:v, text:`${window.GLM.name || 'Bosch'}: Messwert ${v} mm empfangen`}; gtestZeigen(); toast(`Bosch: ${v} mm`); };
+      await window.GLM.verbinden();
+      if (window.GLM.status !== 'ok' && !GTEST.bosch.wert) GTEST.bosch = {ok:false, text:window.GLM.text() + ' – ' + (window.GLM.hinweis() || '') + (window.GLM.diagnose() ? '\nDiagnose: ' + window.GLM.diagnose().split('\n').slice(-6).join(' | ') : '')};
+      gtestZeigen();
+    } catch(e){ GTEST.bosch = {ok:false, text:'Bosch-Test nicht möglich: ' + e.message}; gtestZeigen(); }
+  },
+  async 'geraet-ticket'(){
+    if (!GTEST || !GTEST.liste) { toast('Zuerst «Gerät prüfen».'); return; }
+    const fehlt = GTEST.liste.filter(x => x.ok === false).length + (GTEST.bosch && !GTEST.bosch.ok ? 1 : 0);
+    await ticketAnlegen({typ:fehlt ? 'fehler' : 'wunsch', prio:'tief', status:fehlt ? 'offen' : 'erledigt', titel:`Gerätetest: ${kurzUA()}${fehlt ? ` – ${fehlt} Punkt(e) nicht verfügbar` : ' – alles ok'}`,
+      text:gtestText(), bereich:'Verwaltung', bezug:'Gerätetest', von:ls.get('beta-name') || 'Gerätetest'}, []);
   },
   'schluessel-weg'(){ const b = document.getElementById('keyDel'); if (b) b.click(); setTimeout(() => render(false), 50); },
 };
