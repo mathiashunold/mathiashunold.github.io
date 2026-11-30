@@ -470,11 +470,14 @@ async function zuAusfuehren(typ, key, planId, zielId){
     const mb = await W.gh('POST', `${repo}/git/blobs`, {content:JSON.stringify({art:'3d', von:key, nach:ziel.key, id, titel_nach:titelVon(ziel), titel_von:titelVon(halter), wer:ls.get('beta-name') || '', zeit:jetztIso()}), encoding:'utf-8'});
     const t = await W.gh('POST', `${repo}/git/trees`, {base_tree:c.tree.sha, tree:[{path:'zuordnen_upload/auftrag.json', mode:'100644', type:'blob', sha:mb.sha}]});
     const k = await W.gh('POST', `${repo}/git/commits`, {message:`3D zuordnen: ${key} → ${ziel.key}`, tree:t.sha, parents:[ref.object.sha]});
-    await W.gh('POST', `${repo}/git/refs`, {ref:`refs/heads/zuordnen/${key}-${jetztIso().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}`, sha:k.sha});
+    const zweig = `zuordnen/${key}-${jetztIso().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}`;
+    await W.gh('POST', `${repo}/git/refs`, {ref:'refs/heads/' + zweig, sha:k.sha});
     toast('3D-Ansicht zieht um – etwa 1 Minute.');
     for (let i = 0; i < 45; i++) {
       await W.sleep(8000); await W.ladeJobs();
       if ((W.S().jobs || []).some(j => j.nr === ziel.key && j.verschoben === id)) { delete ZU_LAEUFT[key]; delete ZU_LAEUFT[ziel.key]; toast(`3D-Ansicht ist jetzt bei ${ziel.name}.`); render(false); return; }
+      const r = await W.gh('GET', `${repo}/actions/runs?branch=${encodeURIComponent(zweig)}&per_page=1`).catch(() => null), run = r && (r.workflow_runs || [])[0];
+      if (run && run.status === 'completed' && run.conclusion !== 'success') throw new Error('der Workflow «Zuordnen» ist fehlgeschlagen – Details unter GitHub → Actions → «Zuordnen».');
     }
     ZU_LAEUFT[key] = ZU_LAEUFT[ziel.key] = 'Umzug dauert länger als üblich – später neu laden (GitHub → Actions → «Zuordnen»).'; render(false);
   } catch(e){ delete ZU_LAEUFT[key]; delete ZU_LAEUFT[ziel.key]; toast('Umzug fehlgeschlagen: ' + e.message); render(false); }
