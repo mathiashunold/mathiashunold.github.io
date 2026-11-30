@@ -406,6 +406,13 @@ const jetztIso = () => new Date().toISOString();
 function aufmassLokal(k){ try { return (JSON.parse(localStorage.getItem(k) || 'null') || {}).auftraege || []; } catch(e){ return []; } }
 function aufmassMischen(...listen){ const m = {}; for (const l of listen) for (const x of l || []) if (x && x.nr && (!m[x.nr] || String(x.zeit || '') > String(m[x.nr].zeit || ''))) m[x.nr] = x; return m; }
 let aufmassFern = {plan: [], tuer: [], raum: []}, archivPages = [];
+// archiviert? Übersicht (Planung) hat Vorrang, sonst 3d/archiv.json. «26431-7» = Position von 26431 → folgt dem Auftrag.
+function archiviert(nr, m, meta){
+  if (m && m.archiv != null) return !!m.archiv;
+  const o = nr.replace(/-[^-]+$/, '');
+  if (o !== nr && meta[o] && meta[o].archiv != null) return !!meta[o].archiv;
+  return archivPages.includes(nr) || (o !== nr && archivPages.includes(o));
+}
 let ueb = (() => { try { return JSON.parse(localStorage.getItem('uebersicht-auftraege') || 'null') || {v: 1, auftraege: {}}; } catch(e){ return {v: 1, auftraege: {}}; } })();
 // Zusammenführen je Auftrag nach «zeit»; Positionen (Beta, Feld pos) zusätzlich je Position nach «zeit», damit zwei Geräte sich nichts überschreiben
 function uebMischen(a, b){
@@ -465,7 +472,7 @@ function alleAuftraege(){
   const nrs = new Set([...S.jobs.map(j => String(j.nr)), ...Object.keys(plan), ...Object.keys(tuer), ...Object.keys(raum), ...Object.keys(meta), ...(S.rolle === 'planung' ? S.runs.map(r => String(r.nr)) : [])]);
   return [...nrs].map(nr => { const job = S.jobs.find(j => String(j.nr) === nr), m = meta[nr], pa = plan[nr], tu = tuer[nr], ra = raum[nr], run = S.rolle === 'planung' ? S.runs.find(r => String(r.nr) === nr && (r.status !== 'completed' || r.conclusion !== 'success')) : null;
     return {nr, job, m, pa, tu, ra, run, titel: (m && m.titel) || (job && job.titel) || (pa && pa.titel) || (tu && tu.titel) || (ra && ra.titel) || (run && run.titel) || '', kunde: (m && m.kunde) || (job && job.kunde) || (tu && tu.kunde) || (ra && ra.kunde) || '',
-      archiv: m && m.archiv != null ? !!m.archiv : archivPages.includes(nr)}; })
+      archiv: archiviert(nr, m, meta)}; })
     .filter(a => S.rolle === 'planung' || a.job).sort(nrSort);
 }
 function chips(a){

@@ -31,7 +31,7 @@ const repoBereit = () => { const s = W.S(); return !!(s.token && s.repo); };
 const BETA_SEITE = /\/3d-beta\//.test(location.pathname);   // separate Testumgebung …/3d-beta/ (Branch «beta»)
 // Erweiterungsmodule (beta-raum.js, beta-cnc.js) melden Seiten, Aktionen, Formulare, Navigation und Karten der Auftragsseite an
 const MODULDATEIEN = ['beta-raum.js', 'beta-cnc.js'];
-const ERW = {seiten:{}, aktionen:{}, formulare:{}, eingaben:[], aenderungen:[], nav:[], auftragKarten:[], aufmassZeilen:[], chips:[], laden:[], inhalt:[]};
+const ERW = {seiten:{}, aktionen:{}, formulare:{}, eingaben:[], aenderungen:[], nav:[], auftragKarten:[], aufmassZeilen:[], chips:[], laden:[], inhalt:[], hat:{}};
 function toast(t){ const el = $('#b-toast'); if (!el) return; el.textContent = t; el.classList.add('an'); clearTimeout(toast.z); toast.z = setTimeout(() => el.classList.remove('an'), 3500); }
 function modal(html){ const m = $('#b-modal'); m.innerHTML = '<div class="modal-box">' + html + '</div>'; m.classList.add('offen'); const f = $('input:not([type=radio]):not([type=checkbox]):not([type=file]),textarea,select', m); if (f) f.focus(); }
 function modalZu(){ const m = $('#b-modal'); if (!m) return; m.classList.remove('offen'); m.innerHTML = ''; if (nachModal) { nachModal = false; zeichne(); } }
@@ -96,9 +96,12 @@ async function bildVerkleinern(datei, max, art, q){
 // ---------- Daten aus der Übersicht ----------
 const PHASEN = ['Aufmass','Planung','Kunde','Produktion','Abgeschlossen'];
 // ---------- Positionen (Wunsch Mathias 30.11.: je Auftrag mehrere Möbel/Räume mit eigener 3D-Ansicht, Plänen, CNC-Check, Aufmass und Phase) ----------
-// Gespeichert in uebersicht/auftraege.json: auftraege[nr].pos = {id: {id, nr, titel, phase, schluessel, erstellt, zeit, weg}}.
-// Alles je Position läuft über den Schlüssel «<Auftrag>-<Pos.>» (z. B. 26399-2): 3D-Upload, Tür-/Raum-/Planaufmass, CNC-Check, Pläne.
-// Der Schlüssel bleibt beim Umnummerieren gleich, sobald es Inhalte gibt (Links und QR-Codes bleiben gültig).
+// Gespeichert in uebersicht/auftraege.json: auftraege[nr].pos = {id: {id, nr, titel, phase, schluessel, zu, erstellt, zeit, weg}}, auftraege[nr].zu.
+// Jede Position hat einen Schlüssel «<Auftrag>-<Pos.>» (z. B. 26399-2): 3D-Ansicht und Pläne liegen auf Pages unter diesem Schlüssel.
+// Nachträglich zuordnen (Wunsch Mathias 30.11.): 3D und Pläne ziehen um (neuer Link, Workflow), Tür-/Plan-/Raumaufmass und CNC werden nur
+// umgehängt: pos.zu[art] = Schlüssel, unter dem die Daten liegen (auftraege[nr].zu für «Ohne Position»). So gehen keine Gerätedaten verloren.
+const ARTEN = {'3d':'3D-Ansicht', tu:'Türaufmass', pa:'Planaufmass', ra:'Raumaufmass', cnc:'CNC-Check', plan:'Plan'};
+const UMHAENGEN = ['tu', 'pa', 'ra', 'cnc'];   // Verweis statt Umzug
 const posListe = a => Object.values((a && a.m && a.m.pos) || {}).filter(p => p && !p.weg)
   .sort((x, y) => String(x.nr).localeCompare(String(y.nr), 'de', {numeric:true}));
 const posSchluessel = (nr, p) => p.schluessel || `${nr}-${p.nr}`;
@@ -111,24 +114,46 @@ function phase(a){
   return a.job ? 1 : 0;
 }
 function posPhase(p){ if (p.phase != null && p.phase !== '') return Math.max(0, Math.min(4, +p.phase)); return p.daten && p.daten.job ? 1 : 0; }
-// Aufträge der Übersicht + Positionen: Einträge mit Positions-Schlüssel werden der Position zugeordnet und nicht als eigener Auftrag gezeigt
+// Aufträge der Übersicht + Positionen: Einträge unter Schlüsseln eines Auftrags («<nr>-…», Positions- und Zuordnungs-Schlüssel) werden ihm
+// zugeordnet und nicht als eigener Auftrag gezeigt. a.pos[] = {…, key, daten}, a.ohne = Daten «Ohne Position», a.frei = nicht zugeordnete Inhalte.
 function auftraege(){
-  const roh = W.alleAuftraege(), nachNr = new Map(roh.map(a => [a.nr, a])), belegt = new Set(), geloescht = new Set();
-  roh.forEach(a => Object.values((a.m && a.m.pos) || {}).forEach(p => { if (p) (p.weg ? geloescht : belegt).add(posSchluessel(a.nr, p)); }));
-  const verwaist = {};   // «<nr>-<x>» ohne Positions-Eintrag (z. B. von einem anderen Gerät hochgeladen, bevor die Angaben ankamen)
-  roh.forEach(a => { const m = String(a.nr).match(/^(.+)-([0-9A-Za-z_]+)$/);
-    if (m && !belegt.has(a.nr) && !geloescht.has(a.nr) && nachNr.has(m[1]) && nachNr.get(m[1]).m) (verwaist[m[1]] = verwaist[m[1]] || []).push({id:'_' + a.nr, nr:m[2], titel:'', schluessel:a.nr, verwaist:true}); });
-  return roh.filter(a => !belegt.has(a.nr) && !(verwaist[String(a.nr).replace(/-[^-]+$/, '')] || []).some(p => p.schluessel === a.nr))
-    .map(a => { const pos = [...posListe(a), ...(verwaist[a.nr] || [])].sort((x, y) => String(x.nr).localeCompare(String(y.nr), 'de', {numeric:true})).map(p => { const k = posSchluessel(a.nr, p);
-      return Object.assign({}, p, {key:k, daten:Object.assign({nr:k, titel:'', kunde:''}, nachNr.get(k) || {}, {nr:k, titel:posTitel(a, p), kunde:a.kunde})}); });
-      return Object.assign(a, {pos}); });
+  const roh = W.alleAuftraege(), nachNr = new Map(roh.map(a => [a.nr, a])), gehoert = new Map();
+  roh.forEach(a => { if (!a.m) return;
+    const ks = [...Object.values(a.m.pos || {}).filter(Boolean).flatMap(p => [posSchluessel(a.nr, p), ...Object.values(p.zu || {})]), ...Object.values(a.m.zu || {})];
+    ks.forEach(k => { if (k && k !== a.nr) gehoert.set(k, a.nr); }); });
+  roh.forEach(a => { if (gehoert.has(a.nr)) return; const v = roh.find(o => o.m && o.nr !== a.nr && String(a.nr).startsWith(o.nr + '-')); if (v) gehoert.set(a.nr, v.nr); });
+  return roh.filter(a => !gehoert.has(a.nr)).map(a => aufbereiten(a, nachNr, [...gehoert].filter(([, n]) => n === a.nr).map(([k]) => k)));
+}
+function aufbereiten(a, nachNr, fremde){
+  const e = k => nachNr.get(k) || {nr:k};
+  const hat = (k, t) => t === '3d' ? !!e(k).job : (ERW.hat[t] ? ERW.hat[t](k) : !!e(k)[t]);
+  const keysVon = (eigen, zu) => Object.fromEntries(UMHAENGEN.map(t => [t, (zu && zu[t]) || eigen]));
+  const daten = (eigen, keys, titel) => ({nr:eigen, titel, kunde:a.kunde, job:e(eigen).job, run:e(eigen).run, tu:e(keys.tu).tu, pa:e(keys.pa).pa, ra:e(keys.ra).ra, keys});
+  const pos = posListe(a).map(p => { const k = posSchluessel(a.nr, p), keys = keysVon(k, p.zu); return Object.assign({}, p, {key:k, keys, daten:daten(k, keys, posTitel(a, p))}); });
+  const keysO = keysVon(a.nr, a.m && a.m.zu);
+  const ohne = Object.assign(daten(a.nr, keysO, a.titel), {ohne:true});
+  // nicht zugeordnet: Inhalt unter einem Schlüssel des Auftrags, den keine Position (und nicht «Ohne Position») hält
+  const alle = [...new Set([a.nr, ...fremde, ...pos.map(p => p.key)])], frei = [];
+  alle.forEach(k => ['3d', ...UMHAENGEN].forEach(t => {
+    if (!hat(k, t)) return;
+    const gehalten = t === '3d' ? (k === a.nr || pos.some(p => p.key === k)) : (keysO[t] === k || pos.some(p => p.keys[t] === k));
+    if (!gehalten) frei.push({key:k, typ:t});
+  }));
+  if (pos.length) Object.assign(a, {pos, ohne, frei, keys:keysO});
+  else Object.assign(a, {pos, ohne, frei, keys:keysO, tu:ohne.tu, pa:ohne.pa, ra:ohne.ra});
+  a.alleKeys = alle;
+  return a;
 }
 const posTitel = (a, p) => `${a.titel || 'Auftrag ' + a.nr} · Pos. ${p.nr}${p.titel ? ' ' + p.titel : ''}`;
-// Auftrag oder Position (Schlüssel «<nr>-<pos>») nachschlagen – Module (Raum, CNC) bekommen so auch für Positionen Titel und Kunde
+// Auftrag oder Position (Schlüssel) nachschlagen – Module (Raum, CNC) bekommen so auch für Positionen und zugeordnete Schlüssel Titel und Kunde
 function auftrag(nr){
   const liste = auftraege(), a = liste.find(x => x.nr === nr);
   if (a) return a;
-  for (const x of liste) { const p = (x.pos || []).find(q => q.key === nr); if (p) return Object.assign({}, p.daten, {position:p, auftrag:x}); }
+  for (const x of liste) {
+    const p = (x.pos || []).find(q => q.key === nr) || (x.pos || []).find(q => Object.values(q.keys || {}).includes(nr));
+    if (p) return Object.assign({}, p.daten, {nr, position:p, auftrag:x});
+    if ((x.alleKeys || []).includes(nr)) return Object.assign({nr, titel:x.titel, kunde:x.kunde, auftrag:x});
+  }
   return {nr, titel:'', kunde:''};
 }
 function neuePosNr(a){ const n = (a.pos || []).map(p => parseInt(p.nr, 10)).filter(x => !isNaN(x)); return String((n.length ? Math.max(...n) : 0) + 1); }
@@ -137,6 +162,21 @@ function posSpeichern(a, p){
   const alle = Object.assign({}, (a.m && a.m.pos) || {});
   alle[p.id] = Object.assign({}, alle[p.id], p, {zeit:jetztIso()});
   W.speichereUeb(a.nr, {pos:alle, titel:a.titel, kunde:a.kunde});
+}
+// Halter = Position (id) oder «Ohne Position» ('_'); eigener Schlüssel und Schlüssel je Art
+const halterListe = a => [{id:'_', name:'Ohne Position', key:a.nr, keys:a.keys || {}}, ...(a.pos || []).map(p => ({id:p.id, name:`Pos. ${p.nr}${p.titel ? ' ' + p.titel : ''}`, key:p.key, keys:p.keys}))];
+const halterVon = (a, typ, key) => typ === '3d' || typ === 'plan' ? halterListe(a).find(h => h.key === key) : halterListe(a).find(h => h.keys[typ] === key);
+// Verweis-Art (Aufmass, CNC) umhängen: Ziel bekommt den Schlüssel; der bisherige Halter bekommt den bisherigen Schlüssel des Ziels (Tausch)
+function umhaengen(a, typ, key, zielId){
+  const posAll = posAlle(a, null), mzu = Object.assign({}, (a.m && a.m.zu) || {}), z = jetztIso();
+  const eigen = id => id === '_' ? a.nr : posSchluessel(a.nr, posAll[id]);
+  const eff = id => id === '_' ? (mzu[typ] || a.nr) : ((posAll[id].zu || {})[typ] || eigen(id));
+  const setze = (id, k) => { if (id === '_') { if (k === a.nr) delete mzu[typ]; else mzu[typ] = k; return; }
+    const p = posAll[id]; p.zu = Object.assign({}, p.zu); if (k === eigen(id)) delete p.zu[typ]; else p.zu[typ] = k; p.zeit = z; };
+  const halter = halterVon(a, typ, key), bisher = eff(zielId);
+  setze(zielId, key);
+  if (halter && halter.id !== zielId) setze(halter.id, bisher);
+  W.speichereUeb(a.nr, {pos:posAll, zu:mzu, titel:a.titel, kunde:a.kunde});
 }
 const pl = a => (a.m && a.m.pl) || '';
 const ticketsZu = nr => alleTickets().filter(t => new RegExp('(^|\\D)' + String(nr).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\D|$)').test(t.bezug || ''));
@@ -286,18 +326,19 @@ function karte3d(d){
       <p class="klein matt">Erzeugt ${esc(W.fmtDate(j.hochgeladen || j.aktualisiert))}. Teil antippen zeigt Masse, Material und Bearbeitungen.</p>
       <div class="kfuss"><a class="knopf klein" href="${enr}/">3D öffnen</a><button class="knopf klein leer" type="button" data-a="kopieren" data-wert="${esc(link)}">Link kopieren</button>
       <button class="knopf klein leer" type="button" data-a="csv" data-nr="${esc(d.nr)}">Positionsliste (CSV)</button>
-      ${s.token ? `<a class="knopf klein leer" href="${enr}/#kontrolle">Aufmass-Hilfe</a>` : ''}<a class="knopf klein leer" href="${enr}/#ar">AR</a></div>`
+      ${s.token ? `<a class="knopf klein leer" href="${enr}/#kontrolle">Aufmass-Hilfe</a>` : ''}<a class="knopf klein leer" href="${enr}/#ar">AR</a>${zuKnopf('3d', d.nr)}</div>`
     : '<p class="matt">Noch keine 3D-Ansicht. Unten DWG und STK hochladen.</p>'}
+    ${ZU_LAEUFT[d.nr] ? `<div class="hilfebox" style="margin:10px 0 0"><span class="cnc-dreh" aria-hidden="true"></span> ${esc(ZU_LAEUFT[d.nr])}</div>` : ''}
     ${d.run ? `<p class="klein" style="margin-top:12px">${d.run.status === 'completed' ? `<span class="bchip fehler">Fehler beim Erzeugen</span> <a href="${esc(d.run.url)}" target="_blank" rel="noopener">Details auf GitHub</a>` : '<span class="bchip pruefen">Wird erzeugt …</span> gestartet ' + esc(W.fmtDate(d.run.start))}</p>` : ''}</div>`;
 }
 function karteAufmass(d){
-  const enr = esc(encodeURIComponent(d.nr));
+  const k = t => (d.keys && d.keys[t]) || d.nr, etu = esc(encodeURIComponent(k('tu'))), epa = esc(encodeURIComponent(k('pa')));
   return `<div class="karte"><h3>Aufmass</h3>
     <ul class="liste-einfach">
       <li><span style="flex:1"><b>Türaufmass</b><br><span class="klein matt">${d.tu ? esc(mz(d.tu.anzahl, 'Türe', 'Türen')) + ' erfasst' : 'noch nicht begonnen'}</span></span>
-        <a class="knopf klein ${d.tu ? '' : 'leer'}" href="tueren.html?nr=${enr}&amp;titel=${esc(encodeURIComponent(d.titel))}&amp;kunde=${esc(encodeURIComponent(d.kunde || ''))}">${d.tu ? 'Öffnen' : 'Beginnen'}</a></li>
+        ${d.tu ? zuKnopf('tu', k('tu')) : ''}<a class="knopf klein ${d.tu ? '' : 'leer'}" href="tueren.html?nr=${etu}&amp;titel=${esc(encodeURIComponent(d.titel))}&amp;kunde=${esc(encodeURIComponent(d.kunde || ''))}">${d.tu ? 'Öffnen' : 'Beginnen'}</a></li>
       <li><span style="flex:1"><b>Planaufmass</b><br><span class="klein matt">${d.pa ? (d.pa.fertig != null ? `${esc(d.pa.fertig)} von ${esc(mz(d.pa.blaetter, 'Blatt', 'Blättern'))} abgeschlossen` : esc(mz(d.pa.blaetter, 'Blatt', 'Blätter'))) : 'noch nicht begonnen'}</span></span>
-        <a class="knopf klein ${d.pa ? '' : 'leer'}" href="planaufmass.html?nr=${enr}&amp;titel=${esc(encodeURIComponent(d.titel))}">${d.pa ? 'Öffnen' : 'Beginnen'}</a></li>
+        ${d.pa ? zuKnopf('pa', k('pa')) : ''}<a class="knopf klein ${d.pa ? '' : 'leer'}" href="planaufmass.html?nr=${epa}&amp;titel=${esc(encodeURIComponent(d.titel))}">${d.pa ? 'Öffnen' : 'Beginnen'}</a></li>
       ${ERW.aufmassZeilen.map(fn => fn(d)).join('')}
     </ul></div>`;
 }
@@ -319,7 +360,8 @@ function seiteAuftrag(args){
   const nr = args[0] || '', a = auftrag(nr);
   if (args[1]) return seitePosition(a, args[1]);
   const pos = a.pos || [], p = phase(a), enr = esc(encodeURIComponent(nr));
-  const tickets = ticketsZu(nr).sort(ticketSort), mitPos = pos.length > 0, eigen = mitPos && hatInhalt(a);
+  KONTEXT = a;
+  const tickets = ticketsZu(nr).sort(ticketSort), mitPos = pos.length > 0, eigen = mitPos && (hatInhalt(a.ohne) || (a.frei || []).length > 0);
   $('#b-app').innerHTML = `<div class="bw">
   ${seitenkopf('Auftrag ' + esc(nr), esc(a.titel || 'Ohne Objekt'),
     `${a.job && !mitPos ? `<a class="knopf" href="${enr}/">3D öffnen ${PFEIL}</a>` : ''}<button class="knopf leer" type="button" data-a="archiv" data-nr="${esc(nr)}">${a.archiv ? 'Wieder aktiv machen' : 'Archivieren'}</button>`,
@@ -332,7 +374,7 @@ function seiteAuftrag(args){
       ${pos.map(q => `<tr class="klickbar" data-href="#/auftrag/${enr}/${esc(encodeURIComponent(q.id))}"><td class="tnr">${esc(q.nr)}</td>
         <td class="m-haupt"><span style="color:var(--b-stark)">${esc(q.titel || 'Position ' + q.nr)}</span>${q.verwaist ? '<div class="sehrklein t-pruefen">noch ohne Angaben – antippen und speichern</div>' : ''}</td>
         <td>${phasenHtml(posPhase(q))}<div class="sehrklein matt">${PHASEN[posPhase(q)]}</div></td><td><div class="zeile">${posChips(q)}</div></td><td class="re matt">→</td></tr>`).join('')}
-      ${eigen ? `<tr class="klickbar" data-href="#/auftrag/${enr}/_"><td class="tnr">–</td><td class="m-haupt"><span style="color:var(--b-stark)">Ohne Position</span><div class="sehrklein matt">vor den Positionen direkt beim Auftrag abgelegt</div></td><td></td><td><div class="zeile">${posChips({daten:a})}</div></td><td class="re matt">→</td></tr>` : ''}
+      ${eigen ? `<tr class="klickbar" data-href="#/auftrag/${enr}/_"><td class="tnr">–</td><td class="m-haupt"><span style="color:var(--b-stark)">Ohne Position</span><div class="sehrklein matt">${(a.frei || []).length ? `<span class="t-pruefen">${esc(mz(a.frei.length, 'Inhalt', 'Inhalte'))} noch keiner Position zugeordnet</span>` : 'direkt beim Auftrag abgelegt – antippen zum Zuordnen'}</div></td><td></td><td><div class="zeile">${hatInhalt(a.ohne) ? posChips({daten:a.ohne}) : ''}</div></td><td class="re matt">→</td></tr>` : ''}
     </tbody></table></div>`
     : '<p class="klein matt" style="margin-top:10px">Mehrere Möbel oder Räume in diesem Auftrag? Je Position eigene 3D-Ansicht, Pläne, CNC-Check, Aufmass und Phase. Ohne Positionen gilt alles unten für den ganzen Auftrag.</p>'}</div>
   <div class="raster r2">
@@ -356,7 +398,8 @@ function seiteAuftrag(args){
 // Position: eigene Phase, 3D, Pläne, Aufmass, CNC, Upload – alles über den Schlüssel «<nr>-<pos>»; «_» = Inhalte ohne Position (Schlüssel = Auftrags-Nr.)
 function seitePosition(a, pid){
   const nr = a.nr, enr = esc(encodeURIComponent(nr)), ohne = pid === '_';
-  const q = ohne ? {id:'_', nr:'–', titel:'Ohne Position', key:nr, daten:a} : (a.pos || []).find(x => x.id === pid);
+  KONTEXT = a;
+  const q = ohne ? {id:'_', nr:'–', titel:'Ohne Position', key:nr, daten:a.ohne || a} : (a.pos || []).find(x => x.id === pid);
   if (!q) { $('#b-app').innerHTML = `<div class="bw"><p>Position nicht gefunden. <a href="#/auftrag/${enr}">Zum Auftrag</a></p></div>`; return; }
   const d = q.daten, ekey = esc(encodeURIComponent(q.key)), pp = ohne ? phase(Object.assign({}, a, {pos:[]})) : posPhase(q);
   $('#b-app').innerHTML = `<div class="bw">
@@ -371,12 +414,72 @@ function seitePosition(a, pid){
     ${karteAufmass(d)}
     ${ERW.auftragKarten.map(fn => fn(d)).join('')}
   </div>
+  ${ohne && (a.frei || []).length ? `<div class="karte abschnitt"><h3>Noch keiner Position zugeordnet</h3>
+    <p class="klein matt">Inhalte von gelöschten Positionen oder von Uploads unter einer anderen Nummer. «Zuordnen…» hängt sie einer Position an.</p>
+    <ul class="liste-einfach">${a.frei.map(f => `<li><span style="flex:1"><b>${esc(ARTEN[f.typ])}</b><br><span class="klein matt">Schlüssel ${esc(f.key)}</span></span>
+      ${f.typ === '3d' ? `<a class="knopf klein leer" href="${esc(encodeURIComponent(f.key))}/">Ansehen</a>` : ''}${zuKnopf(f.typ, f.key, '', true)}</li>`).join('')}</ul></div>` : ''}
   ${karteUpload(d)}
   ${ohne ? '' : `<p class="klein" style="margin-top:18px"><button class="textknopf" type="button" data-a="pos-weg" data-nr="${esc(nr)}" data-id="${esc(q.id)}">Position löschen</button></p>`}
   </div>`;
   W.uploadEinbetten($('#b-upplatz'), q.key, ohne ? a.titel : posTitel(a, q), a.kunde);
   plaeneLaden(q.key);
 }
+// ---------- Nachträglich zuordnen ----------
+let KONTEXT = null;          // Auftrag der gerade gezeigten Auftrags-/Positionsseite
+const ZU_LAEUFT = {};        // Schlüssel → Text, solange ein 3D-Umzug läuft
+// Knopf «Zuordnen…» – nur wenn der Auftrag Positionen hat (sonst gibt es kein Ziel)
+function zuKnopf(typ, key, planId, immer){
+  if (!KONTEXT || !(KONTEXT.pos || []).length) return '';
+  return `<button class="knopf klein leer" type="button" data-a="zu-start" data-typ="${esc(typ)}" data-key="${esc(key)}" ${planId ? `data-plan="${esc(planId)}"` : ''}>${immer ? 'Zuordnen…' : 'Zuordnen…'}</button>`;
+}
+function zuFenster(typ, key, planId){
+  const a = KONTEXT; if (!a) return;
+  const halter = halterVon(a, typ, key), ziele = halterListe(a).filter(h => !halter || h.id !== halter.id);
+  const plan = planId ? ((PLAENE[key] || {}).liste || []).find(x => x.id === planId) : null;
+  const was = plan ? `Plan «${plan.name}»` : ARTEN[typ];
+  const datenVon = h => h.id === '_' ? (a.ohne || {}) : ((a.pos.find(p => p.id === h.id) || {}).daten || {});
+  const hatZiel = h => typ === '3d' ? !!datenVon(h).job : typ === 'cnc' ? !!(ERW.hat.cnc && ERW.hat.cnc(h.keys.cnc)) : UMHAENGEN.includes(typ) ? !!datenVon(h)[typ] : false;
+  modal(`<h3>${esc(was)} zuordnen</h3>
+    <p class="klein matt">Jetzt bei: <b>${esc(halter ? halter.name : 'keiner Position')}</b></p>
+    <form data-form="zu" data-typ="${esc(typ)}" data-key="${esc(key)}" data-plan="${esc(planId || '')}">
+      <div class="feld"><span>Zuordnen zu</span><div class="wahlliste">${ziele.map(h => `<label><input type="radio" name="ziel" value="${esc(h.id)}" ${h.id === (ziele.find(x => x.id !== '_') || ziele[0]).id ? 'checked' : ''}>
+        <span>${esc(h.name)}${hatZiel(h) ? ` <span class="sehrklein t-pruefen">hat schon ${typ === '3d' ? 'eine 3D-Ansicht' : ARTEN[typ]} – wird getauscht</span>` : ''}</span></label>`).join('')}</div></div>
+      ${typ === '3d' ? '<div class="hilfebox warn">Die 3D-Ansicht bekommt den Link der Position. Alte Links und gedruckte QR-Codes funktionieren danach nicht mehr. Der Umzug dauert etwa 1 Minute.</div>'
+        : typ === 'plan' ? '<p class="klein matt">Der Plan wird zur gewählten Position verschoben (etwa 1 Minute).</p>'
+        : '<p class="klein matt">Die Daten bleiben gespeichert, sie werden nur der gewählten Position angehängt – sofort.</p>'}
+      <div class="modal-fuss"><button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">Zuordnen</button></div></form>`);
+}
+async function zuAusfuehren(typ, key, planId, zielId){
+  const a = KONTEXT, ziel = halterListe(a).find(h => h.id === zielId); if (!ziel) return;
+  if (UMHAENGEN.includes(typ)) { umhaengen(a, typ, key, zielId); toast(`${ARTEN[typ]} → ${ziel.name}.`); render(false); return; }
+  if (!repoBereit()) { toast('Zuerst das Gerät freischalten (Verwaltung → Gerät).'); return; }
+  if (typ === 'plan') {
+    PLAN_LAEUFT[key] = {text:'Plan wird verschoben …'}; plaeneLaden(key, true);
+    try { await planAuftrag(key, {schluessel:key, aktion:'verschieben', ids:[planId], ziel:ziel.key, von:ls.get('beta-name') || '', zeit:jetztIso(), dateien:[]}, []);
+      planWarten(key, liste => !liste.some(x => x.id === planId)); delete PLAENE[ziel.key]; toast(`Plan wird zu «${ziel.name}» verschoben (etwa 1 Minute).`); }
+    catch(e){ delete PLAN_LAEUFT[key]; toast('Verschieben fehlgeschlagen: ' + e.message); plaeneLaden(key, true); }
+    return;
+  }
+  // 3D: Umzug auf Pages (Workflow «Zuordnen»), bei Bedarf Tausch mit der 3D-Ansicht des Ziels
+  const id = neueId(), halter = halterVon(a, '3d', key);
+  const titelVon = h => h ? (h.id === '_' ? (a.titel || 'Auftrag ' + a.nr) : posTitel(a, a.pos.find(p => p.id === h.id))) : '';
+  try {
+    ZU_LAEUFT[key] = ZU_LAEUFT[ziel.key] = `3D-Ansicht zieht um nach ${ziel.name} …`; render(false);
+    const s = W.S(), repo = '/repos/' + s.repo, basis = BETA_SEITE ? 'beta' : 'main';
+    const ref = await W.gh('GET', `${repo}/git/ref/heads/${basis}`), c = await W.gh('GET', `${repo}/git/commits/${ref.object.sha}`);
+    const mb = await W.gh('POST', `${repo}/git/blobs`, {content:JSON.stringify({art:'3d', von:key, nach:ziel.key, id, titel_nach:titelVon(ziel), titel_von:titelVon(halter), wer:ls.get('beta-name') || '', zeit:jetztIso()}), encoding:'utf-8'});
+    const t = await W.gh('POST', `${repo}/git/trees`, {base_tree:c.tree.sha, tree:[{path:'zuordnen_upload/auftrag.json', mode:'100644', type:'blob', sha:mb.sha}]});
+    const k = await W.gh('POST', `${repo}/git/commits`, {message:`3D zuordnen: ${key} → ${ziel.key}`, tree:t.sha, parents:[ref.object.sha]});
+    await W.gh('POST', `${repo}/git/refs`, {ref:`refs/heads/zuordnen/${key}-${jetztIso().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}`, sha:k.sha});
+    toast('3D-Ansicht zieht um – etwa 1 Minute.');
+    for (let i = 0; i < 45; i++) {
+      await W.sleep(8000); await W.ladeJobs();
+      if ((W.S().jobs || []).some(j => j.nr === ziel.key && j.verschoben === id)) { delete ZU_LAEUFT[key]; delete ZU_LAEUFT[ziel.key]; toast(`3D-Ansicht ist jetzt bei ${ziel.name}.`); render(false); return; }
+    }
+    ZU_LAEUFT[key] = ZU_LAEUFT[ziel.key] = 'Umzug dauert länger als üblich – später neu laden (GitHub → Actions → «Zuordnen»).'; render(false);
+  } catch(e){ delete ZU_LAEUFT[key]; delete ZU_LAEUFT[ziel.key]; toast('Umzug fehlgeschlagen: ' + e.message); render(false); }
+}
+
 // ---------- Pläne (PDF) je Auftrag/Position ----------
 // Veröffentlicht verschlüsselt (Werkstatt-Passwort) wie die 3D-Seiten: <schlüssel>/plaene.json = Liste, <schlüssel>/plaene/<id>.json = PDF.
 // Hochladen/Löschen: Commit auf plaene/<schlüssel>-<zeit> (Baum von beta/main + plaene_upload/) → Workflow «Pläne veröffentlichen».
@@ -412,7 +515,7 @@ function kartePlaene(d){
       : pl.liste.length ? `<ul class="liste-einfach" style="margin-top:8px">${pl.liste.map(x => `<li><span style="flex:1;min-width:0"><button class="textknopf plan-name" type="button" data-a="plan-oeffnen" data-key="${esc(key)}" data-id="${esc(x.id)}">${esc(x.name)}</button><br>
           <span class="sehrklein matt">${esc(groesse(x.groesse || 0))} · ${esc(kurz(x.zeit))}${x.von ? ' · ' + esc(x.von) : ''}</span></span>
           <button class="knopf klein leer" type="button" data-a="plan-oeffnen" data-key="${esc(key)}" data-id="${esc(x.id)}">Öffnen</button>
-          <button class="textknopf" type="button" data-a="plan-weg" data-key="${esc(key)}" data-id="${esc(x.id)}" aria-label="Plan entfernen">✕</button></li>`).join('')}</ul>
+          ${zuKnopf('plan', key, x.id)}<button class="textknopf" type="button" data-a="plan-weg" data-key="${esc(key)}" data-id="${esc(x.id)}" aria-label="Plan entfernen">✕</button></li>`).join('')}</ul>
         <p class="sehrklein matt" style="margin-top:6px">Die Werkstatt sieht die Pläne in der 3D-Ansicht unter «Pläne».</p>`
       : '<p class="klein matt" style="margin-top:10px">Noch keine Pläne. «+ PDF» – Kundenplan, Produktionsplan, Details. Die Werkstatt sieht sie in der 3D-Ansicht unter «Pläne».</p>'}</div>`;
 }
@@ -884,6 +987,7 @@ const AKTION = {
     W.speichereUeb(a.nr, aend, true); toast('Wieder aktiv.');
   },
   'pos-neu'(el){ posFenster(auftrag(el.dataset.nr), null); },
+  'zu-start'(el){ zuFenster(el.dataset.typ, el.dataset.key, el.dataset.plan || ''); },
   'pos-bearb'(el){ const a = auftrag(el.dataset.nr); posFenster(a, (a.pos || []).find(q => q.id === el.dataset.id)); },
   'pos-phase'(el){
     const a = auftrag(el.dataset.nr), q = (a.pos || []).find(x => x.id === el.dataset.id), i = +el.dataset.wert; if (!q) return;
@@ -1001,14 +1105,21 @@ async function absenden(ev){
       else if (da.archiv) W.speichereUeb(nr, {archiv:false}, true);
       modalZu(); location.hash = '#/auftrag/' + encodeURIComponent(nr);
     }
+    if (f.dataset.form === 'zu') {
+      if (!d.ziel) { toast('Bitte ein Ziel wählen.'); return; }
+      modalZu(); await zuAusfuehren(f.dataset.typ, f.dataset.key, f.dataset.plan, d.ziel); return;
+    }
     if (f.dataset.form === 'pos') {
       const a = auftrag(f.dataset.nr), alt = (a.pos || []).find(x => x.id === f.dataset.id);
       const posnr = String(d.posnr || '').trim().replace(/\s+/g, '').replace(/[^0-9A-Za-z_.]/g, '').replace(/\./g, '_');
       if (!posnr) { toast('Bitte eine Nummer eingeben (Ziffern/Buchstaben).'); return; }
       if ((a.pos || []).some(x => x.id !== f.dataset.id && String(x.nr) === posnr)) { toast(`Position ${posnr} gibt es schon.`); return; }
       const leer = !alt || (!hatInhalt(alt.daten) && !((PLAENE[alt.key] || {}).liste || []).length);
-      const schluessel = alt && !leer ? alt.key : `${a.nr}-${posnr}`;
-      if ((a.pos || []).some(x => x.id !== f.dataset.id && x.key === schluessel)) { toast(`Schlüssel ${schluessel} ist schon vergeben – andere Nummer wählen.`); return; }
+      let schluessel = alt && !leer ? alt.key : `${a.nr}-${posnr}`;
+      // Schlüssel, die schon eine andere Position hält oder auf die eine Zuordnung zeigt, nicht doppelt vergeben
+      const besetzt = new Set([...(a.pos || []).filter(x => x.id !== f.dataset.id).flatMap(x => [x.key, ...Object.values(x.keys || {})]), ...Object.values(a.keys || {}).filter(k => k !== a.nr)]);
+      for (let i = 2; besetzt.has(schluessel) && !(alt && !leer); i++) schluessel = `${a.nr}-${posnr}-${i}`;
+
       const id = alt && !alt.verwaist ? alt.id : neueId();
       posSpeichern(a, {id, nr:posnr, titel:(d.titel || '').trim(), schluessel, phase:alt ? alt.phase ?? null : 0, erstellt:(alt && alt.erstellt) || jetztIso()});
       modalZu(); toast(alt ? 'Position gespeichert.' : `Position ${posnr} angelegt.`);
@@ -1060,7 +1171,7 @@ window.BETA = {
   },
   // für Erweiterungsmodule
   erweitern(e){ for (const k of Object.keys(e)) { if (Array.isArray(ERW[k])) ERW[k].push(...[].concat(e[k])); else Object.assign(ERW[k], e[k]); } },
-  h: {$, $$, esc, ls, mz, toast, modal, modalZu, modalOffen, kurz, jetztIso, neueId, PFEIL, W:() => W, repoBereit, render:() => render(false), aktuell, auftrag, auftraege, seitenkopf,
+  h: {$, $$, esc, ls, mz, zuKnopf:(t, k) => zuKnopf(t, k), toast, modal, modalZu, modalOffen, kurz, jetztIso, neueId, PFEIL, W:() => W, repoBereit, render:() => render(false), aktuell, auftrag, auftraege, seitenkopf,
     kontrolleSchreiben, dateiSchreiben, fotoUrl, bildVerkleinern, keinRepoHinweis, personenListe, firma:() => FIRMA, logoVon, BETA_SEITE, ticketFormular},
   stop(){
     uploadParken();

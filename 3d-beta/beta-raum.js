@@ -448,8 +448,9 @@ B.erweitern({
   seiten:{raum:seiteRaum},
   laden:[indexHolen],
   chips:[a => a.ra ? `<span class="bchip" title="Raumaufmass: ${esc(a.ra.fertig || 0)} von ${esc(mz(a.ra.raeume, 'Raum', 'Räumen'))} abgeschlossen">Raum ${esc(a.ra.fertig || 0)}/${esc(a.ra.raeume ?? 0)} fertig</span>` : ''],
-  aufmassZeilen:[a => `<li><span style="flex:1"><b>Raumaufmass mit Höhen</b><br><span class="klein matt">${a.ra ? `${esc(mz(a.ra.raeume, 'Raum', 'Räume'))}${a.ra.fertig ? ', ' + esc(a.ra.fertig) + ' abgeschlossen' : ''}` : 'noch nicht begonnen'}</span></span>
-    <a class="knopf klein ${a.ra ? '' : 'leer'}" href="#/raum/${esc(encodeURIComponent(a.nr))}">${a.ra ? 'Öffnen' : 'Beginnen'}</a></li>`],
+  // Schlüssel je Art: bei Positionen kann das Raumaufmass einem anderen Schlüssel zugeordnet sein (a.keys.ra)
+  aufmassZeilen:[a => { const k = (a.keys && a.keys.ra) || a.nr; return `<li><span style="flex:1"><b>Raumaufmass mit Höhen</b><br><span class="klein matt">${a.ra ? `${esc(mz(a.ra.raeume, 'Raum', 'Räume'))}${a.ra.fertig ? ', ' + esc(a.ra.fertig) + ' abgeschlossen' : ''}` : 'noch nicht begonnen'}</span></span>
+    ${a.ra && H.zuKnopf ? H.zuKnopf('ra', k) : ''}<a class="knopf klein ${a.ra ? '' : 'leer'}" href="#/raum/${esc(encodeURIComponent(k))}">${a.ra ? 'Öffnen' : 'Beginnen'}</a></li>`; }],
   aktionen:{
     'r-neu'(el){ modal(`<h3>Neuer Raum</h3><form data-form="r-neu" data-nr="${esc(el.dataset.nr)}">
       <div class="raster r2"><label class="feld"><span>Raum</span><input name="name" required placeholder="z. B. Küche"></label><label class="feld"><span>Geschoss</span><input name="geschoss" placeholder="z. B. EG"></label></div>
