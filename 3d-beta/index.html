@@ -405,7 +405,7 @@ const UEB = 'uebersicht/auftraege.json';
 const jetztIso = () => new Date().toISOString();
 function aufmassLokal(k){ try { return (JSON.parse(localStorage.getItem(k) || 'null') || {}).auftraege || []; } catch(e){ return []; } }
 function aufmassMischen(...listen){ const m = {}; for (const l of listen) for (const x of l || []) if (x && x.nr && (!m[x.nr] || String(x.zeit || '') > String(m[x.nr].zeit || ''))) m[x.nr] = x; return m; }
-let aufmassFern = {plan: [], tuer: []}, archivPages = [];
+let aufmassFern = {plan: [], tuer: [], raum: []}, archivPages = [];
 let ueb = (() => { try { return JSON.parse(localStorage.getItem('uebersicht-auftraege') || 'null') || {v: 1, auftraege: {}}; } catch(e){ return {v: 1, auftraege: {}}; } })();
 function uebMischen(a, b){ const m = Object.assign({}, (a && a.auftraege) || {}); for (const [k, x] of Object.entries((b && b.auftraege) || {})) if (!m[k] || String(x.zeit || '') > String(m[k].zeit || '')) m[k] = x; return {v: 1, auftraege: m}; }
 function uebLokal(){ try { localStorage.setItem('uebersicht-auftraege', JSON.stringify(ueb)); } catch(e){} }
@@ -424,7 +424,7 @@ async function ladeUeb(){
 async function ladeAufmass(){
   if (!aufmassSichtbar() || !S.token || !S.repo || !navigator.onLine) return;
   const hole = async p => { try { return (await holeKontrolle(p)).d?.auftraege || []; } catch(e){ return []; } };
-  const [plan, tuer] = await Promise.all([hole('planaufmass/index.json'), hole('tueren/index.json')]); aufmassFern = {plan, tuer}; zeichne();
+  const [plan, tuer, raum] = await Promise.all([hole('planaufmass/index.json'), hole('tueren/index.json'), hole('raum/index.json')]); aufmassFern = {plan, tuer, raum}; zeichne();
 }
 // Angaben eines Auftrags speichern (lokal sofort, dann ins Repo; bei Archiv-Änderung zusätzlich die Werkstatt-Liste neu schreiben lassen)
 async function speichereUeb(nr, aend, archivNeu){
@@ -450,10 +450,11 @@ const nrSort = (a, b) => String(b.nr).localeCompare(String(a.nr), 'de', {numeric
 function alleAuftraege(){
   const plan = aufmassSichtbar() ? aufmassMischen(aufmassFern.plan, aufmassLokal('planaufmass-index')) : {};
   const tuer = aufmassSichtbar() ? aufmassMischen(aufmassFern.tuer, aufmassLokal('tueren-index')) : {};
+  const raum = aufmassSichtbar() ? aufmassMischen(aufmassFern.raum, aufmassLokal('raum-index')) : {};   // Raumaufmass (nur Beta-Oberfläche)
   const meta = S.rolle === 'planung' ? ueb.auftraege : {};
-  const nrs = new Set([...S.jobs.map(j => String(j.nr)), ...Object.keys(plan), ...Object.keys(tuer), ...Object.keys(meta), ...(S.rolle === 'planung' ? S.runs.map(r => String(r.nr)) : [])]);
-  return [...nrs].map(nr => { const job = S.jobs.find(j => String(j.nr) === nr), m = meta[nr], pa = plan[nr], tu = tuer[nr], run = S.rolle === 'planung' ? S.runs.find(r => String(r.nr) === nr && (r.status !== 'completed' || r.conclusion !== 'success')) : null;
-    return {nr, job, m, pa, tu, run, titel: (m && m.titel) || (job && job.titel) || (pa && pa.titel) || (tu && tu.titel) || (run && run.titel) || '', kunde: (m && m.kunde) || (job && job.kunde) || (tu && tu.kunde) || '',
+  const nrs = new Set([...S.jobs.map(j => String(j.nr)), ...Object.keys(plan), ...Object.keys(tuer), ...Object.keys(raum), ...Object.keys(meta), ...(S.rolle === 'planung' ? S.runs.map(r => String(r.nr)) : [])]);
+  return [...nrs].map(nr => { const job = S.jobs.find(j => String(j.nr) === nr), m = meta[nr], pa = plan[nr], tu = tuer[nr], ra = raum[nr], run = S.rolle === 'planung' ? S.runs.find(r => String(r.nr) === nr && (r.status !== 'completed' || r.conclusion !== 'success')) : null;
+    return {nr, job, m, pa, tu, ra, run, titel: (m && m.titel) || (job && job.titel) || (pa && pa.titel) || (tu && tu.titel) || (ra && ra.titel) || (run && run.titel) || '', kunde: (m && m.kunde) || (job && job.kunde) || (tu && tu.kunde) || (ra && ra.kunde) || '',
       archiv: m && m.archiv != null ? !!m.archiv : archivPages.includes(nr)}; })
     .filter(a => S.rolle === 'planung' || a.job).sort(nrSort);
 }

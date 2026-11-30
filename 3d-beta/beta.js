@@ -20,6 +20,7 @@ const ls = {
   json(k, d){ try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch(e){ return d; } },
 };
 const jetztIso = () => new Date().toISOString();
+const mz = (n, eins, mehr) => `${n ?? 0} ${+(n ?? 0) === 1 ? eins : mehr}`;     // 1 Raum, 2 Räume
 const neueId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 function kurz(iso){
   if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return String(iso);
@@ -28,6 +29,9 @@ function kurz(iso){
 }
 const repoBereit = () => { const s = W.S(); return !!(s.token && s.repo); };
 const BETA_SEITE = /\/3d-beta\//.test(location.pathname);   // separate Testumgebung …/3d-beta/ (Branch «beta»)
+// Erweiterungsmodule (beta-raum.js, beta-cnc.js) melden Seiten, Aktionen, Formulare, Navigation und Karten der Auftragsseite an
+const MODULDATEIEN = ['beta-raum.js', 'beta-cnc.js'];
+const ERW = {seiten:{}, aktionen:{}, formulare:{}, eingaben:[], aenderungen:[], nav:[], auftragKarten:[], aufmassZeilen:[], chips:[], laden:[]};
 function toast(t){ const el = $('#b-toast'); if (!el) return; el.textContent = t; el.classList.add('an'); clearTimeout(toast.z); toast.z = setTimeout(() => el.classList.remove('an'), 3500); }
 function modal(html){ const m = $('#b-modal'); m.innerHTML = '<div class="modal-box">' + html + '</div>'; m.classList.add('offen'); const f = $('input:not([type=radio]):not([type=checkbox]):not([type=file]),textarea,select', m); if (f) f.focus(); }
 function modalZu(){ const m = $('#b-modal'); if (!m) return; m.classList.remove('offen'); m.innerHTML = ''; if (nachModal) { nachModal = false; zeichne(); } }
@@ -105,8 +109,10 @@ function chipsAuftrag(a, mitLink){
   const c = [];
   if (a.run) c.push(a.run.status === 'completed' ? '<span class="bchip fehler">Fehler beim Erzeugen</span>' : '<span class="bchip pruefen">3D wird erzeugt …</span>');
   if (a.job) c.push(mitLink ? `<a class="bchip" href="${esc(encodeURIComponent(a.nr))}/">3D öffnen</a>` : '<span class="bchip akzent">3D</span>');
-  if (a.pa) c.push(`<span class="bchip">Plan ${a.pa.fertig != null ? esc(a.pa.fertig) + '/' : ''}${esc(a.pa.blaetter ?? 0)}</span>`);
-  if (a.tu) c.push(`<span class="bchip">Türen ${esc(a.tu.anzahl ?? 0)}</span>`);
+  if (a.pa) c.push(a.pa.fertig != null ? `<span class="bchip" title="Planaufmass: ${esc(a.pa.fertig)} von ${esc(mz(a.pa.blaetter, 'Blatt', 'Blättern'))} abgeschlossen">Plan ${esc(a.pa.fertig)}/${esc(a.pa.blaetter ?? 0)} fertig</span>`
+    : `<span class="bchip" title="Planaufmass">Plan: ${esc(mz(a.pa.blaetter, 'Blatt', 'Blätter'))}</span>`);
+  if (a.tu) c.push(`<span class="bchip" title="Türaufmass">${esc(mz(a.tu.anzahl, 'Türe', 'Türen'))}</span>`);
+  ERW.chips.forEach(fn => { const h = fn(a); if (h) c.push(h); });
   const t = ticketsZu(a.nr).filter(x => AKTIV.includes(x.status)).length;
   if (t) c.push(`<span class="bchip fehler">${t} Ticket${t > 1 ? 's' : ''}</span>`);
   return c.join('');
@@ -144,9 +150,10 @@ function aufbauen(){
   root.addEventListener('change', aenderung);
   root.addEventListener('keydown', ev => { if (ev.key === 'Escape' && modalOffen()) modalZu(); });
 }
+function navListe(){ const n = NAV.slice(); ERW.nav.forEach(([r, t, nach]) => { const i = n.findIndex(x => x[0] === nach); n.splice(i < 0 ? n.length : i + 1, 0, [r, t]); }); return n; }
 function navZeichnen(name){
   const offen = alleTickets().filter(t => AKTIV.includes(t.status)).length;
-  $('#b-nav').innerHTML = NAV.map(([r, t]) => `<a href="#/${r}" class="${r === name || (name === 'auftrag' && r === 'auftraege') ? 'an' : ''}">${t}${r === 'tickets' && offen ? `<span class="zahl">${offen}</span>` : ''}</a>`).join('');
+  $('#b-nav').innerHTML = navListe().map(([r, t]) => `<a href="#/${r}" class="${r === name || (name === 'auftrag' && r === 'auftraege') ? 'an' : ''}">${t}${r === 'tickets' && offen ? `<span class="zahl">${offen}</span>` : ''}</a>`).join('') + '<a href="#/" class="nur-menue" data-a="abmelden">Abmelden</a>';
 }
 function aktuell(){
   const h = location.hash;
@@ -159,11 +166,11 @@ const SEITEN = {'':seiteUebersicht, auftraege:seiteAuftraege, auftrag:seiteAuftr
 function uploadParken(){ const up = document.getElementById('upload'), ab = document.getElementById('ablage'); if (up && ab && root && root.contains(up)) ab.appendChild(up); }
 function render(neu){
   if (!root) return;
-  const r = aktuell(); if (!(r.name in SEITEN)) r.name = '';
+  const r = aktuell(); if (!(r.name in SEITEN) && !ERW.seiten[r.name]) r.name = '';
   uploadParken();
   $('#b-nav').classList.remove('offen');
   navZeichnen(r.name);
-  SEITEN[r.name](r.args, r.q);
+  (SEITEN[r.name] || ERW.seiten[r.name])(r.args, r.q);
   firmaAnwenden();
   if (neu) window.scrollTo(0, 0);
 }
@@ -183,6 +190,7 @@ async function fernLaden(){
     W.holeKontrolle(T_PFAD).then(f => { if (f.d) { TICKETS = ticketsMischen(f.d, TICKETS); ls.set('beta-tickets', JSON.stringify(TICKETS)); } }).catch(() => {}),
     W.holeKontrolle('verwaltung/firma.json').then(f => { if (f.d && String(f.d.zeit || '') > String(FIRMA.zeit || '')) { FIRMA = Object.assign({}, FIRMA_STANDARD, f.d); ls.set('beta-firma', JSON.stringify(FIRMA)); } }).catch(() => {}),
     W.holeKontrolle('verwaltung/rechte.json').then(f => { if (f.d && String(f.d.zeit || '') > String(RECHTE.zeit || '')) { RECHTE = f.d; ls.set('beta-rechte', JSON.stringify(RECHTE)); } }).catch(() => {}),
+    ...ERW.laden.map(fn => Promise.resolve().then(fn).catch(() => {})),
   ]);
   zeichne();
 }
@@ -222,11 +230,11 @@ function seiteAuftraege(){
     <div class="filter">${[['aktiv','Aktiv'],['archiv','Archiv'],['alle','Alle']].map(f => `<button type="button" class="${AUFTR_FILTER === f[0] ? 'an' : ''}" data-a="auftr-filter" data-wert="${f[0]}">${f[1]}</button>`).join('')}</div>
     <input class="eingabe suche" type="search" placeholder="Suchen: Nr., Objekt, Kunde" data-suche="auftraege" value="${esc(SUCHE.auftraege)}" aria-label="Aufträge suchen">
   </div>
-  <div class="tw"><table class="tabelle"><thead><tr><th>Nr.</th><th>Objekt / Kunde</th><th>Projektleitung</th><th>Phase</th><th>Stand</th><th></th></tr></thead>
+  <div class="tw"><table class="tabelle mkarten"><thead><tr><th>Nr.</th><th>Objekt / Kunde</th><th>Projektleitung</th><th>Phase</th><th>Stand</th><th></th></tr></thead>
     <tbody id="b-liste">${liste.map(a => { const txt = (a.nr + ' ' + a.titel + ' ' + a.kunde + ' ' + pl(a)).toLowerCase();
       return `<tr class="klickbar" data-href="#/auftrag/${esc(encodeURIComponent(a.nr))}" data-text="${esc(txt)}" ${q && !txt.includes(q) ? 'hidden' : ''}>
-      <td class="tnr">${esc(a.nr)}</td><td><span style="color:var(--b-stark)">${esc(a.titel || '–')}</span><div class="sehrklein matt">${esc(a.kunde || '')}</div></td>
-      <td class="klein">${esc(pl(a)) || '<span class="matt">–</span>'}</td><td>${phasenHtml(phase(a))}<div class="sehrklein matt">${a.archiv ? 'Archiv' : PHASEN[phase(a)]}</div></td>
+      <td class="tnr">${esc(a.nr)}</td><td class="m-haupt"><span style="color:var(--b-stark)">${esc(a.titel || '–')}</span><div class="sehrklein matt">${esc(a.kunde || '')}</div></td>
+      <td class="klein m-leer">${pl(a) ? `<span class="m-nur">PL </span>${esc(pl(a))}` : '<span class="matt">–</span>'}</td><td>${phasenHtml(phase(a))}<div class="sehrklein matt">${a.archiv ? 'Archiv' : PHASEN[phase(a)]}</div></td>
       <td><div class="zeile">${chipsAuftrag(a, false)}</div></td><td class="re matt">→</td></tr>`; }).join('') ||
       `<tr><td colspan="6" class="matt" style="text-align:center;padding:28px">${AUFTR_FILTER === 'archiv' ? 'Keine archivierten Aufträge.' : 'Keine Aufträge.'}</td></tr>`}</tbody></table></div></div>`;
 }
@@ -253,11 +261,11 @@ function seiteAuftrag(args){
       ${a.run ? `<p class="klein" style="margin-top:12px">${a.run.status === 'completed' ? `<span class="bchip fehler">Fehler beim Erzeugen</span> <a href="${esc(a.run.url)}" target="_blank" rel="noopener">Details auf GitHub</a>` : '<span class="bchip pruefen">Wird erzeugt …</span> gestartet ' + esc(W.fmtDate(a.run.start))}</p>` : ''}</div>
     <div class="karte"><h3>Aufmass</h3>
       <ul class="liste-einfach">
-        <li><span style="flex:1"><b>Türaufmass</b><br><span class="klein matt">${a.tu ? esc(a.tu.anzahl ?? 0) + ' Türen erfasst' : 'noch nicht begonnen'}</span></span>
+        <li><span style="flex:1"><b>Türaufmass</b><br><span class="klein matt">${a.tu ? esc(mz(a.tu.anzahl, 'Türe', 'Türen')) + ' erfasst' : 'noch nicht begonnen'}</span></span>
           <a class="knopf klein ${a.tu ? '' : 'leer'}" href="tueren.html?nr=${enr}&amp;titel=${esc(encodeURIComponent(a.titel))}&amp;kunde=${esc(encodeURIComponent(a.kunde))}">${a.tu ? 'Öffnen' : 'Beginnen'}</a></li>
-        <li><span style="flex:1"><b>Planaufmass</b><br><span class="klein matt">${a.pa ? `${a.pa.fertig != null ? esc(a.pa.fertig) + ' von ' : ''}${esc(a.pa.blaetter ?? 0)} Blättern${a.pa.fertig != null ? ' abgeschlossen' : ''}` : 'noch nicht begonnen'}</span></span>
+        <li><span style="flex:1"><b>Planaufmass</b><br><span class="klein matt">${a.pa ? (a.pa.fertig != null ? `${esc(a.pa.fertig)} von ${esc(mz(a.pa.blaetter, 'Blatt', 'Blättern'))} abgeschlossen` : esc(mz(a.pa.blaetter, 'Blatt', 'Blätter'))) : 'noch nicht begonnen'}</span></span>
           <a class="knopf klein ${a.pa ? '' : 'leer'}" href="planaufmass.html?nr=${enr}&amp;titel=${esc(encodeURIComponent(a.titel))}">${a.pa ? 'Öffnen' : 'Beginnen'}</a></li>
-        <li><span style="flex:1"><b class="matt">Raumaufmass mit Höhen</b><br><span class="klein matt">folgt in Etappe 2</span></span></li>
+        ${ERW.aufmassZeilen.map(fn => fn(a)).join('')}
       </ul></div>
     <div class="karte"><h3>Angaben</h3>
       <form data-form="angaben" data-nr="${esc(nr)}">
@@ -268,8 +276,9 @@ function seiteAuftrag(args){
           <button class="knopf klein leer" type="button" data-a="archiv" data-nr="${esc(nr)}">${a.archiv ? 'Wieder aktiv machen' : 'Archivieren'}</button></div>
       </form>${personenListe()}</div>
     <div class="karte"><div class="zwischen"><h3 style="margin:0">Tickets</h3><button class="knopf klein leer" type="button" data-a="ticket-neu" data-bezug="Auftrag ${esc(nr)}">+ Ticket</button></div>
-      ${tickets.length ? `<ul class="liste-einfach" style="margin-top:10px">${tickets.slice(0, 6).map(t => `<li><span class="prio ${t.prio}" style="min-width:0">${PRIO[t.prio][0]}</span><a href="#/tickets/${t.nr}">#${t.nr} ${esc(t.titel)}</a><span class="klein matt" style="margin-left:auto">${TSTATUS[t.status][0]}</span></li>`).join('')}</ul>`
+      ${tickets.length ? `<ul class="liste-einfach" style="margin-top:10px">${tickets.slice(0, 6).map(t => `<li><span class="prio ${t.prio}" style="min-width:0;flex-shrink:0">${PRIO[t.prio][0]}</span><a href="#/tickets/${t.nr}">#${t.nr} ${esc(t.titel)}</a><span class="klein matt" style="margin-left:auto">${TSTATUS[t.status][0]}</span></li>`).join('')}</ul>`
         : '<p class="klein matt" style="margin-top:10px">Keine Tickets zu diesem Auftrag.</p>'}</div>
+  ${ERW.auftragKarten.map(fn => fn(a)).join('')}
   </div>
   <div class="karte abschnitt"><h3>${j ? 'Neuen Planstand hochladen' : 'DWG + STK hochladen'}</h3><p class="klein matt">Die neue 3D-Ansicht ersetzt die bisherige. Link und QR-Codes bleiben gleich.</p><div id="b-upplatz"></div></div>
   </div>`;
@@ -289,23 +298,24 @@ const IKON = {
 function seiteAufmass(){
   const liste = [];
   auftraege().forEach(a => {
-    if (a.tu) liste.push({a, art:'Türe', stand:`${a.tu.anzahl ?? 0} Türen`, zeit:a.tu.zeit, href:`tueren.html?nr=${encodeURIComponent(a.nr)}&titel=${encodeURIComponent(a.titel)}&kunde=${encodeURIComponent(a.kunde)}`});
-    if (a.pa) liste.push({a, art:'Plan', stand:`${a.pa.fertig != null ? a.pa.fertig + ' / ' : ''}${a.pa.blaetter ?? 0} Blätter${a.pa.fertig != null ? ' abgeschl.' : ''}`, zeit:a.pa.zeit, href:`planaufmass.html?nr=${encodeURIComponent(a.nr)}&titel=${encodeURIComponent(a.titel)}`});
+    if (a.tu) liste.push({a, art:'Türe', stand:mz(a.tu.anzahl, 'Türe', 'Türen'), zeit:a.tu.zeit, href:`tueren.html?nr=${encodeURIComponent(a.nr)}&titel=${encodeURIComponent(a.titel)}&kunde=${encodeURIComponent(a.kunde)}`});
+    if (a.ra) liste.push({a, art:'Raum', stand:`${mz(a.ra.raeume, 'Raum', 'Räume')}${a.ra.fertig ? ', ' + a.ra.fertig + ' abgeschlossen' : ''}`, zeit:a.ra.zeit, href:'#/raum/' + encodeURIComponent(a.nr), intern:true});
+    if (a.pa) liste.push({a, art:'Plan', stand:a.pa.fertig != null ? `${a.pa.fertig} von ${mz(a.pa.blaetter, 'Blatt', 'Blättern')} abgeschlossen` : mz(a.pa.blaetter, 'Blatt', 'Blätter'), zeit:a.pa.zeit, href:`planaufmass.html?nr=${encodeURIComponent(a.nr)}&titel=${encodeURIComponent(a.titel)}`});
   });
   liste.sort((x, y) => String(y.zeit || '').localeCompare(String(x.zeit || '')));
   $('#b-app').innerHTML = `<div class="bw">
-  ${seitenkopf('Aufmass', 'Aufmass')}
+  ${seitenkopf('Türe · Raum · Plan', 'Aufmass')}
   <div class="raster r3">
-    <a class="karte klickbar" href="tueren.html" style="color:inherit"><div class="zwischen" style="color:var(--b-akzent-text)">${IKON.tuer}<span class="bchip gut">in Betrieb</span></div>
-      <div class="titel" style="font-size:22px;margin-top:10px;color:var(--b-stark)">Türe</div><p class="klein matt" style="margin:4px 0 0">Lichtmass, Wand, Rahmen, Anschlag, Beschläge – mit Skizze je Typ.</p></a>
-    <div class="karte" style="opacity:.7"><div class="zwischen" style="color:var(--b-akzent-text)">${IKON.raum}<span class="bchip matt">folgt</span></div>
-      <div class="titel" style="font-size:22px;margin-top:10px;color:var(--b-stark)">Raum mit Höhen</div><p class="klein matt" style="margin:4px 0 0">Wände, Diagonalen, Raumhöhe an jeder Ecke, Öffnungen mit Brüstung und Sturz – Etappe 2.</p></div>
-    <a class="karte klickbar" href="planaufmass.html" style="color:inherit"><div class="zwischen" style="color:var(--b-akzent-text)">${IKON.plan}<span class="bchip gut">in Betrieb</span></div>
-      <div class="titel" style="font-size:22px;margin-top:10px;color:var(--b-stark)">Plan</div><p class="klein matt" style="margin:4px 0 0">Masslinien auf den Architektenplan, am Tablet ausfüllen.</p></a>
+    <a class="karte klickbar kachel" href="tueren.html" style="color:inherit"><div class="zwischen" style="color:var(--b-akzent-text)">${IKON.tuer}</div>
+      <div class="titel" style="font-size:22px;margin-top:10px;color:var(--b-stark)">Türe</div><p class="klein matt" style="margin:4px 0 0">Lichtmass, Wand, Rahmen, Anschlag, Beschläge – mit Skizze je Typ.</p><span class="weiter">Türaufmass öffnen ${PFEIL}</span></a>
+    <a class="karte klickbar kachel" href="#/raum" style="color:inherit"><div class="zwischen" style="color:var(--b-akzent-text)">${IKON.raum}<span class="bchip akzent">neu</span></div>
+      <div class="titel" style="font-size:22px;margin-top:10px;color:var(--b-stark)">Raum mit Höhen</div><p class="klein matt" style="margin:4px 0 0">Wände mit Winkel (freie Raumform), Höhen an jeder Ecke, Öffnungen, Installationen, Dachschräge.</p><span class="weiter">Raumaufmass öffnen ${PFEIL}</span></a>
+    <a class="karte klickbar kachel" href="planaufmass.html" style="color:inherit"><div class="zwischen" style="color:var(--b-akzent-text)">${IKON.plan}</div>
+      <div class="titel" style="font-size:22px;margin-top:10px;color:var(--b-stark)">Plan</div><p class="klein matt" style="margin:4px 0 0">Masslinien auf den Architektenplan, am Tablet ausfüllen.</p><span class="weiter">Planaufmass öffnen ${PFEIL}</span></a>
   </div>
   <div class="abschnitt"><h3>Laufende Aufmasse</h3>
-  <div class="tw"><table class="tabelle"><thead><tr><th>Nr.</th><th>Objekt</th><th>Art</th><th>Stand</th><th>Geändert</th><th></th></tr></thead><tbody>
-    ${liste.map(x => `<tr class="klickbar" data-href="${esc(x.href)}" data-extern="1"><td class="tnr">${esc(x.a.nr)}</td><td>${esc(x.a.titel || '–')}${x.a.archiv ? ' <span class="bchip matt">Archiv</span>' : ''}</td><td>${x.art}</td><td>${esc(x.stand)}</td><td class="klein matt">${esc(kurz(x.zeit))}</td><td class="re matt">→</td></tr>`).join('') ||
+  <div class="tw"><table class="tabelle mkarten"><thead><tr><th>Nr.</th><th>Objekt</th><th>Art</th><th>Stand</th><th>Geändert</th><th></th></tr></thead><tbody>
+    ${liste.map(x => `<tr class="klickbar" data-href="${esc(x.href)}" ${x.intern ? '' : 'data-extern="1"'}><td class="tnr">${esc(x.a.nr)}</td><td class="m-haupt">${esc(x.a.titel || '–')}${x.a.archiv ? ' <span class="bchip matt">Archiv</span>' : ''}</td><td><span class="bchip">${x.art}</span></td><td>${esc(x.stand)}</td><td class="klein matt">${esc(kurz(x.zeit))}</td><td class="re matt">→</td></tr>`).join('') ||
       '<tr><td colspan="6" class="matt" style="text-align:center;padding:28px">Noch keine Aufmasse.</td></tr>'}
   </tbody></table></div></div></div>`;
 }
@@ -359,14 +369,14 @@ function seiteTickets(args, q){
     <div class="filter">${[['alle','Alle'],['fehler','Fehler'],['wunsch','Wünsche']].map(x => `<button type="button" class="${f.typ === x[0] ? 'an' : ''}" data-a="t-filter" data-feld="typ" data-wert="${x[0]}">${x[1]}</button>`).join('')}</div>
     ${f.prio !== 'alle' ? `<button class="textknopf" type="button" data-a="t-prio" data-wert="${f.prio}">Priorität «${PRIO[f.prio][0]}» aufheben</button>` : ''}</div>
     <input class="eingabe suche" type="search" placeholder="Suchen" data-suche="tickets" value="${esc(SUCHE.tickets)}" aria-label="Tickets suchen"></div>
-  <div class="tw"><table class="tabelle"><thead><tr><th>Nr.</th><th>Priorität</th><th>Titel</th><th>Art</th><th>Status</th><th>Bereich</th><th>Gemeldet</th><th>Zuständig</th></tr></thead>
+  <div class="tw"><table class="tabelle mkarten"><thead><tr><th>Nr.</th><th>Priorität</th><th>Titel</th><th>Art</th><th>Status</th><th>Bereich</th><th>Gemeldet</th><th>Zuständig</th></tr></thead>
     <tbody id="b-liste">${liste.map(t => { const txt = (t.nr + ' ' + t.titel + ' ' + t.bereich + ' ' + t.bezug + ' ' + t.von).toLowerCase();
       return `<tr class="klickbar" data-href="#/tickets/${t.nr}" data-text="${esc(txt)}" ${qq && !txt.includes(qq) ? 'hidden' : ''}>
       <td class="tnr">#${t.nr}</td><td><span class="prio ${t.prio}">${PRIO[t.prio][0]}</span></td>
-      <td><span style="color:var(--b-stark)">${esc(t.titel)}</span>${t.bezug ? `<div class="sehrklein matt">${esc(t.bezug)}</div>` : ''}</td>
+      <td class="m-haupt"><span style="color:var(--b-stark)">${esc(t.titel)}</span>${t.bezug ? `<div class="sehrklein matt">${esc(t.bezug)}</div>` : ''}</td>
       <td>${t.typ === 'fehler' ? '<span class="bchip fehler">Fehler</span>' : '<span class="bchip hinweis">Wunsch</span>'}</td>
       <td><span class="bchip ${TSTATUS[t.status][1]}">${TSTATUS[t.status][0]}</span></td><td class="klein">${esc(t.bereich)}</td>
-      <td class="klein">${esc(t.von || '–')}<div class="sehrklein matt">${esc(kurz(t.erstellt))}</div></td><td class="klein">${esc(t.zust) || '<span class="matt">–</span>'}</td></tr>`; }).join('') ||
+      <td class="klein">${esc(t.von || '–')}<div class="sehrklein matt">${esc(kurz(t.erstellt))}</div></td><td class="klein m-leer">${t.zust ? `<span class="m-nur">Zuständig </span>${esc(t.zust)}` : '<span class="matt">–</span>'}</td></tr>`; }).join('') ||
       '<tr><td colspan="8" class="matt" style="text-align:center;padding:28px">Keine Tickets mit diesem Filter.</td></tr>'}</tbody></table></div>
   <p class="klein matt" style="margin-top:12px">Melden geht von jeder Seite über «Ticket melden» unten rechts – in der 3D-Ansicht direkt mit Position.</p></div>`;
 }
@@ -392,7 +402,8 @@ function seiteTicket(nr){
     <div class="karte"><h4>Bearbeitung</h4>
       <form data-form="ticket-status" data-id="${esc(t.id)}">
         <label class="feld"><span>Status</span><select name="status">${Object.keys(TSTATUS).map(x => `<option value="${x}" ${x === t.status ? 'selected' : ''}>${TSTATUS[x][0]}</option>`).join('')}</select></label>
-        <label class="feld"><span>Priorität</span><select name="prio">${Object.keys(PRIO).map(x => `<option value="${x}" ${x === t.prio ? 'selected' : ''}>${PRIO[x][0]} – ${PRIO[x][1]}</option>`).join('')}</select></label>
+        <label class="feld"><span>Priorität</span><select name="prio">${Object.keys(PRIO).map(x => `<option value="${x}" ${x === t.prio ? 'selected' : ''}>${PRIO[x][0]}</option>`).join('')}</select></label>
+        <p class="sehrklein matt" style="margin-top:-8px">${Object.keys(PRIO).map(x => `<b>${PRIO[x][0]}</b>: ${PRIO[x][1]}`).join(' · ')}</p>
         <label class="feld"><span>Zuständig</span><input name="zust" value="${esc(t.zust || '')}" list="b-personen"></label>
         <button class="knopf voll" type="submit">Speichern</button></form>
     </div>
@@ -409,14 +420,14 @@ function ticketFormular(vor){
   const bereich = vor.bereich || {'':'Übersicht', auftraege:'Aufträge', auftrag:'Auftrag', aufmass:'Aufmass', tickets:'Tickets', verwaltung:'Verwaltung'}[r.name] || 'Allgemein';
   const bezug = vor.bezug != null && vor.bezug !== '' ? vor.bezug : (r.name === 'auftrag' ? 'Auftrag ' + (r.args[0] || '') : '');
   modal(`<h3>${vor.typ === 'wunsch' ? 'Wunsch melden' : 'Ticket melden'}</h3><form data-form="ticket">
-    <div class="feld"><span>Art</span><div class="wahl2"><label><input type="radio" name="typ" value="fehler" ${vor.typ !== 'wunsch' ? 'checked' : ''}> Fehler</label><label><input type="radio" name="typ" value="wunsch" ${vor.typ === 'wunsch' ? 'checked' : ''}> Wunsch / Idee</label></div></div>
+    <div class="feld"><span>Art</span><div class="wahl2"><label><input type="radio" name="typ" value="fehler" ${vor.typ !== 'wunsch' ? 'checked' : ''}> Fehler</label><label><input type="radio" name="typ" value="wunsch" ${vor.typ === 'wunsch' ? 'checked' : ''}> Wunsch</label></div></div>
     <label class="feld"><span>Titel</span><input name="titel" required maxlength="140" placeholder="Kurz: Was ist los?" value="${esc(vor.titel || '')}"></label>
     <div class="feld"><span>Priorität</span><div class="wahlliste">${Object.keys(PRIO).map(p => `<label><input type="radio" name="prio" value="${p}" ${p === (vor.prio || 'mittel') ? 'checked' : ''}><span class="prio ${p}">${PRIO[p][0]}</span><span class="klein matt">${PRIO[p][1]}</span></label>`).join('')}</div></div>
     <label class="feld"><span>Beschreibung</span><textarea name="text" placeholder="Was hast du gemacht, was ist passiert, was hättest du erwartet?"></textarea></label>
     <div class="raster r2"><label class="feld"><span>Bereich</span><select name="bereich">${BEREICHE.map(b => `<option ${b === bereich ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
       <label class="feld"><span>Bezug</span><input name="bezug" value="${esc(bezug)}" placeholder="z. B. Auftrag 26431 · Pos. 2.15"></label></div>
     <div class="raster r2"><label class="feld"><span>Dein Name</span><input name="von" required value="${esc(ls.get('beta-name') || '')}" list="b-personen"></label>
-      <label class="feld"><span>Fotos (optional)</span><input name="fotos" type="file" accept="image/*" multiple></label></div>
+      <div class="feld"><span>Fotos (optional)</span><div class="zeile"><label class="knopf klein leer">Fotos wählen<input name="fotos" type="file" accept="image/*" multiple hidden data-fotozahl-quelle></label><span class="klein matt" data-fotozahl>keine</span></div></div></div>
     ${personenListe()}
     <div class="modal-fuss"><button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">Ticket senden</button></div></form>`);
 }
@@ -461,7 +472,7 @@ const GRUPPEN_STANDARD = {
 let RECHTE = ls.json('beta-rechte', {v:1, zeit:'', gruppen:JSON.parse(JSON.stringify(GRUPPEN_STANDARD))});
 function seiteVerwaltung(args){
   const r = V_REITER.some(x => x[0] === args[0]) ? args[0] : 'firma';
-  $('#b-app').innerHTML = `<div class="bw">${seitenkopf('Verwaltung', 'Verwaltung')}
+  $('#b-app').innerHTML = `<div class="bw">${seitenkopf('Firma · Rechte · Gerät', 'Verwaltung')}
     <nav class="reiter">${V_REITER.map(x => `<a href="#/verwaltung/${x[0]}" class="${x[0] === r ? 'an' : ''}">${x[1]}</a>`).join('')}</nav><div id="b-v"></div></div>`;
   ({firma:vFirma, gruppen:vGruppen, geraet:vGeraet})[r]();
 }
@@ -578,16 +589,18 @@ function rechteSpeichern(){
 function vGeraet(){
   const s = W.S();
   if (!s.token) {
-    $('#b-v').innerHTML = `<div class="karte"><h3>Gerät freischalten</h3><p class="klein matt">Damit dieses Gerät hochladen und speichern kann (Tickets, Logo, Aufmass, Angaben), einmal den Upload-Schlüssel einfügen. Er bleibt nur auf diesem Gerät.</p><div id="b-upplatz"></div></div>`;
+    $('#b-v').innerHTML = `<div class="karte"><h3>Gerät freischalten</h3><p>Damit dieses Gerät Pläne hochladen und Aufmasse, Tickets und Angaben für alle speichern kann, einmal den Freischalt-Schlüssel einfügen (von Mathias). Er bleibt nur auf diesem Gerät.</p>
+      <p class="klein matt">Ohne Freischaltung lässt sich alles ansehen; Eingaben bleiben dann nur auf diesem Gerät.</p><div id="b-upplatz"></div></div>`;
     W.uploadEinbetten($('#b-upplatz'), '', '', '');
     return;
   }
-  $('#b-v').innerHTML = `<div class="karte"><h3>Gerät</h3><p><span class="t-gut">✓</span> Dieses Gerät ist freigeschaltet (Upload-Schlüssel gespeichert) · Repo <code>${esc(s.repo)}</code></p>
-    <p class="klein matt">Tickets, Firma/Logo und Rechte werden im privaten Repo gespeichert (Branch «kontrolle»).</p>
-    <div class="kfuss"><button class="knopf klein leer" type="button" data-a="schluessel-weg">Schlüssel von diesem Gerät entfernen</button></div></div>
-    ${BETA_SEITE ? `<div class="karte abschnitt"><h3>Testumgebung</h3><p class="klein">Diese Seite (…/3d-beta/) zeigt den Stand des Branches «beta» mit den Daten der Produktion. Neue Uploads und Auftragsdaten kommen nach einem Upload automatisch, sonst mit dem Knopf (dauert 1–2 Minuten).</p>
+  $('#b-v').innerHTML = `<div class="karte"><h3>Gerät</h3><p><span class="t-gut">✓</span> Dieses Gerät ist freigeschaltet: Pläne hochladen, Aufmasse, Tickets und Angaben werden zentral gespeichert und sind auf allen freigeschalteten Geräten gleich.</p>
+    <details class="klein matt"><summary>Technische Angaben</summary>Speicherort: privates GitHub-Repo <code>${esc(s.repo)}</code>, Branch «kontrolle». Der Schlüssel liegt nur im Browser dieses Geräts.</details>
+    <div class="kfuss"><button class="knopf klein leer" type="button" data-a="schluessel-weg">Freischaltung aufheben</button></div></div>
+    ${BETA_SEITE ? `<div class="karte abschnitt"><h3>Testumgebung</h3><p>Hier werden neue Funktionen mit den echten Daten getestet, bevor sie in die normale 3D-Werkstatt kommen. Was hier gespeichert wird (Aufmass, Tickets, Uploads), gilt auch dort.</p>
+      <p class="klein matt">Neue 3D-Ansichten erscheinen nach einem Upload automatisch. Wurde in der normalen 3D-Werkstatt hochgeladen: «Beta-Daten aktualisieren» und nach 1–2 Minuten neu laden.</p>
       <p class="klein matt">${ls.get('beta-sync-zeit') ? 'Zuletzt angestossen ' + esc(kurz(ls.get('beta-sync-zeit'))) + '.' : ''}</p>
-      <div class="kfuss"><button class="knopf klein" type="button" data-a="beta-sync">Beta-Daten aktualisieren</button><a class="knopf klein leer" href="../3d/">Zur Produktion</a></div></div>` : ''}`;
+      <div class="kfuss"><button class="knopf klein" type="button" data-a="beta-sync">Beta-Daten aktualisieren</button><a class="knopf klein leer" href="../3d/">Zur normalen 3D-Werkstatt</a></div></div>` : ''}`;
 }
 // Beta-Testumgebung: leerer Commit (Baum von «beta») auf beta-sync/<zeit> → Workflow «Beta-Seite veröffentlichen» übernimmt die Produktionsdaten
 async function betaSync(){
@@ -647,7 +660,8 @@ const AKTION = {
 };
 function klick(ev){
   const a = ev.target.closest('[data-a]');
-  if (a && root.contains(a) && AKTION[a.dataset.a]) { if (a.tagName !== 'A') ev.preventDefault(); AKTION[a.dataset.a](a, ev); return; }
+  const fn = a && root.contains(a) && (AKTION[a.dataset.a] || ERW.aktionen[a.dataset.a]);
+  if (fn) { if (a.tagName !== 'A') ev.preventDefault(); fn(a, ev); return; }
   if (ev.target.id === 'b-modal') { modalZu(); return; }
   const z = ev.target.closest('[data-href]');
   if (z && !ev.target.closest('a,button,input,select,label,textarea')) { if (z.dataset.extern) location.href = z.dataset.href; else location.hash = z.dataset.href; }
@@ -656,18 +670,22 @@ function eingabe(ev){
   const t = ev.target;
   if (t.dataset.suche) { SUCHE[t.dataset.suche] = t.value; const q = t.value.toLowerCase(); $$('#b-liste [data-text]').forEach(r => { r.hidden = !!q && !r.dataset.text.includes(q); }); }
   if (t.dataset.entwurf && ENTWURF) { ENTWURF[t.dataset.entwurf] = t.value; vorschau(); }
+  ERW.eingaben.forEach(fn => fn(ev));
 }
 function aenderung(ev){
   const t = ev.target;
   if (t.dataset.logoDatei && t.files[0]) { logoLaden(t.files[0], t.dataset.logoDatei); t.value = ''; }
+  if (t.dataset.fotozahlQuelle !== undefined) { const z = $('[data-fotozahl]', t.form || root); if (z) z.textContent = t.files.length ? (t.files.length === 1 ? t.files[0].name : t.files.length + ' Fotos') : 'keine'; }
   if (t.dataset.recht) {
     const [k, m] = t.dataset.recht.split('|'), s = +t.value;
     RECHTE.gruppen[k].r = RECHTE.gruppen[k].r || {}; RECHTE.gruppen[k].r[m] = s; t.className = 's' + s; rechteSpeichern();
   }
+  ERW.aenderungen.forEach(fn => fn(ev));
 }
 async function absenden(ev){
   const f = ev.target; if (!f.dataset || !f.dataset.form) return;
   ev.preventDefault();
+  if (ERW.formulare[f.dataset.form]) return ERW.formulare[f.dataset.form](f, ev);
   const d = Object.fromEntries([...new FormData(f).entries()].filter(([, v]) => typeof v === 'string'));
   const knopf = $('button[type=submit]', f); if (knopf) knopf.disabled = true;
   try {
@@ -710,15 +728,21 @@ async function absenden(ev){
 }
 
 // ---------- Schnittstelle zu index.html ----------
+const modulLaden = s => new Promise(ok => { const el = document.createElement('script'); el.src = s; el.onload = ok; el.onerror = ok; document.head.appendChild(el); });
 window.BETA = {
-  start(w){
+  async start(w){
     W = w; fernGeladen = false;
     if (!root) aufbauen();
     firmaAnwenden();
+    if (!BETA.modulGeladen) { BETA.modulGeladen = true; await Promise.all(MODULDATEIEN.map(modulLaden)); }
     addEventListener('hashchange', route);
     letzteRoute = null; route();
     if (repoBereit()) fernLaden();
   },
+  // für Erweiterungsmodule
+  erweitern(e){ for (const k of Object.keys(e)) { if (Array.isArray(ERW[k])) ERW[k].push(...[].concat(e[k])); else Object.assign(ERW[k], e[k]); } },
+  h: {$, $$, esc, ls, mz, toast, modal, modalZu, modalOffen, kurz, jetztIso, neueId, PFEIL, W:() => W, repoBereit, render:() => render(false), aktuell, auftrag, auftraege, seitenkopf,
+    kontrolleSchreiben, dateiSchreiben, fotoUrl, bildVerkleinern, keinRepoHinweis, personenListe, firma:() => FIRMA, logoVon, BETA_SEITE, ticketFormular},
   stop(){
     uploadParken();
     removeEventListener('hashchange', route);
