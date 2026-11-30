@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#1C5FD1">
 <link rel="manifest" href="manifest.webmanifest">
+<script src="beta-look.js"></script>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <title>Planaufmass</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -231,7 +232,7 @@ function merkeIndex(){
   if (i >= 0) index.auftraege[i] = e; else index.auftraege.unshift(e);
 }
 async function hochladen(versuch){
-  if (!token() || !repo()) { S.sync = 'Nur auf diesem Gerät gespeichert (kein Upload-Schlüssel – in der Übersicht einfügen).'; return zeigeSync(); }
+  if (!token() || !repo()) { S.sync = 'Nur auf diesem Gerät gespeichert – Gerät noch nicht freigeschaltet (Upload-Schlüssel).'; return zeigeSync(); }
   if (!navigator.onLine) { S.sync = 'Offline – auf dem Gerät gespeichert, wird später hochgeladen.'; return zeigeSync(); }
   if (laeuft) { clearTimeout(syncT); syncT = setTimeout(hochladen, 1500); return; }
   laeuft = true; S.sync = 'Speichere …'; zeigeSync();
@@ -249,7 +250,7 @@ async function hochladen(versuch){
   } catch(e) {
     laeuft = false;
     if ((e.status === 409 || e.status === 422) && !versuch) return hochladen(1);
-    S.sync = e.status === 401 ? 'Upload-Schlüssel ungültig – in der Übersicht neu einfügen. Auf dem Gerät gespeichert.'
+    S.sync = e.status === 401 ? 'Freischaltung abgelaufen oder ungültig (Upload-Schlüssel) – neu einfügen. Auf dem Gerät gespeichert.'
            : 'Hochladen fehlgeschlagen (' + (e.status || e.message) + '). Auf dem Gerät gespeichert.';
   }
   laeuft = false; zeigeSync();

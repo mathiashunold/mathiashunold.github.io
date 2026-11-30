@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#1C5FD1">
 <link rel="manifest" href="manifest.webmanifest">
+<script src="beta-look.js"></script>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <title>Türaufmass</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -187,7 +188,7 @@ function speichern(){
   clearTimeout(syncT); syncT = setTimeout(hochladen, 2000);
 }
 async function hochladen(versuch){
-  if (!token() || !repo()) { S.sync = 'Nur auf diesem Gerät gespeichert (kein Upload-Schlüssel).'; return zeigeSync(); }
+  if (!token() || !repo()) { S.sync = 'Nur auf diesem Gerät gespeichert – Gerät noch nicht freigeschaltet (Upload-Schlüssel).'; return zeigeSync(); }
   if (!navigator.onLine) { S.sync = 'Offline – auf dem Gerät gespeichert, wird später hochgeladen.'; return zeigeSync(); }
   if (laeuft) { clearTimeout(syncT); syncT = setTimeout(hochladen, 1500); return; }
   laeuft = true; S.sync = 'Speichere …'; zeigeSync();
@@ -205,7 +206,7 @@ async function hochladen(versuch){
   } catch(e) {
     laeuft = false;
     if ((e.status === 409 || e.status === 422) && !versuch) return hochladen(1);
-    S.sync = e.status === 401 ? 'Upload-Schlüssel ungültig – in der Übersicht neu einfügen. Auf dem Gerät gespeichert.'
+    S.sync = e.status === 401 ? 'Freischaltung abgelaufen oder ungültig (Upload-Schlüssel) – neu einfügen. Auf dem Gerät gespeichert.'
            : 'Hochladen fehlgeschlagen (' + (e.status || e.message) + '). Auf dem Gerät gespeichert.';
   }
   laeuft = false; zeigeSync();
@@ -620,7 +621,7 @@ async function alleFotos(){
   for (const t of aktiveTueren()) for (const k of t.fotos || []) { const b = await fotoBlob(k).catch(() => null);
     if (b) dateien.push({name: fotoName(t, k), daten: new Uint8Array(await b.arrayBuffer())}); else fehlt++; }
   if (kn) { kn.disabled = false; kn.textContent = 'Alle Fotos'; }
-  if (!dateien.length) return alert(fehlt ? 'Fotos konnten nicht geladen werden (offline oder kein Upload-Schlüssel).' : 'Noch keine Fotos in diesem Auftrag.');
+  if (!dateien.length) return alert(fehlt ? 'Fotos konnten nicht geladen werden (offline oder Gerät nicht freigeschaltet).' : 'Noch keine Fotos in diesem Auftrag.');
   herunterladen(zip(dateien), `Tueraufmass-${daten.auftrag.nr}-Fotos.zip`);
   if (fehlt) alert(fehlt + ' Foto(s) konnten nicht geladen werden.');
 }
@@ -698,7 +699,7 @@ function teilen(){
 // ---------- Start ----------
 async function start(){
   if (online()) holeJson('tueren/index.json').then(f => { if (f.d) { index = mischeIndex(f.d, index); ls.set('tueren-index', JSON.stringify(index)); if (S.ansicht === 'liste') zeichne(); } }).catch(() => {});
-  S.sync = token() ? '' : 'Ohne Upload-Schlüssel wird nur auf diesem Gerät gespeichert.';
+  S.sync = token() ? '' : 'Gerät nicht freigeschaltet (Upload-Schlüssel): Eingaben bleiben nur auf diesem Gerät.';
   const nr = Q.get('nr');
   if (nr && BETA) return oeffneAuftrag(nr, {titel: Q.get('titel') || '', kunde: Q.get('kunde') || ''});
   zeichne();
