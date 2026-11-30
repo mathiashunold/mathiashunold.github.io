@@ -292,6 +292,7 @@ function fensterQuitt(nr, i){
 // ---------- Anmeldung bei der Beta-Oberfläche ----------
 B.erweitern({
   seiten:{cnc:seiteCnc, 'cnc-quitt':seiteQuitt},
+  inhalt:[d => !!(INDEX.auftraege || {})[d.nr]],
   nav:[['cnc', 'CNC-Check', 'aufmass']],
   laden:[async () => { await indexHolen(); Object.keys(laeuft()).forEach(nr => { if (!laeuft()[nr].fehler) warten(nr); }); }],
   chips:[a => { const e = (INDEX.auftraege || {})[a.nr]; if (!e || e.status !== 'ok') return ''; const z = zahlen(offeneAnzahl(e, a.nr));

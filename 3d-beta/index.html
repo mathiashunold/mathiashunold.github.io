@@ -407,7 +407,17 @@ function aufmassLokal(k){ try { return (JSON.parse(localStorage.getItem(k) || 'n
 function aufmassMischen(...listen){ const m = {}; for (const l of listen) for (const x of l || []) if (x && x.nr && (!m[x.nr] || String(x.zeit || '') > String(m[x.nr].zeit || ''))) m[x.nr] = x; return m; }
 let aufmassFern = {plan: [], tuer: [], raum: []}, archivPages = [];
 let ueb = (() => { try { return JSON.parse(localStorage.getItem('uebersicht-auftraege') || 'null') || {v: 1, auftraege: {}}; } catch(e){ return {v: 1, auftraege: {}}; } })();
-function uebMischen(a, b){ const m = Object.assign({}, (a && a.auftraege) || {}); for (const [k, x] of Object.entries((b && b.auftraege) || {})) if (!m[k] || String(x.zeit || '') > String(m[k].zeit || '')) m[k] = x; return {v: 1, auftraege: m}; }
+// Zusammenführen je Auftrag nach «zeit»; Positionen (Beta, Feld pos) zusätzlich je Position nach «zeit», damit zwei Geräte sich nichts überschreiben
+function uebMischen(a, b){
+  const m = Object.assign({}, (a && a.auftraege) || {});
+  for (const [k, x] of Object.entries((b && b.auftraege) || {})) {
+    const y = m[k]; if (!y) { m[k] = x; continue; }
+    const neu = String(x.zeit || '') > String(y.zeit || '') ? x : y, pos = Object.assign({}, y.pos || {});
+    for (const [id, q] of Object.entries(x.pos || {})) if (!pos[id] || String(q.zeit || '') > String(pos[id].zeit || '')) pos[id] = q;
+    m[k] = Object.keys(pos).length ? Object.assign({}, neu, {pos}) : neu;
+  }
+  return {v: 1, auftraege: m};
+}
 function uebLokal(){ try { localStorage.setItem('uebersicht-auftraege', JSON.stringify(ueb)); } catch(e){} }
 const b64utf8 = t => { const u = new TextEncoder().encode(t); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 const utf8b64 = c => new TextDecoder().decode(Uint8Array.from(atob(String(c).replace(/\s/g, '')), ch => ch.charCodeAt(0)));

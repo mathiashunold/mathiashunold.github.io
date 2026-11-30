@@ -31,7 +31,7 @@ const repoBereit = () => { const s = W.S(); return !!(s.token && s.repo); };
 const BETA_SEITE = /\/3d-beta\//.test(location.pathname);   // separate Testumgebung …/3d-beta/ (Branch «beta»)
 // Erweiterungsmodule (beta-raum.js, beta-cnc.js) melden Seiten, Aktionen, Formulare, Navigation und Karten der Auftragsseite an
 const MODULDATEIEN = ['beta-raum.js', 'beta-cnc.js'];
-const ERW = {seiten:{}, aktionen:{}, formulare:{}, eingaben:[], aenderungen:[], nav:[], auftragKarten:[], aufmassZeilen:[], chips:[], laden:[]};
+const ERW = {seiten:{}, aktionen:{}, formulare:{}, eingaben:[], aenderungen:[], nav:[], auftragKarten:[], aufmassZeilen:[], chips:[], laden:[], inhalt:[]};
 function toast(t){ const el = $('#b-toast'); if (!el) return; el.textContent = t; el.classList.add('an'); clearTimeout(toast.z); toast.z = setTimeout(() => el.classList.remove('an'), 3500); }
 function modal(html){ const m = $('#b-modal'); m.innerHTML = '<div class="modal-box">' + html + '</div>'; m.classList.add('offen'); const f = $('input:not([type=radio]):not([type=checkbox]):not([type=file]),textarea,select', m); if (f) f.focus(); }
 function modalZu(){ const m = $('#b-modal'); if (!m) return; m.classList.remove('offen'); m.innerHTML = ''; if (nachModal) { nachModal = false; zeichne(); } }
@@ -95,13 +95,49 @@ async function bildVerkleinern(datei, max, art, q){
 
 // ---------- Daten aus der Übersicht ----------
 const PHASEN = ['Aufmass','Planung','Kunde','Produktion','Abgeschlossen'];
+// ---------- Positionen (Wunsch Mathias 30.11.: je Auftrag mehrere Möbel/Räume mit eigener 3D-Ansicht, Plänen, CNC-Check, Aufmass und Phase) ----------
+// Gespeichert in uebersicht/auftraege.json: auftraege[nr].pos = {id: {id, nr, titel, phase, schluessel, erstellt, zeit, weg}}.
+// Alles je Position läuft über den Schlüssel «<Auftrag>-<Pos.>» (z. B. 26399-2): 3D-Upload, Tür-/Raum-/Planaufmass, CNC-Check, Pläne.
+// Der Schlüssel bleibt beim Umnummerieren gleich, sobald es Inhalte gibt (Links und QR-Codes bleiben gültig).
+const posListe = a => Object.values((a && a.m && a.m.pos) || {}).filter(p => p && !p.weg)
+  .sort((x, y) => String(x.nr).localeCompare(String(y.nr), 'de', {numeric:true}));
+const posSchluessel = (nr, p) => p.schluessel || `${nr}-${p.nr}`;
+const hatInhalt = d => !!(d && (d.job || d.run || d.tu || d.pa || d.ra || ((PLAENE[d.nr] || {}).liste || []).length || (ERW.inhalt || []).some(fn => fn(d))));
 function phase(a){
+  const ps = a && a.pos && a.pos.length ? a.pos : null;
+  if (ps) return Math.min(...ps.map(p => posPhase(p)));
   if (a.m && a.m.phase != null && a.m.phase !== '') return Math.max(0, Math.min(4, +a.m.phase));
   if (a.archiv) return 4;
   return a.job ? 1 : 0;
 }
-const auftraege = () => W.alleAuftraege();
-const auftrag = nr => auftraege().find(a => a.nr === nr) || {nr, titel:'', kunde:''};
+function posPhase(p){ if (p.phase != null && p.phase !== '') return Math.max(0, Math.min(4, +p.phase)); return p.daten && p.daten.job ? 1 : 0; }
+// Aufträge der Übersicht + Positionen: Einträge mit Positions-Schlüssel werden der Position zugeordnet und nicht als eigener Auftrag gezeigt
+function auftraege(){
+  const roh = W.alleAuftraege(), nachNr = new Map(roh.map(a => [a.nr, a])), belegt = new Set(), geloescht = new Set();
+  roh.forEach(a => Object.values((a.m && a.m.pos) || {}).forEach(p => { if (p) (p.weg ? geloescht : belegt).add(posSchluessel(a.nr, p)); }));
+  const verwaist = {};   // «<nr>-<x>» ohne Positions-Eintrag (z. B. von einem anderen Gerät hochgeladen, bevor die Angaben ankamen)
+  roh.forEach(a => { const m = String(a.nr).match(/^(.+)-([0-9A-Za-z_]+)$/);
+    if (m && !belegt.has(a.nr) && !geloescht.has(a.nr) && nachNr.has(m[1]) && nachNr.get(m[1]).m) (verwaist[m[1]] = verwaist[m[1]] || []).push({id:'_' + a.nr, nr:m[2], titel:'', schluessel:a.nr, verwaist:true}); });
+  return roh.filter(a => !belegt.has(a.nr) && !(verwaist[String(a.nr).replace(/-[^-]+$/, '')] || []).some(p => p.schluessel === a.nr))
+    .map(a => { const pos = [...posListe(a), ...(verwaist[a.nr] || [])].sort((x, y) => String(x.nr).localeCompare(String(y.nr), 'de', {numeric:true})).map(p => { const k = posSchluessel(a.nr, p);
+      return Object.assign({}, p, {key:k, daten:Object.assign({nr:k, titel:'', kunde:''}, nachNr.get(k) || {}, {nr:k, titel:posTitel(a, p), kunde:a.kunde})}); });
+      return Object.assign(a, {pos}); });
+}
+const posTitel = (a, p) => `${a.titel || 'Auftrag ' + a.nr} · Pos. ${p.nr}${p.titel ? ' ' + p.titel : ''}`;
+// Auftrag oder Position (Schlüssel «<nr>-<pos>») nachschlagen – Module (Raum, CNC) bekommen so auch für Positionen Titel und Kunde
+function auftrag(nr){
+  const liste = auftraege(), a = liste.find(x => x.nr === nr);
+  if (a) return a;
+  for (const x of liste) { const p = (x.pos || []).find(q => q.key === nr); if (p) return Object.assign({}, p.daten, {position:p, auftrag:x}); }
+  return {nr, titel:'', kunde:''};
+}
+function neuePosNr(a){ const n = (a.pos || []).map(p => parseInt(p.nr, 10)).filter(x => !isNaN(x)); return String((n.length ? Math.max(...n) : 0) + 1); }
+// Positionen speichern: ganzer Positions-Satz des Auftrags (Zusammenführen je Position nach «zeit» in index.html uebMischen)
+function posSpeichern(a, p){
+  const alle = Object.assign({}, (a.m && a.m.pos) || {});
+  alle[p.id] = Object.assign({}, alle[p.id], p, {zeit:jetztIso()});
+  W.speichereUeb(a.nr, {pos:alle, titel:a.titel, kunde:a.kunde});
+}
 const pl = a => (a.m && a.m.pl) || '';
 const ticketsZu = nr => alleTickets().filter(t => new RegExp('(^|\\D)' + String(nr).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\D|$)').test(t.bezug || ''));
 const phasenHtml = p => `<span class="phasen" title="${PHASEN[p]}">${PHASEN.map((_, i) => `<i class="${i < p ? 'fertig' : i === p ? 'jetzt' : ''}"></i>`).join('')}</span>`;
@@ -109,6 +145,8 @@ function chipsAuftrag(a, mitLink){
   const c = [];
   if (a.run) c.push(a.run.status === 'completed' ? '<span class="bchip fehler">Fehler beim Erzeugen</span>' : '<span class="bchip pruefen">3D wird erzeugt …</span>');
   if (a.job) c.push(mitLink ? `<a class="bchip" href="${esc(encodeURIComponent(a.nr))}/">3D öffnen</a>` : '<span class="bchip akzent">3D</span>');
+  if (a.pos && a.pos.length) { const n3d = a.pos.filter(q => q.daten && q.daten.job).length;
+    c.push(`<span class="bchip" title="Positionen">${esc(mz(a.pos.length, 'Position', 'Positionen'))}${n3d ? ` · ${n3d}× 3D` : ''}</span>`); }
   if (a.pa) c.push(a.pa.fertig != null ? `<span class="bchip" title="Planaufmass: ${esc(a.pa.fertig)} von ${esc(mz(a.pa.blaetter, 'Blatt', 'Blättern'))} abgeschlossen">Plan ${esc(a.pa.fertig)}/${esc(a.pa.blaetter ?? 0)} fertig</span>`
     : `<span class="bchip" title="Planaufmass">Plan: ${esc(mz(a.pa.blaetter, 'Blatt', 'Blätter'))}</span>`);
   if (a.tu) c.push(`<span class="bchip" title="Türaufmass">${esc(mz(a.tu.anzahl, 'Türe', 'Türen'))}</span>`);
@@ -240,50 +278,182 @@ function seiteAuftraege(){
 }
 
 // ---------- Auftrag ----------
+// Karten, die für einen Auftrag ohne Positionen und für jede Position gleich sind (d = Eintrag mit nr = Schlüssel, job, run, tu, pa, ra)
+function karte3d(d){
+  const j = d.job, s = W.S(), enr = esc(encodeURIComponent(d.nr)), link = new URL(encodeURIComponent(d.nr) + '/', location.href).href;
+  return `<div class="karte"><h3>3D-Ansicht</h3>
+    ${j ? `<p>Planstand ${esc(j.stand || '–')} · ${esc(j.teile ?? '?')} Teile${j.beschlaege ? ' · ' + esc(j.beschlaege) + ' Beschläge' : ''}</p>
+      <p class="klein matt">Erzeugt ${esc(W.fmtDate(j.hochgeladen || j.aktualisiert))}. Teil antippen zeigt Masse, Material und Bearbeitungen.</p>
+      <div class="kfuss"><a class="knopf klein" href="${enr}/">3D öffnen</a><button class="knopf klein leer" type="button" data-a="kopieren" data-wert="${esc(link)}">Link kopieren</button>
+      <button class="knopf klein leer" type="button" data-a="csv" data-nr="${esc(d.nr)}">Positionsliste (CSV)</button>
+      ${s.token ? `<a class="knopf klein leer" href="${enr}/#kontrolle">Aufmass-Hilfe</a>` : ''}<a class="knopf klein leer" href="${enr}/#ar">AR</a></div>`
+    : '<p class="matt">Noch keine 3D-Ansicht. Unten DWG und STK hochladen.</p>'}
+    ${d.run ? `<p class="klein" style="margin-top:12px">${d.run.status === 'completed' ? `<span class="bchip fehler">Fehler beim Erzeugen</span> <a href="${esc(d.run.url)}" target="_blank" rel="noopener">Details auf GitHub</a>` : '<span class="bchip pruefen">Wird erzeugt …</span> gestartet ' + esc(W.fmtDate(d.run.start))}</p>` : ''}</div>`;
+}
+function karteAufmass(d){
+  const enr = esc(encodeURIComponent(d.nr));
+  return `<div class="karte"><h3>Aufmass</h3>
+    <ul class="liste-einfach">
+      <li><span style="flex:1"><b>Türaufmass</b><br><span class="klein matt">${d.tu ? esc(mz(d.tu.anzahl, 'Türe', 'Türen')) + ' erfasst' : 'noch nicht begonnen'}</span></span>
+        <a class="knopf klein ${d.tu ? '' : 'leer'}" href="tueren.html?nr=${enr}&amp;titel=${esc(encodeURIComponent(d.titel))}&amp;kunde=${esc(encodeURIComponent(d.kunde || ''))}">${d.tu ? 'Öffnen' : 'Beginnen'}</a></li>
+      <li><span style="flex:1"><b>Planaufmass</b><br><span class="klein matt">${d.pa ? (d.pa.fertig != null ? `${esc(d.pa.fertig)} von ${esc(mz(d.pa.blaetter, 'Blatt', 'Blättern'))} abgeschlossen` : esc(mz(d.pa.blaetter, 'Blatt', 'Blätter'))) : 'noch nicht begonnen'}</span></span>
+        <a class="knopf klein ${d.pa ? '' : 'leer'}" href="planaufmass.html?nr=${enr}&amp;titel=${esc(encodeURIComponent(d.titel))}">${d.pa ? 'Öffnen' : 'Beginnen'}</a></li>
+      ${ERW.aufmassZeilen.map(fn => fn(d)).join('')}
+    </ul></div>`;
+}
+function karteUpload(d){
+  return `<div class="karte abschnitt"><h3>${d.job ? 'Neuen Planstand hochladen' : 'DWG + STK hochladen'}</h3><p class="klein matt">Die neue 3D-Ansicht ersetzt die bisherige. Link und QR-Codes bleiben gleich.</p><div id="b-upplatz"></div></div>`;
+}
+const stepper = (p, aktion, daten) => `<div class="stepper" role="group" aria-label="Phase">${PHASEN.map((x, i) => `<button type="button" class="${i < p ? 'fertig' : i === p ? 'jetzt' : ''}" data-a="${aktion}" ${daten} data-wert="${i}" aria-pressed="${i === p}">
+  <span class="n">0${i + 1}</span><span class="t">${x}</span><span class="u">${i < p ? 'erledigt' : i === p ? 'jetzt' : 'offen'}</span></button>`).join('')}</div>`;
+function posChips(p){
+  const d = p.daten || {}, c = [];
+  if (d.run && d.run.status !== 'completed') c.push('<span class="bchip pruefen">3D wird erzeugt …</span>');
+  if (d.job) c.push('<span class="bchip akzent">3D</span>');
+  if (d.pa) c.push(`<span class="bchip">Plan ${esc(d.pa.fertig ?? 0)}/${esc(d.pa.blaetter ?? 0)}</span>`);
+  if (d.tu) c.push(`<span class="bchip">${esc(mz(d.tu.anzahl, 'Türe', 'Türen'))}</span>`);
+  ERW.chips.forEach(fn => { const h = fn(d); if (h) c.push(h); });
+  return c.join('') || '<span class="bchip matt">noch leer</span>';
+}
 function seiteAuftrag(args){
-  const nr = args[0] || '', a = auftrag(nr), j = a.job, s = W.S(), p = phase(a), enr = esc(encodeURIComponent(nr));
-  const link = new URL(encodeURIComponent(nr) + '/', location.href).href;
-  const tickets = ticketsZu(nr).sort(ticketSort);
+  const nr = args[0] || '', a = auftrag(nr);
+  if (args[1]) return seitePosition(a, args[1]);
+  const pos = a.pos || [], p = phase(a), enr = esc(encodeURIComponent(nr));
+  const tickets = ticketsZu(nr).sort(ticketSort), mitPos = pos.length > 0, eigen = mitPos && hatInhalt(a);
   $('#b-app').innerHTML = `<div class="bw">
-  ${seitenkopf('Auftrag ' + esc(nr), esc(a.titel || 'Ohne Objekt'), j ? `<a class="knopf" href="${enr}/">3D öffnen ${PFEIL}</a>` : '',
+  ${seitenkopf('Auftrag ' + esc(nr), esc(a.titel || 'Ohne Objekt'),
+    `${a.job && !mitPos ? `<a class="knopf" href="${enr}/">3D öffnen ${PFEIL}</a>` : ''}<button class="knopf leer" type="button" data-a="archiv" data-nr="${esc(nr)}">${a.archiv ? 'Wieder aktiv machen' : 'Archivieren'}</button>`,
     `<a href="#/auftraege">Aufträge</a> / ${esc(nr)}`,
     `${a.kunde ? `<span>${esc(a.kunde)}</span>` : ''}${pl(a) ? `<span>Projektleitung ${esc(pl(a))}</span>` : ''}${a.archiv ? '<span class="bchip pruefen">Archiviert</span>' : ''}`)}
-  <div class="stepper" role="group" aria-label="Phase des Auftrags">${PHASEN.map((x, i) => `<button type="button" class="${i < p ? 'fertig' : i === p ? 'jetzt' : ''}" data-a="phase" data-nr="${esc(nr)}" data-wert="${i}" aria-pressed="${i === p}">
-    <span class="n">0${i + 1}</span><span class="t">${x}</span><span class="u">${i < p ? 'erledigt' : i === p ? 'jetzt' : 'offen'}</span></button>`).join('')}</div>
+  ${stepper(p, 'phase', `data-nr="${esc(nr)}"`)}
+  ${mitPos ? '<p class="klein matt" style="margin:-8px 0 16px">Phase des Auftrags = die am wenigsten weite Position. Antippen setzt alle Positionen; «Abgeschlossen» archiviert den Auftrag.</p>' : ''}
+  <div class="karte abschnitt" style="margin-top:0"><div class="zwischen"><h3 style="margin:0">Positionen</h3><button class="knopf klein" type="button" data-a="pos-neu" data-nr="${esc(nr)}">+ Position</button></div>
+    ${mitPos || eigen ? `<div class="tw" style="margin-top:12px"><table class="tabelle mkarten"><thead><tr><th>Pos.</th><th>Bezeichnung</th><th>Phase</th><th>Inhalt</th><th></th></tr></thead><tbody>
+      ${pos.map(q => `<tr class="klickbar" data-href="#/auftrag/${enr}/${esc(encodeURIComponent(q.id))}"><td class="tnr">${esc(q.nr)}</td>
+        <td class="m-haupt"><span style="color:var(--b-stark)">${esc(q.titel || 'Position ' + q.nr)}</span>${q.verwaist ? '<div class="sehrklein t-pruefen">noch ohne Angaben – antippen und speichern</div>' : ''}</td>
+        <td>${phasenHtml(posPhase(q))}<div class="sehrklein matt">${PHASEN[posPhase(q)]}</div></td><td><div class="zeile">${posChips(q)}</div></td><td class="re matt">→</td></tr>`).join('')}
+      ${eigen ? `<tr class="klickbar" data-href="#/auftrag/${enr}/_"><td class="tnr">–</td><td class="m-haupt"><span style="color:var(--b-stark)">Ohne Position</span><div class="sehrklein matt">vor den Positionen direkt beim Auftrag abgelegt</div></td><td></td><td><div class="zeile">${posChips({daten:a})}</div></td><td class="re matt">→</td></tr>` : ''}
+    </tbody></table></div>`
+    : '<p class="klein matt" style="margin-top:10px">Mehrere Möbel oder Räume in diesem Auftrag? Je Position eigene 3D-Ansicht, Pläne, CNC-Check, Aufmass und Phase. Ohne Positionen gilt alles unten für den ganzen Auftrag.</p>'}</div>
   <div class="raster r2">
-    <div class="karte"><h3>3D-Ansicht</h3>
-      ${j ? `<p>Planstand ${esc(j.stand || '–')} · ${esc(j.teile ?? '?')} Teile${j.beschlaege ? ' · ' + esc(j.beschlaege) + ' Beschläge' : ''}</p>
-        <p class="klein matt">Erzeugt ${esc(W.fmtDate(j.hochgeladen || j.aktualisiert))}. Teil antippen zeigt Masse, Material und Bearbeitungen.</p>
-        <div class="kfuss"><a class="knopf klein" href="${enr}/">3D öffnen</a><button class="knopf klein leer" type="button" data-a="kopieren" data-wert="${esc(link)}">Link kopieren</button>
-        <button class="knopf klein leer" type="button" data-a="csv" data-nr="${esc(nr)}">Positionsliste (CSV)</button>
-        ${s.token ? `<a class="knopf klein leer" href="${enr}/#kontrolle">Aufmass-Hilfe</a>` : ''}<a class="knopf klein leer" href="${enr}/#ar">AR</a></div>`
-      : '<p class="matt">Noch keine 3D-Ansicht. Unten DWG und STK hochladen.</p>'}
-      ${a.run ? `<p class="klein" style="margin-top:12px">${a.run.status === 'completed' ? `<span class="bchip fehler">Fehler beim Erzeugen</span> <a href="${esc(a.run.url)}" target="_blank" rel="noopener">Details auf GitHub</a>` : '<span class="bchip pruefen">Wird erzeugt …</span> gestartet ' + esc(W.fmtDate(a.run.start))}</p>` : ''}</div>
-    <div class="karte"><h3>Aufmass</h3>
-      <ul class="liste-einfach">
-        <li><span style="flex:1"><b>Türaufmass</b><br><span class="klein matt">${a.tu ? esc(mz(a.tu.anzahl, 'Türe', 'Türen')) + ' erfasst' : 'noch nicht begonnen'}</span></span>
-          <a class="knopf klein ${a.tu ? '' : 'leer'}" href="tueren.html?nr=${enr}&amp;titel=${esc(encodeURIComponent(a.titel))}&amp;kunde=${esc(encodeURIComponent(a.kunde))}">${a.tu ? 'Öffnen' : 'Beginnen'}</a></li>
-        <li><span style="flex:1"><b>Planaufmass</b><br><span class="klein matt">${a.pa ? (a.pa.fertig != null ? `${esc(a.pa.fertig)} von ${esc(mz(a.pa.blaetter, 'Blatt', 'Blättern'))} abgeschlossen` : esc(mz(a.pa.blaetter, 'Blatt', 'Blätter'))) : 'noch nicht begonnen'}</span></span>
-          <a class="knopf klein ${a.pa ? '' : 'leer'}" href="planaufmass.html?nr=${enr}&amp;titel=${esc(encodeURIComponent(a.titel))}">${a.pa ? 'Öffnen' : 'Beginnen'}</a></li>
-        ${ERW.aufmassZeilen.map(fn => fn(a)).join('')}
-      </ul></div>
+    ${mitPos ? '' : karte3d(a) + kartePlaene(a) + karteAufmass(a) + ERW.auftragKarten.map(fn => fn(a)).join('')}
     <div class="karte"><h3>Angaben</h3>
       <form data-form="angaben" data-nr="${esc(nr)}">
         <label class="feld"><span>Objekt</span><input name="titel" value="${esc(a.titel)}"></label>
         <label class="feld"><span>Kunde</span><input name="kunde" value="${esc(a.kunde)}"></label>
         <label class="feld"><span>Projektleitung</span><input name="pl" value="${esc(pl(a))}" placeholder="z. B. MH" list="b-personen"></label>
-        <div class="kfuss"><button class="knopf klein" type="submit">Speichern</button>
-          <button class="knopf klein leer" type="button" data-a="archiv" data-nr="${esc(nr)}">${a.archiv ? 'Wieder aktiv machen' : 'Archivieren'}</button></div>
+        <div class="kfuss"><button class="knopf klein" type="submit">Speichern</button></div>
       </form>${personenListe()}</div>
     <div class="karte"><div class="zwischen"><h3 style="margin:0">Tickets</h3><button class="knopf klein leer" type="button" data-a="ticket-neu" data-bezug="Auftrag ${esc(nr)}">+ Ticket</button></div>
       ${tickets.length ? `<ul class="liste-einfach" style="margin-top:10px">${tickets.slice(0, 6).map(t => `<li><span class="prio ${t.prio}" style="min-width:0;flex-shrink:0">${PRIO[t.prio][0]}</span><a href="#/tickets/${t.nr}">#${t.nr} ${esc(t.titel)}</a><span class="klein matt" style="margin-left:auto">${TSTATUS[t.status][0]}</span></li>`).join('')}</ul>`
         : '<p class="klein matt" style="margin-top:10px">Keine Tickets zu diesem Auftrag.</p>'}</div>
-  ${ERW.auftragKarten.map(fn => fn(a)).join('')}
   </div>
-  <div class="karte abschnitt"><h3>${j ? 'Neuen Planstand hochladen' : 'DWG + STK hochladen'}</h3><p class="klein matt">Die neue 3D-Ansicht ersetzt die bisherige. Link und QR-Codes bleiben gleich.</p><div id="b-upplatz"></div></div>
+  ${mitPos ? '' : karteUpload(a)}
   </div>`;
-  W.uploadEinbetten($('#b-upplatz'), nr, a.titel, a.kunde);
+  if (!mitPos) { W.uploadEinbetten($('#b-upplatz'), nr, a.titel, a.kunde); plaeneLaden(nr); }
+  else if (eigen) plaeneLaden(nr);
 }
+// Position: eigene Phase, 3D, Pläne, Aufmass, CNC, Upload – alles über den Schlüssel «<nr>-<pos>»; «_» = Inhalte ohne Position (Schlüssel = Auftrags-Nr.)
+function seitePosition(a, pid){
+  const nr = a.nr, enr = esc(encodeURIComponent(nr)), ohne = pid === '_';
+  const q = ohne ? {id:'_', nr:'–', titel:'Ohne Position', key:nr, daten:a} : (a.pos || []).find(x => x.id === pid);
+  if (!q) { $('#b-app').innerHTML = `<div class="bw"><p>Position nicht gefunden. <a href="#/auftrag/${enr}">Zum Auftrag</a></p></div>`; return; }
+  const d = q.daten, ekey = esc(encodeURIComponent(q.key)), pp = ohne ? phase(Object.assign({}, a, {pos:[]})) : posPhase(q);
+  $('#b-app').innerHTML = `<div class="bw">
+  ${seitenkopf(`Auftrag ${esc(nr)} · ${ohne ? 'ohne Position' : 'Position ' + esc(q.nr)}`, esc(ohne ? (a.titel || 'Auftrag ' + nr) : (q.titel || 'Position ' + q.nr)),
+    `${d.job ? `<a class="knopf" href="${ekey}/">3D öffnen ${PFEIL}</a>` : ''}${ohne ? '' : `<button class="knopf leer" type="button" data-a="pos-bearb" data-nr="${esc(nr)}" data-id="${esc(q.id)}">Nummer / Bezeichnung</button>`}`,
+    `<a href="#/auftraege">Aufträge</a> / <a href="#/auftrag/${enr}">${esc(nr)}</a> / ${ohne ? 'ohne Position' : 'Pos. ' + esc(q.nr)}`,
+    `<span>${esc(a.titel || '')}</span>${a.kunde ? `<span>${esc(a.kunde)}</span>` : ''}${ohne ? '' : `<span class="matt">Schlüssel ${esc(q.key)}</span>`}`)}
+  ${ohne ? '' : stepper(pp, 'pos-phase', `data-nr="${esc(nr)}" data-id="${esc(q.id)}"`)}
+  <div class="raster r2">
+    ${karte3d(d)}
+    ${kartePlaene(d)}
+    ${karteAufmass(d)}
+    ${ERW.auftragKarten.map(fn => fn(d)).join('')}
+  </div>
+  ${karteUpload(d)}
+  ${ohne ? '' : `<p class="klein" style="margin-top:18px"><button class="textknopf" type="button" data-a="pos-weg" data-nr="${esc(nr)}" data-id="${esc(q.id)}">Position löschen</button></p>`}
+  </div>`;
+  W.uploadEinbetten($('#b-upplatz'), q.key, ohne ? a.titel : posTitel(a, q), a.kunde);
+  plaeneLaden(q.key);
+}
+// ---------- Pläne (PDF) je Auftrag/Position ----------
+// Veröffentlicht verschlüsselt (Werkstatt-Passwort) wie die 3D-Seiten: <schlüssel>/plaene.json = Liste, <schlüssel>/plaene/<id>.json = PDF.
+// Hochladen/Löschen: Commit auf plaene/<schlüssel>-<zeit> (Baum von beta/main + plaene_upload/) → Workflow «Pläne veröffentlichen».
+const PLAENE = {}, PLAN_LAEUFT = {};
+const u8b64 = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
+async function entschluesselnBytes(P, pw){
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({name:'PBKDF2', salt:u8b64(P.s), iterations:P.n, hash:'SHA-256'}, base, {name:'AES-GCM', length:256}, false, ['decrypt']);
+  const packed = await crypto.subtle.decrypt({name:'AES-GCM', iv:u8b64(P.i)}, key, u8b64(P.c));
+  return await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+}
+const planPfad = (key, rest) => encodeURIComponent(key) + '/' + rest + (rest.includes('?') ? '&' : '?') + 't=' + Date.now();
+async function plaeneLaden(key, neu){
+  if (PLAENE[key] && !neu) return;
+  if (!PLAENE[key]) PLAENE[key] = {liste:[], laedt:true};
+  try {
+    const r = await fetch(planPfad(key, 'plaene.json'), {cache:'no-store'});
+    if (r.status === 404) PLAENE[key] = {liste:[]};
+    else if (!r.ok) throw new Error('Laden fehlgeschlagen (' + r.status + ')');
+    else PLAENE[key] = {liste:JSON.parse(new TextDecoder().decode(await entschluesselnBytes(await r.json(), W.S().ansichtPw)))};
+  } catch(e){ PLAENE[key] = {liste:[], fehler:e.message}; }
+  const el = document.querySelector(`[data-plaene="${CSS.escape(key)}"]`); if (el) el.outerHTML = kartePlaene({nr:key});
+  return PLAENE[key];
+}
+const groesse = n => n > 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+function kartePlaene(d){
+  const key = d.nr, pl = PLAENE[key], lauf = PLAN_LAEUFT[key];
+  return `<div class="karte" data-plaene="${esc(key)}"><div class="zwischen"><h3 style="margin:0">Pläne</h3>
+    <label class="knopf klein leer">+ PDF<input type="file" accept="application/pdf,.pdf" multiple hidden data-plan-datei="${esc(key)}"></label></div>
+    ${lauf ? `<div class="hilfebox" style="margin:10px 0 0"><span class="cnc-dreh" aria-hidden="true"></span> ${esc(lauf.text)}</div>` : ''}
+    ${!pl || pl.laedt ? '<p class="klein matt" style="margin-top:10px">Pläne werden geladen …</p>'
+      : pl.fehler ? `<p class="klein t-fehler" style="margin-top:10px">Pläne nicht geladen: ${esc(pl.fehler)}</p>`
+      : pl.liste.length ? `<ul class="liste-einfach" style="margin-top:8px">${pl.liste.map(x => `<li><span style="flex:1;min-width:0"><button class="textknopf plan-name" type="button" data-a="plan-oeffnen" data-key="${esc(key)}" data-id="${esc(x.id)}">${esc(x.name)}</button><br>
+          <span class="sehrklein matt">${esc(groesse(x.groesse || 0))} · ${esc(kurz(x.zeit))}${x.von ? ' · ' + esc(x.von) : ''}</span></span>
+          <button class="knopf klein leer" type="button" data-a="plan-oeffnen" data-key="${esc(key)}" data-id="${esc(x.id)}">Öffnen</button>
+          <button class="textknopf" type="button" data-a="plan-weg" data-key="${esc(key)}" data-id="${esc(x.id)}" aria-label="Plan entfernen">✕</button></li>`).join('')}</ul>
+        <p class="sehrklein matt" style="margin-top:6px">Die Werkstatt sieht die Pläne in der 3D-Ansicht unter «Pläne».</p>`
+      : '<p class="klein matt" style="margin-top:10px">Noch keine Pläne. «+ PDF» – Kundenplan, Produktionsplan, Details. Die Werkstatt sieht sie in der 3D-Ansicht unter «Pläne».</p>'}</div>`;
+}
+const alsB64 = f => new Promise((ok, nein) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => nein(r.error); r.readAsDataURL(f); });
+async function planAuftrag(key, auftragJson, dateien){
+  const s = W.S(), repo = '/repos/' + s.repo, basis = BETA_SEITE ? 'beta' : 'main';
+  const ref = await W.gh('GET', `${repo}/git/ref/heads/${basis}`), c = await W.gh('GET', `${repo}/git/commits/${ref.object.sha}`), tree = [];
+  for (let i = 0; i < dateien.length; i++) {
+    const b = await W.gh('POST', `${repo}/git/blobs`, {content:await alsB64(dateien[i]), encoding:'base64'});
+    const pfad = `plaene_upload/datei-${String(i + 1).padStart(3, '0')}.pdf`; tree.push({path:pfad, mode:'100644', type:'blob', sha:b.sha});
+    auftragJson.dateien.push({name:dateien[i].name, datei:pfad, groesse:dateien[i].size});
+  }
+  const mb = await W.gh('POST', `${repo}/git/blobs`, {content:JSON.stringify(auftragJson), encoding:'utf-8'});
+  tree.push({path:'plaene_upload/auftrag.json', mode:'100644', type:'blob', sha:mb.sha});
+  const t = await W.gh('POST', `${repo}/git/trees`, {base_tree:c.tree.sha, tree});
+  const k = await W.gh('POST', `${repo}/git/commits`, {message:`Pläne ${auftragJson.aktion === 'weg' ? 'entfernen' : 'veröffentlichen'}: ${key}`, tree:t.sha, parents:[ref.object.sha]});
+  await W.gh('POST', `${repo}/git/refs`, {ref:`refs/heads/plaene/${key}-${jetztIso().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}`, sha:k.sha});
+}
+async function planWarten(key, fertig){
+  for (let i = 0; i < 45; i++) {
+    await W.sleep(8000);
+    const pl = await plaeneLaden(key, true);
+    if (pl && !pl.fehler && fertig(pl.liste)) { delete PLAN_LAEUFT[key]; plaeneLaden(key, true); toast('Pläne aktualisiert.'); return; }
+  }
+  PLAN_LAEUFT[key] = {text:'Dauert länger als üblich – später neu laden. Läuft auf GitHub unter Actions → «Pläne veröffentlichen».'}; plaeneLaden(key, true);
+}
+async function planHochladen(key, files){
+  if (!repoBereit()) { toast('Zuerst das Gerät freischalten (Verwaltung → Gerät).'); return; }
+  const dateien = [...files].filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+  if (dateien.length < files.length) toast('Nur PDF-Dateien – andere übersprungen.');
+  if (!dateien.length) return;
+  if (dateien.some(f => f.size > 40e6)) { toast('Eine Datei ist grösser als 40 MB – bitte verkleinern.'); return; }
+  const id = neueId();
+  PLAN_LAEUFT[key] = {text:`${mz(dateien.length, 'Plan wird', 'Pläne werden')} hochgeladen …`}; plaeneLaden(key, true);
+  try {
+    await planAuftrag(key, {schluessel:key, aktion:'hinzu', upload:id, von:ls.get('beta-name') || '', zeit:jetztIso(), dateien:[]}, dateien);
+    PLAN_LAEUFT[key] = {text:'Wird verschlüsselt und veröffentlicht – dauert etwa 1 Minute.'}; plaeneLaden(key, true);
+    planWarten(key, liste => liste.some(x => x.upload === id));
+  } catch(e){ delete PLAN_LAEUFT[key]; toast('Hochladen fehlgeschlagen: ' + e.message); plaeneLaden(key, true); }
+}
+
 function personenListe(){
   const n = new Set(); auftraege().forEach(a => pl(a) && n.add(pl(a))); alleTickets().forEach(t => { if (t.von) n.add(t.von); if (t.zust) n.add(t.zust); });
   return `<datalist id="b-personen">${[...n].sort().map(x => `<option value="${esc(x)}">`).join('')}</datalist>`;
@@ -297,11 +467,11 @@ const IKON = {
 };
 function seiteAufmass(){
   const liste = [];
-  auftraege().forEach(a => {
+  auftraege().forEach(o => [o, ...(o.pos || []).map(q => q.daten)].forEach(a => {
     if (a.tu) liste.push({a, art:'Türe', stand:mz(a.tu.anzahl, 'Türe', 'Türen'), zeit:a.tu.zeit, href:`tueren.html?nr=${encodeURIComponent(a.nr)}&titel=${encodeURIComponent(a.titel)}&kunde=${encodeURIComponent(a.kunde)}`});
     if (a.ra) liste.push({a, art:'Raum', stand:`${mz(a.ra.raeume, 'Raum', 'Räume')}${a.ra.fertig ? ', ' + a.ra.fertig + ' abgeschlossen' : ''}`, zeit:a.ra.zeit, href:'#/raum/' + encodeURIComponent(a.nr), intern:true});
     if (a.pa) liste.push({a, art:'Plan', stand:a.pa.fertig != null ? `${a.pa.fertig} von ${mz(a.pa.blaetter, 'Blatt', 'Blättern')} abgeschlossen` : mz(a.pa.blaetter, 'Blatt', 'Blätter'), zeit:a.pa.zeit, href:`planaufmass.html?nr=${encodeURIComponent(a.nr)}&titel=${encodeURIComponent(a.titel)}`});
-  });
+  }));
   liste.sort((x, y) => String(y.zeit || '').localeCompare(String(x.zeit || '')));
   $('#b-app').innerHTML = `<div class="bw">
   ${seitenkopf('Türe · Raum · Plan', 'Aufmass')}
@@ -662,6 +832,26 @@ async function betaSync(){
 // ====================================================================
 // Ereignisse
 // ====================================================================
+// alle Positions-Einträge des Auftrags (auch gelöschte), Phase setzen: wert = neue Phase (null = unverändert), nurVon = nur Positionen mit dieser Phase
+function posAlle(a, wert, nurVon){
+  const alle = JSON.parse(JSON.stringify((a.m && a.m.pos) || {})), z = jetztIso();
+  if (wert != null) Object.values(alle).forEach(p => { if (p && !p.weg && (nurVon == null || (+p.phase || 0) === nurVon)) { p.phase = wert; p.zeit = z; } });
+  return alle;
+}
+function abschliessen(a){
+  const n = (a.pos || []).length;
+  if (!confirm(`Auftrag ${a.nr} abschliessen und archivieren?${n ? `\nAlle ${n} Positionen werden abgeschlossen.` : ''}\nEr verschwindet aus der Übersicht und bei der Werkstatt; unter Aufträge → Archiv bleibt er erhalten.`)) return;
+  W.speichereUeb(a.nr, Object.assign({phase:4, archiv:true, titel:a.titel, kunde:a.kunde}, n ? {pos:posAlle(a, 4)} : {}), true);
+  toast('Abgeschlossen und archiviert – zu finden unter Aufträge → Archiv.'); location.hash = '#/auftraege';
+}
+function posFenster(a, q){
+  modal(`<h3>${q ? 'Position ' + esc(q.nr) : 'Neue Position'}</h3><form data-form="pos" data-nr="${esc(a.nr)}" data-id="${esc(q ? q.id : '')}">
+    <div class="raster r2"><label class="feld"><span>Nummer</span><input name="posnr" required value="${esc(q ? q.nr : neuePosNr(a))}" inputmode="numeric" maxlength="12"></label>
+      <label class="feld"><span>Bezeichnung</span><input name="titel" value="${esc(q ? q.titel || '' : '')}" placeholder="z. B. Garderobe, Küche, Empfang"></label></div>
+    <p class="klein matt">Nummer fortlaufend vorgeschlagen, frei änderbar (z. B. CAD+T-Hauptposition). ${q && hatInhalt(q.daten) ? `Links und QR-Codes bleiben unter ${esc(q.key)}.` : ''}</p>
+    <div class="modal-fuss"><button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">${q ? 'Speichern' : 'Anlegen'}</button></div></form>`);
+}
+
 const AKTION = {
   thema(){ THEMA = THEMA === 'hell' ? 'dunkel' : 'hell'; ls.set('beta-thema', THEMA); firmaAnwenden(); },
   abmelden(){ W.abmelden(); },
@@ -678,14 +868,55 @@ const AKTION = {
   },
   'auftr-filter'(el){ AUFTR_FILTER = el.dataset.wert; render(false); },
   phase(el){
-    const nr = el.dataset.nr, i = +el.dataset.wert;
-    W.speichereUeb(nr, {phase:i}); toast(`Phase «${PHASEN[i]}» gesetzt.`);
+    const a = auftrag(el.dataset.nr), i = +el.dataset.wert, n = (a.pos || []).length;
+    if (i === 4) return abschliessen(a);
+    if (n) { if (!confirm(`Alle ${n} Positionen auf «${PHASEN[i]}» setzen?`)) return; W.speichereUeb(a.nr, {pos:posAlle(a, i)}); }
+    else W.speichereUeb(a.nr, {phase:i});
+    toast(`Phase «${PHASEN[i]}» gesetzt.`);
   },
   archiv(el){
-    const a = auftrag(el.dataset.nr), neu = !a.archiv;
-    if (neu && !confirm('Auftrag ' + a.nr + ' archivieren?')) return;
-    W.speichereUeb(a.nr, {archiv:neu, titel:a.titel, kunde:a.kunde}, true);
-    if (neu) location.hash = '#/';
+    const a = auftrag(el.dataset.nr);
+    if (!a.archiv) { if (!confirm(`Auftrag ${a.nr} archivieren?\nEr verschwindet aus der Übersicht und bei der Werkstatt; unter Aufträge → Archiv bleibt er erhalten.`)) return;
+      W.speichereUeb(a.nr, {archiv:true, titel:a.titel, kunde:a.kunde}, true); toast('Archiviert – zu finden unter Aufträge → Archiv.'); location.hash = '#/auftraege'; return; }
+    // wieder aktiv: abgeschlossene Phase zurück auf Produktion, sonst bliebe der Auftrag aus der Übersicht ausgeblendet
+    const aend = {archiv:false, titel:a.titel, kunde:a.kunde};
+    if ((a.pos || []).length) aend.pos = posAlle(a, 3, 4); else if (phase(a) === 4) aend.phase = 3;
+    W.speichereUeb(a.nr, aend, true); toast('Wieder aktiv.');
+  },
+  'pos-neu'(el){ posFenster(auftrag(el.dataset.nr), null); },
+  'pos-bearb'(el){ const a = auftrag(el.dataset.nr); posFenster(a, (a.pos || []).find(q => q.id === el.dataset.id)); },
+  'pos-phase'(el){
+    const a = auftrag(el.dataset.nr), q = (a.pos || []).find(x => x.id === el.dataset.id), i = +el.dataset.wert; if (!q) return;
+    const alle = posAlle(a, null); const rec = alle[q.id] || {id:q.id, nr:q.nr, titel:q.titel || '', schluessel:q.key, erstellt:jetztIso()};
+    alle[rec.id] = Object.assign({}, rec, {phase:i, zeit:jetztIso()});
+    const offen = Object.values(alle).filter(x => x && !x.weg && (+x.phase || 0) < 4).length;
+    if (i === 4 && !offen && confirm(`Alle Positionen sind abgeschlossen. Auftrag ${a.nr} abschliessen und archivieren?`)) {
+      W.speichereUeb(a.nr, {pos:alle, phase:4, archiv:true, titel:a.titel, kunde:a.kunde}, true); toast('Auftrag abgeschlossen und archiviert.'); location.hash = '#/auftraege'; return;
+    }
+    W.speichereUeb(a.nr, {pos:alle, titel:a.titel, kunde:a.kunde}); toast(`Position ${q.nr}: «${PHASEN[i]}».`);
+  },
+  'pos-weg'(el){
+    const a = auftrag(el.dataset.nr), q = (a.pos || []).find(x => x.id === el.dataset.id); if (!q) return;
+    if (!confirm(`Position ${q.nr} löschen?${hatInhalt(q.daten) || (PLAENE[q.key] && PLAENE[q.key].liste.length) ? '\n3D-Ansicht, Pläne und Aufmass bleiben gespeichert, werden hier aber nicht mehr angezeigt.' : ''}`)) return;
+    posSpeichern(a, {id:q.verwaist ? neueId() : q.id, nr:q.nr, titel:q.titel || '', schluessel:q.key, weg:true}); toast('Position gelöscht.'); location.hash = '#/auftrag/' + encodeURIComponent(a.nr);
+  },
+  async 'plan-oeffnen'(el){
+    const w = window.open('', '_blank'); if (w) w.document.write('<p style="font:16px system-ui;padding:20px">Plan wird geladen …</p>');
+    try {
+      const r = await fetch(planPfad(el.dataset.key, 'plaene/' + encodeURIComponent(el.dataset.id) + '.json'), {cache:'no-store'});
+      if (!r.ok) throw new Error('nicht gefunden (' + r.status + ')');
+      const url = URL.createObjectURL(new Blob([await entschluesselnBytes(await r.json(), W.S().ansichtPw)], {type:'application/pdf'}));
+      if (w) w.location.href = url; else location.href = url;
+    } catch(e){ if (w) w.close(); toast('Plan nicht geöffnet: ' + e.message); }
+  },
+  async 'plan-weg'(el){
+    const key = el.dataset.key, id = el.dataset.id, x = ((PLAENE[key] || {}).liste || []).find(y => y.id === id);
+    if (!repoBereit()) { toast('Zuerst das Gerät freischalten (Verwaltung → Gerät).'); return; }
+    if (!confirm(`Plan «${x ? x.name : id}» entfernen? Auch die Werkstatt sieht ihn dann nicht mehr.`)) return;
+    PLAN_LAEUFT[key] = {text:'Plan wird entfernt …'}; plaeneLaden(key, true);
+    try { await planAuftrag(key, {schluessel:key, aktion:'weg', ids:[id], von:ls.get('beta-name') || '', zeit:jetztIso(), dateien:[]}, []);
+      planWarten(key, liste => !liste.some(y => y.id === id)); }
+    catch(e){ delete PLAN_LAEUFT[key]; toast('Entfernen fehlgeschlagen: ' + e.message); plaeneLaden(key, true); }
   },
   'ticket-neu'(el){ ticketFormular({bezug:el.dataset.bezug}); },
   't-filter'(el){ T_FILTER[el.dataset.feld] = el.dataset.wert; render(false); },
@@ -747,6 +978,7 @@ function eingabe(ev){
 function aenderung(ev){
   const t = ev.target;
   if (t.dataset.logoDatei && t.files[0]) { logoLaden(t.files[0], t.dataset.logoDatei); t.value = ''; }
+  if (t.dataset.planDatei && t.files && t.files.length) { planHochladen(t.dataset.planDatei, [...t.files]); t.value = ''; }
   if (t.dataset.fotozahlQuelle !== undefined) { const z = $('[data-fotozahl]', t.form || root); if (z) z.textContent = t.files.length ? (t.files.length === 1 ? t.files[0].name : t.files.length + ' Fotos') : 'keine'; }
   if (t.dataset.recht) {
     const [k, m] = t.dataset.recht.split('|'), s = +t.value;
@@ -768,6 +1000,21 @@ async function absenden(ev){
       if (!da || !da.m) W.speichereUeb(nr, {titel:(d.titel || '').trim() || (da && da.titel) || '', kunde:(d.kunde || '').trim() || (da && da.kunde) || '', pl:(d.pl || '').trim(), archiv:false}, !!(da && da.archiv));
       else if (da.archiv) W.speichereUeb(nr, {archiv:false}, true);
       modalZu(); location.hash = '#/auftrag/' + encodeURIComponent(nr);
+    }
+    if (f.dataset.form === 'pos') {
+      const a = auftrag(f.dataset.nr), alt = (a.pos || []).find(x => x.id === f.dataset.id);
+      const posnr = String(d.posnr || '').trim().replace(/\s+/g, '').replace(/[^0-9A-Za-z_.]/g, '').replace(/\./g, '_');
+      if (!posnr) { toast('Bitte eine Nummer eingeben (Ziffern/Buchstaben).'); return; }
+      if ((a.pos || []).some(x => x.id !== f.dataset.id && String(x.nr) === posnr)) { toast(`Position ${posnr} gibt es schon.`); return; }
+      const leer = !alt || (!hatInhalt(alt.daten) && !((PLAENE[alt.key] || {}).liste || []).length);
+      const schluessel = alt && !leer ? alt.key : `${a.nr}-${posnr}`;
+      if ((a.pos || []).some(x => x.id !== f.dataset.id && x.key === schluessel)) { toast(`Schlüssel ${schluessel} ist schon vergeben – andere Nummer wählen.`); return; }
+      const id = alt && !alt.verwaist ? alt.id : neueId();
+      posSpeichern(a, {id, nr:posnr, titel:(d.titel || '').trim(), schluessel, phase:alt ? alt.phase ?? null : 0, erstellt:(alt && alt.erstellt) || jetztIso()});
+      modalZu(); toast(alt ? 'Position gespeichert.' : `Position ${posnr} angelegt.`);
+      location.hash = `#/auftrag/${encodeURIComponent(a.nr)}/${encodeURIComponent(id)}`;
+      if (alt) render(false);
+      return;
     }
     if (f.dataset.form === 'angaben') {
       W.speichereUeb(f.dataset.nr, {titel:(d.titel || '').trim(), kunde:(d.kunde || '').trim(), pl:(d.pl || '').trim()}); toast('Angaben gespeichert.');

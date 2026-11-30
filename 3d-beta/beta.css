@@ -363,3 +363,6 @@ html.beta[data-bthema="dunkel"] #beta h3{color:var(--b-akzent)}
 #beta .gtest li{align-items:flex-start}
 #beta .gtest li > span:first-child{font-weight:700;width:22px;flex-shrink:0;text-align:center}
 #beta .gt-ok{color:var(--b-gut)} #beta .gt-nein{color:var(--b-fehler)} #beta .gt-info{color:var(--b-hinweis)}
+/* ---------- Positionen und Pläne (30.11.) ---------- */
+#beta .plan-name{text-align:left;font-size:14px;color:var(--b-stark);overflow-wrap:anywhere;padding:0}
+#beta [data-plaene] .liste-einfach li{align-items:center}
