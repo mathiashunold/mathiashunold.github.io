@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#1C5FD1">
 <link rel="manifest" href="manifest.webmanifest">
@@ -103,6 +103,7 @@ table.masse .diff.gross{color:var(--warn);font-weight:700}
 .fotogross img{max-width:100%;max-height:calc(100% - 90px);object-fit:contain;border-radius:8px}.fotogross .acts{margin:0;justify-content:center}
 .fotogross p{color:#fff;margin:0;font-weight:600}
 .fotoleiste{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}.fotoleiste button{padding:0;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;position:relative}
+.eingabe.tastatur{overflow:auto}.eingabe.tastatur canvas,.eingabe.tastatur .stiftzeile,.eingabe.tastatur [data-e=leer]{display:none}
 .bodenfeld{display:inline-flex;align-items:center;gap:4px;font-size:14px}.bodenfeld input{width:70px;min-height:36px;padding:4px 6px}
 .fotoleiste img{width:84px;height:84px;object-fit:cover;border-radius:8px;display:block}.fotoleiste span{position:absolute;left:4px;top:4px;background:#1C5FD1;color:#fff;font-size:12px;font-weight:700;border-radius:6px;padding:0 5px}
 /* PDF-Erstellung: Fortschritt, sperrt die Seite gegen Mehrfach-Klicks */
@@ -953,6 +954,9 @@ function sichtbarMachen(v, l, d){
   if (q.y > oben + 20 && q.y < unten && q.x > r.left + 20 && q.x < r.right - 20) return;
   vb.x += (q.x - (r.left + r.right) / 2) / ctm.a; vb.y += (q.y - (oben + unten) / 2) / ctm.d; setzeVb(svg, 'v' + v.id);
 }
+// Tastatur auf/zu: gewähltes Mass wieder über das Eingabefenster schieben
+addEventListener('tastatur', () => { const d = $('#eing'); if (!d || S.ansicht !== 'blatt' || !S.aktiv) return;
+  const b = blatt(S.bid), v = b && vorlage(b.vorlage), l = v && linienVon(v, b).find(x => x.id === S.aktiv); if (l) sichtbarMachen(v, l, d); });
 function eingabeZu(){ document.querySelectorAll('.schiebeleiste').forEach(x => x.remove()); if (S.eingabeSichern) { try { S.eingabeSichern(); } catch(e){} S.eingabeSichern = null; } const d = $('#eing'); if (d) d.remove(); }   // offene Eingabe immer zuerst sichern
 function eingabe(b, v, lid, stift, malen){
   if (b.fertig) return;   // abgeschlossen = gesperrt
@@ -969,7 +973,7 @@ function eingabe(b, v, lid, stift, malen){
       ${GLM.status === 'ok' ? `<span class="hint" style="align-self:center">Bosch bereit${b.bodenAb && +b.boden > 0 ? ' · minus Boden ' + (+b.boden) : ''}</span>` : ''}</div>
     <p class="hint" id="eErg" style="margin:4px 0 0;text-align:right;font-weight:700;font-size:17px">${esc(rechnungTxt(w))}</p>
     <canvas id="ePad" aria-label="Schreibfeld für den Stift"></canvas>
-    <div class="acts" style="align-items:center"><span class="hint" style="margin:0">Stift:</span>${dickeKnoepfe()}</div>
+    <div class="acts stiftzeile" style="align-items:center"><span class="hint" style="margin:0">Stift:</span>${dickeKnoepfe()}</div>
     <div class="acts">${zusatzLinie(b, lid) ? '<button class="btn" type="button" data-e="schieben">Verschieben</button><button class="btn" type="button" data-e="linieWeg">Linie löschen</button>' : ''}<button class="btn" type="button" data-e="leer">Schrift löschen</button><button class="btn" type="button" data-e="vor" ${i ? '' : 'disabled'}>‹ Zurück</button>
       <button class="btn primary" type="button" data-e="weiter">${i < L.length - 1 ? 'Weiter ›' : 'Fertig'}</button></div>`;
   document.body.appendChild(d);
@@ -1200,5 +1204,35 @@ window.Planaufmass = {_intern: {mischeDaten, vorschlag, soll, mmProPx, fGr}};
 })();
 </script>
 <script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));   // offline-fähig</script>
+<script>
+// Bildschirmtastatur (Wunsch Mathias 01.12.: «sehe das Feld nicht, in das ich tippe, muss immer nach unten scrollen»):
+// fokussiertes Feld über der Tastatur halten; feste Eingabefenster (.eingabe, Planaufmass) über die Tastatur schieben und kompakt machen.
+(function(){
+  const vv = window.visualViewport; if (!vv) return;
+  const lage = () => (screen.orientation && screen.orientation.type) || (screen.width > screen.height ? 'quer' : 'hoch'), HOCH = {[lage()]: vv.height};   // volle Höhe je Bildschirm-Ausrichtung
+  const istFeld = el => el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(checkbox|radio|file|button|submit)$/.test(el.type || '');
+  const tastaturOffen = () => vv.height < (HOCH[lage()] || vv.height) * 0.8;
+  function fest(){
+    const unten = Math.max(0, innerHeight - vv.height - vv.offsetTop), offen = tastaturOffen() && istFeld(document.activeElement);
+    document.querySelectorAll('.eingabe').forEach(d => {
+      d.style.bottom = unten > 40 ? (unten + 8) + 'px' : '';
+      d.classList.toggle('tastatur', offen);
+      d.style.maxHeight = offen ? Math.max(160, vv.height - 16) + 'px' : '';
+    });
+  }
+  function zeigen(){
+    const el = document.activeElement; if (!istFeld(el) || el.closest('.eingabe')) return;
+    const r = el.getBoundingClientRect(), kopf = document.querySelector('#b-kopf'), kh = kopf ? kopf.getBoundingClientRect().bottom : 0;
+    const oben = vv.offsetTop + Math.max(kh, 0) + 12, unten = vv.offsetTop + vv.height - 16;
+    if (r.bottom > unten) scrollBy({top: r.bottom - unten + 40, behavior: 'smooth'});
+    else if (r.top < oben) scrollBy({top: r.top - oben - 20, behavior: 'smooth'});
+  }
+  let t = null;
+  const spaeter = () => { clearTimeout(t); t = setTimeout(() => { if (!tastaturOffen() || !istFeld(document.activeElement)) HOCH[lage()] = Math.max(HOCH[lage()] || 0, vv.height); fest(); zeigen(); window.dispatchEvent(new Event('tastatur')); }, 150); };
+  vv.addEventListener('resize', spaeter); addEventListener('resize', spaeter);   // mit interactive-widget=resizes-content ändert sich auch das Fenster
+  vv.addEventListener('scroll', fest);
+  document.addEventListener('focusin', ev => { if (istFeld(ev.target)) setTimeout(spaeter, 300); });
+})();
+</script>
 </body>
 </html>

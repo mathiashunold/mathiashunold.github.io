@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#1C5FD1">
 <link rel="manifest" href="manifest.webmanifest">
@@ -711,5 +711,35 @@ start();
 })();
 </script>
 <script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));   // offline-fähig</script>
+<script>
+// Bildschirmtastatur (Wunsch Mathias 01.12.: «sehe das Feld nicht, in das ich tippe, muss immer nach unten scrollen»):
+// fokussiertes Feld über der Tastatur halten; feste Eingabefenster (.eingabe, Planaufmass) über die Tastatur schieben und kompakt machen.
+(function(){
+  const vv = window.visualViewport; if (!vv) return;
+  const lage = () => (screen.orientation && screen.orientation.type) || (screen.width > screen.height ? 'quer' : 'hoch'), HOCH = {[lage()]: vv.height};   // volle Höhe je Bildschirm-Ausrichtung
+  const istFeld = el => el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(checkbox|radio|file|button|submit)$/.test(el.type || '');
+  const tastaturOffen = () => vv.height < (HOCH[lage()] || vv.height) * 0.8;
+  function fest(){
+    const unten = Math.max(0, innerHeight - vv.height - vv.offsetTop), offen = tastaturOffen() && istFeld(document.activeElement);
+    document.querySelectorAll('.eingabe').forEach(d => {
+      d.style.bottom = unten > 40 ? (unten + 8) + 'px' : '';
+      d.classList.toggle('tastatur', offen);
+      d.style.maxHeight = offen ? Math.max(160, vv.height - 16) + 'px' : '';
+    });
+  }
+  function zeigen(){
+    const el = document.activeElement; if (!istFeld(el) || el.closest('.eingabe')) return;
+    const r = el.getBoundingClientRect(), kopf = document.querySelector('#b-kopf'), kh = kopf ? kopf.getBoundingClientRect().bottom : 0;
+    const oben = vv.offsetTop + Math.max(kh, 0) + 12, unten = vv.offsetTop + vv.height - 16;
+    if (r.bottom > unten) scrollBy({top: r.bottom - unten + 40, behavior: 'smooth'});
+    else if (r.top < oben) scrollBy({top: r.top - oben - 20, behavior: 'smooth'});
+  }
+  let t = null;
+  const spaeter = () => { clearTimeout(t); t = setTimeout(() => { if (!tastaturOffen() || !istFeld(document.activeElement)) HOCH[lage()] = Math.max(HOCH[lage()] || 0, vv.height); fest(); zeigen(); window.dispatchEvent(new Event('tastatur')); }, 150); };
+  vv.addEventListener('resize', spaeter); addEventListener('resize', spaeter);   // mit interactive-widget=resizes-content ändert sich auch das Fenster
+  vv.addEventListener('scroll', fest);
+  document.addEventListener('focusin', ev => { if (istFeld(ev.target)) setTimeout(spaeter, 300); });
+})();
+</script>
 </body>
 </html>
