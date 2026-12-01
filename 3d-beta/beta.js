@@ -829,7 +829,7 @@ const SEITE_MODUL = {'':'uebersicht', auftraege:'auftraege', auftrag:'auftraege'
 // Aktionen/Formulare, die etwas ändern → brauchen «Bearbeiten» im jeweiligen Modul
 const SCHREIB = {
   auftraege:['auftrag-neu','archiv','phase','pos-phase','pos-neu','pos-bearb','pos-weg','plan-weg'],
-  aufmass:['r-auftrag-neu','r-neu','r-fertig','r-glm','r-hoehe-plus','r-inst-plus','r-loeschen','r-oeff-plus','r-wand-minus','r-wand-plus','r-weg'],
+  aufmass:['r-auftrag-neu','r-neu','r-boden','r-fertig','r-glm','r-hoehe-plus','r-inst-plus','r-loeschen','r-oeff-plus','r-wand-minus','r-wand-plus','r-weg'],
   cnc:['cnc-neu','cnc-erneut','cnc-quitt','cnc-quitt-weg','cnc-lauf-weg'],
   tickets:['t-prio'],
   verwaltung:['firma-speichern','firma-standard','farbe-standard','logo-standard','gruppe-neu','rechte-standard','benutzer-neu','benutzer-bearb'],

@@ -103,6 +103,7 @@ table.masse .diff.gross{color:var(--warn);font-weight:700}
 .fotogross img{max-width:100%;max-height:calc(100% - 90px);object-fit:contain;border-radius:8px}.fotogross .acts{margin:0;justify-content:center}
 .fotogross p{color:#fff;margin:0;font-weight:600}
 .fotoleiste{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}.fotoleiste button{padding:0;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;position:relative}
+.bodenfeld{display:inline-flex;align-items:center;gap:4px;font-size:14px}.bodenfeld input{width:70px;min-height:36px;padding:4px 6px}
 .fotoleiste img{width:84px;height:84px;object-fit:cover;border-radius:8px;display:block}.fotoleiste span{position:absolute;left:4px;top:4px;background:#1C5FD1;color:#fff;font-size:12px;font-weight:700;border-radius:6px;padding:0 5px}
 /* PDF-Erstellung: Fortschritt, sperrt die Seite gegen Mehrfach-Klicks */
 #pdfLaeuft{position:fixed;inset:0;z-index:9999;background:rgba(10,15,20,.45);display:flex;align-items:center;justify-content:center;padding:16px}
@@ -791,6 +792,8 @@ function zeichneBlatt(){
           <span class="trenner"></span>${dickeKnoepfe()}<button class="btn klein" type="button" id="rueck">Rückgängig</button>` : ''}
         <span class="trenner"></span>${zoomKnoepfe()}<span class="trenner"></span>
         <button class="btn klein${GLM.status === 'ok' ? ' primary' : ''}" type="button" id="glm" ${GLM.moeglich() ? '' : 'disabled'}>${esc(GLM.moeglich() ? GLM.text() : 'Bosch: nur Chrome/Android')}</button>
+        <span class="trenner"></span><label class="bodenfeld" title="Bodenaufbau dieses Blatts/Geschosses">Boden <input class="field" id="boden" inputmode="numeric" value="${esc(b.boden || '')}" placeholder="mm" ${zu ? 'disabled' : ''} aria-label="Bodenaufbau in mm"> mm</label>
+        <button class="btn klein${b.bodenAb && +b.boden > 0 ? ' primary' : ''}" type="button" id="bodenAb" aria-pressed="${!!(b.bodenAb && +b.boden > 0)}" ${zu || !(+b.boden > 0) ? 'disabled' : ''} title="Jeder Bosch-Messwert wird minus Bodenaufbau eingetragen">Laser − Boden</button>
         <button class="btn klein" type="button" id="listeKn" aria-pressed="${listeZeigen()}">Liste</button>
       </div>
       <div class="plan"><svg id="svg" class="${S.modus === 'stift' ? '' : 'pan'}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Plan ${esc(v.name)} ${esc(b.geschoss)}"></svg></div>
@@ -914,6 +917,11 @@ function zeichneBlatt(){
     else { const p = fortschritt(b); if (p.g < p.n && !confirm('Erst ' + p.g + ' von ' + p.n + ' Massen erfasst. Trotzdem abschliessen?')) return; b.fertig = {zeit: jetzt(), von: ls.get('kuerzel') || ''}; }
     eingabeZu(); document.querySelectorAll('.schiebeleiste').forEach(x => x.remove()); b.zeit = jetzt(); merkeIndex(); speichern(); zeichneBlatt(); };
   $('#glm').onclick = () => GLM.verbinden();
+  // Bodenaufbau je Blatt (Wunsch Mathias 01.12.): Schalter «Laser − Boden» zieht ihn von jedem Bosch-Wert ab, «− Boden» im Eingabefenster vom einzelnen Mass
+  const bodenKnopf = () => { const k = $('#bodenAb'); if (!k) return; const an = !!(b.bodenAb && +b.boden > 0); k.disabled = zu || !(+b.boden > 0); k.setAttribute('aria-pressed', an); k.classList.toggle('primary', an); };
+  $('#boden').onchange = () => { const x = Math.round(Number(String($('#boden').value).replace(',', '.')) || 0), neu = x > 0 ? x : null;
+    if (neu === (b.boden || null)) return; b.boden = neu; if (!b.boden) b.bodenAb = false; b.zeit = jetzt(); speichern(); bodenKnopf(); };   // nicht neu zeichnen (läuft beim Verlassen des Felds)
+  $('#bodenAb').onclick = () => { if (!(+b.boden > 0)) return; b.bodenAb = !b.bodenAb; b.zeit = jetzt(); speichern(); bodenKnopf(); };
   $('#notiz').onchange = () => { b.notiz = $('#notiz').value; b.zeit = jetzt(); speichern(); };
   $('#blattWeg').onclick = () => { if (!confirm('Blatt «' + b.geschoss + '» löschen?')) return; b.weg = true; b.zeit = jetzt(); merkeIndex(); speichern(); S.ansicht = 'auftrag'; zeichne(); };
   document.querySelectorAll('tr[data-zl]').forEach(r => r.onclick = ev => { if (ev.target.tagName !== 'INPUT') fokus(r.dataset.zl); });
@@ -957,7 +965,8 @@ function eingabe(b, v, lid, stift, malen){
     ${zusatzLinie(b, lid) ? `<div class="zeile"><input id="eText" class="field" style="font-size:18px;min-height:44px" placeholder="Bezeichnung (z. B. Nische Breite)" value="${esc(l.text || '')}" aria-label="Bezeichnung der neuen Masslinie"></div>` : ''}
     <div class="zeile"><input id="eWert" inputmode="decimal" enterkeyhint="next" autocomplete="off" placeholder="mm eintippen (auch 2400+35−12)" value="${esc(w && w.f ? w.f : (w && w.v != null ? mmTxt(w.v) : ''))}" aria-label="Mass in mm, Rechnung mit plus und minus möglich">
       <button class="btn" type="button" data-e="plus" aria-label="Plus" style="font-size:24px;min-width:52px">+</button><button class="btn" type="button" data-e="minus" aria-label="Minus" style="font-size:24px;min-width:52px">−</button>
-      ${GLM.status === 'ok' ? '<span class="hint" style="align-self:center">Bosch bereit</span>' : ''}</div>
+      ${+b.boden > 0 ? `<button class="btn" type="button" data-e="boden" title="Bodenaufbau ${+b.boden} mm abziehen">− Boden ${+b.boden}</button>` : ''}
+      ${GLM.status === 'ok' ? `<span class="hint" style="align-self:center">Bosch bereit${b.bodenAb && +b.boden > 0 ? ' · minus Boden ' + (+b.boden) : ''}</span>` : ''}</div>
     <p class="hint" id="eErg" style="margin:4px 0 0;text-align:right;font-weight:700;font-size:17px">${esc(rechnungTxt(w))}</p>
     <canvas id="ePad" aria-label="Schreibfeld für den Stift"></canvas>
     <div class="acts" style="align-items:center"><span class="hint" style="margin:0">Stift:</span>${dickeKnoepfe()}</div>
@@ -989,6 +998,9 @@ function eingabe(b, v, lid, stift, malen){
   d.onclick = ev => { const a = ev.target.dataset && ev.target.dataset.e;
     if (a === 'zu') { eingabeZu(); S.aktiv = null; if (malen) malen(); }
     else if (a === 'plus' || a === 'minus') { inp.value = inp.value.replace(/[+\-−\s]+$/, '') + (a === 'plus' ? '+' : '-'); inp.focus({preventScroll: true}); }
+    else if (a === 'boden') { const bo = +b.boden, t = inp.value.replace(/[\s’']/g, '').replace(/[−–]/g, '-').replace(/[+-]+$/, '');
+      if (!t) { inp.placeholder = 'Zuerst Mass eintippen oder messen'; inp.focus({preventScroll: true}); return; }
+      if (!t.endsWith('-' + bo)) { inp.value = t + '-' + bo; uebernehmen(); } inp.focus({preventScroll: true}); }
     else if (a === 'leer') { striche = []; zeichnePad(); speichereHand(); }
     else if (a === 'schieben') { uebernehmen(); d.hidden = true; S.aktiv = lid; if (malen) malen();
       const k = document.createElement('div'); k.className = 'schiebeleiste'; k.innerHTML = '<span>Runde Griffe = Endpunkte, blaues Quadrat = Masslinie wegziehen</span><button class="btn primary" type="button">Fertig</button>';
@@ -1034,7 +1046,8 @@ GLM.beiWert = w => {
   if (S.ansicht !== 'blatt') return; const b = blatt(S.bid), v = b && vorlage(b.vorlage); if (!v || b.fertig) return;
   const L = linienVon(v, b), id = S.aktiv || (L.find(l => !(b.werte[l.id] && b.werte[l.id].v != null)) || {}).id; if (!id) return;
   if (S.eingabeSichern && id !== S.aktiv) S.eingabeSichern();   // getippte Zahl im offenen Fenster nicht verlieren
-  setzeWert(b, v, id, w, null); if (navigator.vibrate) navigator.vibrate(60);
+  const bo = b.bodenAb && +b.boden > 0 ? +b.boden : 0;   // «Laser − Boden»: Bodenaufbau abziehen, Rechnung bleibt sichtbar
+  setzeWert(b, v, id, bo ? w - bo : w, null, bo ? w + '-' + bo : null); if (navigator.vibrate) navigator.vibrate(60);
   if ($('#eing')) { const L2 = linienVon(v, b), k2 = L2.findIndex(l => l.id === id), n2 = L2.slice(k2 + 1).find(l => !erfasst(b, l.id)); S.eingabeSichern = null; eingabeZu(); const y = scrollY; zeichneBlatt(); scrollTo(0, y); if (n2) eingabe(b, v, n2.id, false, null); S.aktiv = n2 ? n2.id : null; return; }
   const k = L.findIndex(l => l.id === id), n = L.slice(k + 1).find(l => !(b.werte[l.id] && b.werte[l.id].v != null));
   S.aktiv = n ? n.id : null; const y = scrollY; zeichneBlatt(); scrollTo(0, y);

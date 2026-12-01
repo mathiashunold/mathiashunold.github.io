@@ -18,7 +18,7 @@ const warte = ms => new Promise(ok => setTimeout(ok, ms));
 G.deuten = function(dv){
   if (dv.byteLength < 11 || dv.getUint8(0) !== 0xC0 || dv.getUint8(1) !== 0x55 || dv.getUint8(2) !== 0x10) return null;
   const m = dv.getFloat32(7, true);
-  return (m > 0 && m < 200) ? Math.round(m * 2000) / 2 : null;     // mm, auf 0,5 gerundet
+  return (m > 0 && m < 200) ? Math.round(m * 1000) : null;     // mm, auf ganze mm gerundet (Wunsch Mathias 01.12.)
 };
 const hex = dv => Array.from(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength)).map(b => b.toString(16).padStart(2, '0')).join(' ');
 G.verbinden = async function(alle){

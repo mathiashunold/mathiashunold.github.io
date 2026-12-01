@@ -252,6 +252,10 @@ function feld(pfad, wertStr, opt){
   opt = opt || {};
   return `<input class="eingabe ${opt.cls || ''}" data-r="${pfad}" ${opt.mass ? 'data-mass="1"' : ''} inputmode="${opt.text ? 'text' : 'decimal'}" value="${esc(wertStr ?? '')}" ${opt.zu ? 'readonly' : ''} placeholder="${opt.ph || ''}" aria-label="${esc(opt.label || pfad)}">`;
 }
+// Bodenaufbau je Raum (Wunsch Mathias 01.12.): Höhen ab Boden – Schalter «Laser-Höhen minus Bodenaufbau» + Knopf «−Boden» je Höhenfeld
+const IST_HOEHE = /^(hoehen\.(ecken\.\d+|mitte|weitere\.\d+\.v)|oeffnungen\.\d+\.bruestung|installationen\.\d+\.hoehe|waende\.\d+\.kniestock)$/;
+function bodenKnopf(r, pfad, zu){ const bo = wert(r.boden); return !zu && bo > 0 ? `<button class="textknopf r-boden" type="button" data-a="r-boden" data-p="${pfad}" title="Bodenaufbau ${zahl(bo)} mm abziehen">−Boden</button>` : ''; }
+function hole(r, pfad){ return pfad.split('.').reduce((o, k) => o == null ? o : o[k], r); }
 function rechnungHinweis(s){ const v = wert(s); return /[+\-−]/.test(String(s || '').slice(1)) && v != null ? `<span class="sehrklein matt">= ${zahl(v)}</span>` : ''; }
 function seiteEditor(nr, rid){
   const r = raumVon(nr, rid);
@@ -286,23 +290,25 @@ function seiteEditor(nr, rid){
           <td>${feld(`waende.${i}.l`, w.l, {mass:true, zu, label:'Wand ' + buchstabe(i)})}${rechnungHinweis(w.l)}</td>
           <td>${feld(`waende.${i}.w`, w.w, {zu, label:'Winkel Ecke ' + ((i + 1) % r.waende.length + 1), cls:'kurz'})}</td>
           <td><label class="umschalter"><input type="checkbox" data-r="waende.${i}.schraege" ${w.schraege ? 'checked' : ''} ${zu ? 'disabled' : ''}> ja</label></td></tr>
-          ${w.schraege ? `<tr class="r-unter"><td></td><td><span class="sehrklein matt">Kniestock (mm)</span>${feld(`waende.${i}.kniestock`, w.kniestock, {mass:true, zu, label:'Kniestock Wand ' + buchstabe(i)})}</td><td colspan="2"><span class="sehrklein matt">Neigung (°)</span>${feld(`waende.${i}.neigung`, w.neigung, {zu, label:'Neigung Wand ' + buchstabe(i), cls:'kurz'})}</td></tr>` : ''}`).join('')}
+          ${w.schraege ? `<tr class="r-unter"><td></td><td><span class="sehrklein matt">Kniestock (mm)</span>${feld(`waende.${i}.kniestock`, w.kniestock, {mass:true, zu, label:'Kniestock Wand ' + buchstabe(i)})}${bodenKnopf(r, `waende.${i}.kniestock`, zu)}</td><td colspan="2"><span class="sehrklein matt">Neigung (°)</span>${feld(`waende.${i}.neigung`, w.neigung, {zu, label:'Neigung Wand ' + buchstabe(i), cls:'kurz'})}</td></tr>` : ''}`).join('')}
         </tbody></table>
         ${zu ? '' : '<div class="kfuss"><button class="knopf klein leer" type="button" data-a="r-wand-plus">+ Wand</button><button class="knopf klein leer" type="button" data-a="r-wand-minus">− letzte Wand</button></div>'}</div>
       <div class="karte" style="margin-top:16px"><h4>Höhen (mm)</h4>
         <div class="wahl2" style="margin-bottom:8px"><label><input type="radio" name="r-bezug" data-r="bezug" value="fb" ${r.bezug !== 'mr' ? 'checked' : ''} ${zu ? 'disabled' : ''}> ab Fertigboden</label>
           <label><input type="radio" name="r-bezug" data-r="bezug" value="mr" ${r.bezug === 'mr' ? 'checked' : ''} ${zu ? 'disabled' : ''}> ab Meterriss</label></div>
         ${r.bezug === 'mr' ? `<div class="r-zeile"><span>Meterriss über Fertigboden</span>${feld('meterriss', r.meterriss, {mass:true, zu, label:'Meterriss'})}</div>` : ''}
-        ${r.hoehen.ecken.map((v, i) => `<div class="r-zeile"><span><span class="r-bst h">H${i + 1}</span> Ecke ${i + 1}</span>${feld(`hoehen.ecken.${i}`, v, {mass:true, zu, label:'Höhe Ecke ' + (i + 1)})}</div>`).join('')}
-        <div class="r-zeile"><span><span class="r-bst h">HM</span> Raummitte</span>${feld('hoehen.mitte', r.hoehen.mitte, {mass:true, zu, label:'Höhe Mitte'})}</div>
-        ${(r.hoehen.weitere || []).map((x, k) => `<div class="r-zeile"><span>${feld(`hoehen.weitere.${k}.name`, x.name, {text:true, zu, ph:'Bezeichnung', label:'Bezeichnung Höhenpunkt'})}</span>${feld(`hoehen.weitere.${k}.v`, x.v, {mass:true, zu, label:'Höhe ' + (x.name || 'Punkt')})}${zu ? '' : `<button class="textknopf" type="button" data-a="r-weg" data-liste="hoehen.weitere" data-k="${k}" aria-label="Höhenpunkt löschen">✕</button>`}</div>`).join('')}
+        <div class="r-zeile"><span>Bodenaufbau (mm)</span>${feld('boden', r.boden, {zu, label:'Bodenaufbau in mm', ph:'z. B. 120'})}</div>
+        ${wert(r.boden) > 0 ? `<label class="umschalter" style="margin:2px 0 8px;display:flex;gap:8px;align-items:center"><input type="checkbox" data-r="bodenAb" ${r.bodenAb ? 'checked' : ''} ${zu ? 'disabled' : ''}> Laser-Höhen minus Bodenaufbau (${zahl(wert(r.boden))} mm)</label>` : ''}
+        ${r.hoehen.ecken.map((v, i) => `<div class="r-zeile"><span><span class="r-bst h">H${i + 1}</span> Ecke ${i + 1}</span>${feld(`hoehen.ecken.${i}`, v, {mass:true, zu, label:'Höhe Ecke ' + (i + 1)})}${bodenKnopf(r, `hoehen.ecken.${i}`, zu)}${rechnungHinweis(v)}</div>`).join('')}
+        <div class="r-zeile"><span><span class="r-bst h">HM</span> Raummitte</span>${feld('hoehen.mitte', r.hoehen.mitte, {mass:true, zu, label:'Höhe Mitte'})}${bodenKnopf(r, 'hoehen.mitte', zu)}${rechnungHinweis(r.hoehen.mitte)}</div>
+        ${(r.hoehen.weitere || []).map((x, k) => `<div class="r-zeile"><span>${feld(`hoehen.weitere.${k}.name`, x.name, {text:true, zu, ph:'Bezeichnung', label:'Bezeichnung Höhenpunkt'})}</span>${feld(`hoehen.weitere.${k}.v`, x.v, {mass:true, zu, label:'Höhe ' + (x.name || 'Punkt')})}${bodenKnopf(r, `hoehen.weitere.${k}.v`, zu)}${rechnungHinweis(x.v)}${zu ? '' : `<button class="textknopf" type="button" data-a="r-weg" data-liste="hoehen.weitere" data-k="${k}" aria-label="Höhenpunkt löschen">✕</button>`}</div>`).join('')}
         ${zu ? '' : '<div class="kfuss"><button class="knopf klein leer" type="button" data-a="r-hoehe-plus">+ Höhenpunkt</button></div>'}</div>
       <div class="karte" style="margin-top:16px"><h4>Öffnungen</h4>
         ${r.oeffnungen.length ? `<table class="r-tab r-liste"><thead><tr><th>Art</th><th>Wand</th><th>ab Ecke</th><th>Breite</th><th>Brüstung</th><th>Höhe</th><th></th></tr></thead><tbody>
         ${r.oeffnungen.map((o, k) => `<tr><td data-l="${OEFF[o.art][1]}${k + 1}"><select class="eingabe" data-r="oeffnungen.${k}.art" ${zu ? 'disabled' : ''}>${Object.entries(OEFF).map(([kk, v]) => `<option value="${kk}" ${o.art === kk ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></td>
           <td data-l="Wand"><select class="eingabe" data-r="oeffnungen.${k}.wand" ${zu ? 'disabled' : ''}>${wSel(o.wand)}</select></td>
           <td data-l="ab Ecke">${feld(`oeffnungen.${k}.ab`, o.ab, {mass:true, zu, label:'ab Ecke'})}</td><td data-l="Breite">${feld(`oeffnungen.${k}.breite`, o.breite, {mass:true, zu, label:'Breite'})}</td>
-          <td data-l="Brüstung">${feld(`oeffnungen.${k}.bruestung`, o.bruestung, {mass:true, zu, label:'Brüstung'})}</td><td data-l="Höhe">${feld(`oeffnungen.${k}.hoehe`, o.hoehe, {mass:true, zu, label:'Höhe'})}</td>
+          <td data-l="Brüstung">${feld(`oeffnungen.${k}.bruestung`, o.bruestung, {mass:true, zu, label:'Brüstung'})}${bodenKnopf(r, `oeffnungen.${k}.bruestung`, zu)}${rechnungHinweis(o.bruestung)}</td><td data-l="Höhe">${feld(`oeffnungen.${k}.hoehe`, o.hoehe, {mass:true, zu, label:'Höhe'})}</td>
           <td class="r-x">${zu ? '' : `<button class="textknopf" type="button" data-a="r-weg" data-liste="oeffnungen" data-k="${k}" aria-label="Öffnung löschen">✕</button>`}</td></tr>`).join('')}</tbody></table>
         <p class="sehrklein matt" style="margin:6px 0 0">ab Ecke = vom Wandanfang (Ecke mit gleicher Nummer wie die Wand) · Brüstung und Höhe ab Bezug · Sturz = Brüstung + Höhe</p>` : '<p class="klein matt">Fenster, Türen, Durchgänge, Heizkörper, Nischen.</p>'}
         ${zu ? '' : '<div class="kfuss"><button class="knopf klein leer" type="button" data-a="r-oeff-plus">+ Öffnung</button></div>'}</div>
@@ -310,7 +316,7 @@ function seiteEditor(nr, rid){
         ${r.installationen.length ? `<table class="r-tab r-liste"><thead><tr><th>Art</th><th>Wand</th><th>ab Ecke</th><th>Höhe</th><th>Notiz</th><th></th></tr></thead><tbody>
         ${r.installationen.map((x, k) => `<tr><td data-l="${INST[x.art][1]}"><select class="eingabe" data-r="installationen.${k}.art" ${zu ? 'disabled' : ''}>${Object.entries(INST).map(([kk, v]) => `<option value="${kk}" ${x.art === kk ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></td>
           <td data-l="Wand"><select class="eingabe" data-r="installationen.${k}.wand" ${zu ? 'disabled' : ''}>${wSel(x.wand)}</select></td>
-          <td data-l="ab Ecke">${feld(`installationen.${k}.ab`, x.ab, {mass:true, zu, label:'ab Ecke'})}</td><td data-l="Höhe">${feld(`installationen.${k}.hoehe`, x.hoehe, {mass:true, zu, label:'Höhe ab Bezug'})}</td>
+          <td data-l="ab Ecke">${feld(`installationen.${k}.ab`, x.ab, {mass:true, zu, label:'ab Ecke'})}</td><td data-l="Höhe">${feld(`installationen.${k}.hoehe`, x.hoehe, {mass:true, zu, label:'Höhe ab Bezug'})}${bodenKnopf(r, `installationen.${k}.hoehe`, zu)}${rechnungHinweis(x.hoehe)}</td>
           <td data-l="Notiz" class="r-notiz">${feld(`installationen.${k}.notiz`, x.notiz, {text:true, zu, label:'Notiz'})}</td>
           <td class="r-x">${zu ? '' : `<button class="textknopf" type="button" data-a="r-weg" data-liste="installationen" data-k="${k}" aria-label="Installation löschen">✕</button>`}</td></tr>`).join('')}</tbody></table>` : '<p class="klein matt">Wasser, Abwasser, Strom, Abluft, Gas, Daten – mit Lage und Höhe.</p>'}
         ${zu ? '' : '<div class="kfuss"><button class="knopf klein leer" type="button" data-a="r-inst-plus">+ Installation</button></div>'}</div>
@@ -436,9 +442,10 @@ function glmEinrichten(){
     const r = raumVon(AKT.nr, AKT.rid); if (!r || r.fertig) return;
     const el = document.querySelector(`[data-r="${AKT.feld}"][data-mass]`) || document.querySelector('[data-mass]:not([readonly])');
     if (!el) return;
-    el.value = String(Math.round(v)); el.dispatchEvent(new Event('input', {bubbles:true}));
+    const mm = Math.round(v), bo = r.bodenAb && wert(r.boden) > 0 && IST_HOEHE.test(el.dataset.r) ? Math.round(wert(r.boden)) : 0;
+    el.value = bo ? `${mm}-${bo}` : String(mm); el.dispatchEvent(new Event('input', {bubbles:true}));
     const alle = $$('[data-mass]:not([readonly])'), i = alle.indexOf(el); const n = alle[i + 1]; if (n) n.focus();
-    toast(`Gemessen: ${Math.round(v)} mm`);
+    toast(bo ? `Gemessen: ${mm} − Boden ${bo} = ${mm - bo} mm` : `Gemessen: ${mm} mm`);
   };
 }
 
@@ -465,6 +472,11 @@ B.erweitern({
       const i = r.waende.length - 1, belegt = r.oeffnungen.some(o => +o.wand === i) || r.installationen.some(x => +x.wand === i);
       if ((r.waende[i].l || belegt) && !confirm(`Wand ${buchstabe(i)} entfernen${belegt ? ' (mit Öffnungen/Installationen)' : ''}?`)) return;
       r.waende.pop(); r.hoehen.ecken.pop(); r.oeffnungen = r.oeffnungen.filter(o => +o.wand !== i); r.installationen = r.installationen.filter(x => +x.wand !== i); geaendert(r); H.render(); },
+    'r-boden'(el){ const r = aktRaum(); if (!r || r.fertig) return; const bo = wert(r.boden); if (!(bo > 0)) return;
+      const t = String(hole(r, el.dataset.p) ?? '').replace(/\s/g, '').replace(/[−–]/g, '-').replace(/[+-]+$/, ''), b = String(bo);
+      if (!t) { toast('Zuerst Mass eintragen oder mit dem Laser messen.'); return; }
+      if (t.endsWith('-' + b)) { toast('Bodenaufbau ist schon abgezogen.'); return; }
+      setze(r, el.dataset.p, t + '-' + b); geaendert(r); H.render(); toast(`${t} − ${zahl(bo)} = ${zahl(wert(t + '-' + b))} mm`); },
     'r-hoehe-plus'(){ const r = aktRaum(); (r.hoehen.weitere = r.hoehen.weitere || []).push({id:neueId(), name:'', v:''}); geaendert(r); H.render(); },
     'r-oeff-plus'(){ const r = aktRaum(); r.oeffnungen.push({id:neueId(), art:'fenster', wand:'0', ab:'', breite:'', bruestung:'', hoehe:''}); geaendert(r); H.render(); },
     'r-inst-plus'(){ const r = aktRaum(); r.installationen.push({id:neueId(), art:'strom', wand:'0', ab:'', hoehe:'', notiz:''}); geaendert(r); H.render(); },
@@ -508,6 +520,7 @@ B.erweitern({
       return;
     }
     const p = t.dataset && t.dataset.r; if (!p || !AKT.nr) return;
+    if (p === 'boden') { setTimeout(() => H.render(), 0); return; }      // Bodenaufbau eingetragen → Schalter und «−Boden»-Knöpfe zeigen (nicht während blur neu zeichnen)
     if (!(t.type === 'checkbox' || t.type === 'radio' || t.tagName === 'SELECT')) return;
     const r = aktRaum(); if (!r || r.fertig) return;
     setze(r, p, t.type === 'checkbox' ? t.checked : t.value); geaendert(r); H.render();
