@@ -62,7 +62,8 @@ G.text = () => ({aus: 'Bosch verbinden', suche: 'Bosch: ' + (G.schritt || 'Suche
   keins: 'Bosch verbinden', fehler: 'Bosch: Fehler – nochmals'})[G.status];
 // Klartext-Hinweis zum letzten Fehler (leer, wenn alles gut)
 G.hinweis = function(){
-  if (G.status === 'keins') return 'Kein Gerät gewählt. Erscheint der Bosch nicht in der Liste? Am Laser Bluetooth einschalten (Symbol im Display), ' +
+  if (G.status === 'keins') return 'Kein Gerät gewählt. Erscheint der Bosch nicht in der Liste? Der Bosch erscheint NICHT in den Bluetooth-Einstellungen des Handys – nur in der Liste von Chrome. ' +
+    'Am Laser Bluetooth einschalten (Symbol im Display), ' +
     'am Handy Bluetooth und Standort einschalten, Chrome die Berechtigung «Geräte in der Nähe» geben. In den Bluetooth-Einstellungen des Handys eine alte Kopplung mit dem Bosch entfernen ' +
     'und die Bosch-App (MeasureOn) schliessen – sonst ist der Laser besetzt. Dann «Alle Geräte zeigen» versuchen.';
   if (G.status !== 'fehler') return '';

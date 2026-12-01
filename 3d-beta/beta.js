@@ -1164,6 +1164,7 @@ const GTEST_KARTE = () => `<div class="karte abschnitt"><h3>Gerät prüfen</h3>
     Das Ergebnis kann als Ticket gespeichert werden – so sehen wir, welche Geräte funktionieren.</p>
   <div class="kfuss"><button class="knopf klein" type="button" data-a="geraet-test">Gerät prüfen</button>
     <button class="knopf klein leer" type="button" data-a="geraet-bosch">Bosch testen</button>
+    <button class="knopf klein leer" type="button" data-a="geraet-bosch" data-alle="1" title="Zeigt alle Bluetooth-Geräte in der Nähe – wenn der Bosch in der normalen Liste fehlt">Bosch: alle Geräte zeigen</button>
     <button class="knopf klein leer" type="button" data-a="geraet-ticket" ${GTEST ? '' : 'disabled'}>Ergebnis als Ticket senden</button></div>
   <div id="b-gtest" style="margin-top:12px"></div></div>`;
 // Beta-Testumgebung: leerer Commit (Baum von «beta») auf beta-sync/<zeit> → Workflow «Beta-Seite veröffentlichen» übernimmt die Produktionsdaten
@@ -1293,14 +1294,15 @@ const AKTION = {
     gtestZeigen(); const t = $('[data-a=geraet-ticket]'); if (t) t.disabled = false;
     const n = GTEST.liste.filter(x => x.ok === false).length; toast(n ? `${n} Punkt(e) nicht verfügbar – siehe Liste.` : 'Alles verfügbar.');
   },
-  async 'geraet-bosch'(){
+  async 'geraet-bosch'(el){
+    const alle = !!(el && el.dataset.alle);
     if (!navigator.bluetooth) { toast('Bosch geht nur mit Chrome auf Android oder PC – auf iPhone/iPad Masse von Hand eintippen.'); return; }
     try {
       if (!window.GLM) await new Promise((ok, nein) => { const sc = document.createElement('script'); sc.src = 'glm.js'; sc.onload = ok; sc.onerror = () => nein(new Error('glm.js nicht geladen')); document.head.appendChild(sc); });
       GTEST = Object.assign(GTEST || {liste:[]}, {bosch:{ok:false, text:'Verbinden … am Laser messen, sobald «verbunden» erscheint.'}}); gtestZeigen();
       window.GLM.beiStatus = st => { if (!GTEST.bosch.wert) { GTEST.bosch.text = window.GLM.text() + (st === 'fehler' || st === 'keins' ? ' – ' + window.GLM.hinweis() : st === 'ok' ? ' – jetzt am Laser messen' : ''); gtestZeigen(); } };
       window.GLM.beiWert = v => { GTEST.bosch = {ok:true, wert:v, text:`${window.GLM.name || 'Bosch'}: Messwert ${v} mm empfangen`}; gtestZeigen(); toast(`Bosch: ${v} mm`); };
-      await window.GLM.verbinden();
+      await window.GLM.verbinden(alle);
       if (window.GLM.status !== 'ok' && !GTEST.bosch.wert) GTEST.bosch = {ok:false, text:window.GLM.text() + ' – ' + (window.GLM.hinweis() || '') + (window.GLM.diagnose() ? '\nDiagnose: ' + window.GLM.diagnose().split('\n').slice(-6).join(' | ') : '')};
       gtestZeigen();
     } catch(e){ GTEST.bosch = {ok:false, text:'Bosch-Test nicht möglich: ' + e.message}; gtestZeigen(); }
