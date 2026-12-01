@@ -76,5 +76,43 @@ G.hinweis = function(){
   return 'Fehler bei «' + G.schritt + '»: ' + f;
 };
 G.diagnose = () => G.log.join('\n');
+
+// ---------- Laser-Modus für Massfelder (Wunsch Mathias 01.12.) ----------
+// Ist der Bosch verbunden: Antippen eines Massfelds wählt es nur an (keine Bildschirmtastatur, inputmode=none);
+// die Tastatur kommt nur über den Knopf «⌨ Tastatur». Der Laser schreibt nur ins angewählte Feld (die Seiten prüfen das selbst).
+const MASSFELD = '[data-mass], #eWert, [data-ist]';
+G.massfeld = el => !!(el && el.matches && el.matches(MASSFELD));
+const laserModus = el => G.status === 'ok' && G.massfeld(el) && el.dataset.tast !== '1' && !el.readOnly && !el.disabled;
+function ohneTastatur(el){ if (laserModus(el) && el.getAttribute('inputmode') !== 'none') { el.dataset.im = el.getAttribute('inputmode') || 'decimal'; el.setAttribute('inputmode', 'none'); } }
+let knopf = null;
+function knopfZeigen(el){
+  if (!knopf) {
+    knopf = document.createElement('button'); knopf.type = 'button'; knopf.id = 'glmTastatur'; knopf.textContent = '⌨ Tastatur';
+    knopf.setAttribute('aria-label', 'Bildschirmtastatur für dieses Feld öffnen');
+    knopf.style.cssText = 'position:fixed;right:12px;top:calc(env(safe-area-inset-top, 0px) + 84px);z-index:2147483000;padding:12px 16px;font:600 16px system-ui,sans-serif;' +
+      'border-radius:10px;border:1px solid rgba(0,0,0,.25);background:#fff;color:#111;box-shadow:0 4px 16px rgba(0,0,0,.2);min-height:48px';
+    knopf.addEventListener('pointerdown', ev => ev.preventDefault());   // Feld behält den Fokus
+    knopf.addEventListener('click', () => { const f = knopf.feld; if (!f) return;
+      f.dataset.tast = '1'; f.setAttribute('inputmode', f.dataset.im || 'decimal'); f.blur(); setTimeout(() => { f.focus(); if (f.select) f.select(); }, 30); knopf.hidden = true; });
+    document.body.appendChild(knopf);
+  }
+  knopf.feld = el; knopf.hidden = !(el && G.status === 'ok' && el.getAttribute('inputmode') === 'none');
+}
+document.addEventListener('pointerdown', ev => ohneTastatur(ev.target), true);    // vor dem Fokus, sonst öffnet Android die Tastatur schon
+document.addEventListener('focusin', ev => { if (!G.massfeld(ev.target)) { if (knopf) knopf.hidden = true; return; } ohneTastatur(ev.target); knopfZeigen(ev.target); }, true);
+document.addEventListener('focusout', ev => { if (!G.massfeld(ev.target)) return; const f = ev.target;
+  setTimeout(() => { if (document.activeElement === f) return;   // «⌨ Tastatur» fokussiert dasselbe Feld neu → Freigabe behalten
+    if (f.dataset.tast === '1') delete f.dataset.tast; if (knopf && document.activeElement !== knopf.feld) knopf.hidden = true; }, 200); }, true);
+// kurze Meldung (Plan-/Türaufmass haben keine eigene)
+G.melde = function(text){
+  let m = document.getElementById('glmMeldung');
+  if (!m) { m = document.createElement('div'); m.id = 'glmMeldung'; m.setAttribute('role', 'status'); m.setAttribute('aria-live', 'polite');
+    m.style.cssText = 'position:fixed;left:50%;top:calc(env(safe-area-inset-top, 0px) + 16px);transform:translateX(-50%);z-index:2147483001;max-width:min(560px,calc(100vw - 24px));' +
+      'background:#222;color:#fff;padding:12px 18px;border-radius:10px;font:500 16px system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.3);text-align:center';
+    document.body.appendChild(m); }
+  m.textContent = text; m.hidden = false; clearTimeout(G._mt); G._mt = setTimeout(() => { m.hidden = true; }, 2600);
+};
+// nächstes Feld nach einem Messwert anwählen, ohne Tastatur
+G.waehle = function(el){ if (!el) return; ohneTastatur(el); el.focus({preventScroll: false}); if (el.select) el.select(); knopfZeigen(el); };
 window.GLM = G;
 })();

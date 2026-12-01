@@ -440,11 +440,12 @@ function glmEinrichten(){
   window.GLM.beiWert = v => {
     if (!AKT.nr || !location.hash.startsWith('#/raum/')) return;
     const r = raumVon(AKT.nr, AKT.rid); if (!r || r.fertig) return;
-    const el = document.querySelector(`[data-r="${AKT.feld}"][data-mass]`) || document.querySelector('[data-mass]:not([readonly])');
-    if (!el) return;
+    const el = AKT.feld ? document.querySelector(`[data-r="${AKT.feld}"][data-mass]:not([readonly]):not([disabled])`) : null;   // nur ins angewählte Feld
+    if (!el) { toast('Zuerst ein Feld antippen – der Laser schreibt nur ins angewählte Feld.'); return; }
     const mm = Math.round(v), bo = r.bodenAb && wert(r.boden) > 0 && IST_HOEHE.test(el.dataset.r) ? Math.round(wert(r.boden)) : 0;
     el.value = bo ? `${mm}-${bo}` : String(mm); el.dispatchEvent(new Event('input', {bubbles:true}));
-    const alle = $$('[data-mass]:not([readonly])'), i = alle.indexOf(el); const n = alle[i + 1]; if (n) n.focus();
+    const alle = $$('[data-mass]:not([readonly]):not([disabled])'), i = alle.indexOf(el), n = alle[i + 1];
+    if (n) { AKT.feld = n.dataset.r; window.GLM.waehle(n); } else { AKT.feld = null; el.blur(); }   // automatisch zum nächsten Feld (ohne Tastatur)
     toast(bo ? `Gemessen: ${mm} − Boden ${bo} = ${mm - bo} mm` : `Gemessen: ${mm} mm`);
   };
 }

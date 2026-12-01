@@ -497,7 +497,7 @@ function zeichneTuer(){
     <div class="card"><h2 style="margin-top:0">Masse</h2>
       <div class="acts" style="margin-top:0"><button class="btn${GLM.status === 'ok' ? ' primary' : ''}" type="button" id="glm" ${GLM.moeglich() ? '' : 'disabled'}>${esc(GLM.moeglich() ? GLM.text() : 'Bosch: nur Chrome auf Android')}</button></div>
       <div id="glmInfo"></div>
-      <p class="hint">Feld antippen und Mass eintippen (Enter = nächstes Feld) oder am Bosch messen – der Wert springt ins nächste leere Feld.</p>
+      <p class="hint">Feld antippen, dann am Bosch messen – der Wert kommt ins angewählte Feld, danach ist das nächste leere Feld angewählt. Ist der Bosch verbunden, öffnet «⌨ Tastatur» die Tastatur zum Eintippen (Enter = nächstes Feld).</p>
       <div class="fortschritt">${[['Breite', 'b'], ['Höhe', 'h'], ['Wandstärke', 'w']].map(([n, g]) => `<span class="chip ${werte(t, g).length ? 'ok' : 'offen'}">${n} ${werte(t, g).length}/${g === 'b' ? 3 : 2}</span>`).join('')}</div>
       <div class="messbild" role="group" aria-label="Lichtmasse der Öffnung">
         <div>${massFeld(F('h_l'), t, 'Höhe links')}</div>
@@ -644,11 +644,13 @@ function glmInfo(){   // Hinweis zum letzten Verbindungsfehler + Ausweg «Alle G
 }
 GLM.beiWert = v => {
   const t = S.ansicht === 'tuer' && aktuelleTuer(); if (!t) return;
-  const k = S.aktivFeld || (MASSE.find(m => m.g !== 'opt' && (t.masse[m.k] == null || t.masse[m.k] === '')) || {}).k; if (!k) return;
+  const k = S.aktivFeld && MASSE.some(m => m.k === S.aktivFeld) ? S.aktivFeld : null;   // nur ins angewählte Feld (Wunsch Mathias 01.12.)
+  if (!k) { GLM.melde('Zuerst ein Feld antippen – der Laser schreibt nur ins angewählte Feld.'); return; }
   aendern(t, {masse: Object.assign({}, t.masse, {[k]: v})});
   const i = MASSE.findIndex(m => m.k === k), naechst = MASSE.slice(i + 1).find(m => t.masse[m.k] == null || t.masse[m.k] === '');
   S.aktivFeld = naechst ? naechst.k : null; if (navigator.vibrate) navigator.vibrate(60);
   const y = scrollY; zeichne(); scrollTo(0, y);
+  if (naechst) GLM.waehle(document.getElementById('m_' + naechst.k));   // automatisch zum nächsten Feld (ohne Tastatur)
 };
 
 // ---------- Ausgaben für den Türhersteller ----------

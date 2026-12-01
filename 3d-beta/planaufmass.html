@@ -967,7 +967,7 @@ function eingabe(b, v, lid, stift, malen){
   d.innerHTML = `<div class="kopf"><b>${l.art === 'h' ? 'H: ' : ''}${esc(l.text || 'Mass ' + l.nr)}</b><span>${i + 1} von ${L.length}${so != null ? ' · Plan ' + so : ''}</span>
       <button class="btn klein" type="button" data-e="zu" aria-label="Schliessen">✕</button></div>
     ${zusatzLinie(b, lid) ? `<div class="zeile"><input id="eText" class="field" style="font-size:18px;min-height:44px" placeholder="Bezeichnung (z. B. Nische Breite)" value="${esc(l.text || '')}" aria-label="Bezeichnung der neuen Masslinie"></div>` : ''}
-    <div class="zeile"><input id="eWert" inputmode="decimal" enterkeyhint="next" autocomplete="off" placeholder="mm eintippen (auch 2400+35−12)" value="${esc(w && w.f ? w.f : (w && w.v != null ? mmTxt(w.v) : ''))}" aria-label="Mass in mm, Rechnung mit plus und minus möglich">
+    <div class="zeile"><input id="eWert" inputmode="${GLM.status === 'ok' ? 'none' : 'decimal'}" enterkeyhint="next" autocomplete="off" placeholder="mm eintippen (auch 2400+35−12)" value="${esc(w && w.f ? w.f : (w && w.v != null ? mmTxt(w.v) : ''))}" aria-label="Mass in mm, Rechnung mit plus und minus möglich">
       <button class="btn" type="button" data-e="plus" aria-label="Plus" style="font-size:24px;min-width:52px">+</button><button class="btn" type="button" data-e="minus" aria-label="Minus" style="font-size:24px;min-width:52px">−</button>
       ${+b.boden > 0 ? `<button class="btn" type="button" data-e="boden" title="Bodenaufbau ${+b.boden} mm abziehen">− Boden ${+b.boden}</button>` : ''}
       ${GLM.status === 'ok' ? `<span class="hint" style="align-self:center">Bosch bereit${b.bodenAb && +b.boden > 0 ? ' · minus Boden ' + (+b.boden) : ''}</span>` : ''}</div>
@@ -1048,7 +1048,8 @@ function grossbild(b, fid){
 GLM.beiStatus = () => { const k = $('#glm'); if (k) { k.textContent = GLM.text(); k.classList.toggle('primary', GLM.status === 'ok'); } };
 GLM.beiWert = w => {
   if (S.ansicht !== 'blatt') return; const b = blatt(S.bid), v = b && vorlage(b.vorlage); if (!v || b.fertig) return;
-  const L = linienVon(v, b), id = S.aktiv || (L.find(l => !(b.werte[l.id] && b.werte[l.id].v != null)) || {}).id; if (!id) return;
+  const L = linienVon(v, b), id = S.aktiv && L.some(l => l.id === S.aktiv) ? S.aktiv : null;   // nur ins angewählte Mass (Wunsch Mathias 01.12.)
+  if (!id) { GLM.melde('Zuerst ein Mass antippen – der Laser schreibt nur ins angewählte Mass.'); return; }
   if (S.eingabeSichern && id !== S.aktiv) S.eingabeSichern();   // getippte Zahl im offenen Fenster nicht verlieren
   const bo = b.bodenAb && +b.boden > 0 ? +b.boden : 0;   // «Laser − Boden»: Bodenaufbau abziehen, Rechnung bleibt sichtbar
   setzeWert(b, v, id, bo ? w - bo : w, null, bo ? w + '-' + bo : null); if (navigator.vibrate) navigator.vibrate(60);
