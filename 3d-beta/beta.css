@@ -368,3 +368,30 @@ html.beta[data-bthema="dunkel"] #beta h3{color:var(--b-akzent)}
 /* ---------- Positionen und Pläne (30.11.) ---------- */
 #beta .plan-name{text-align:left;font-size:14px;color:var(--b-stark);overflow-wrap:anywhere;padding:0}
 #beta [data-plaene] .liste-einfach li{align-items:center}
+/* ---------- Aufgaben (beta-aufgaben.js, 03.12.) ---------- */
+#beta .afprio{font-family:var(--b-titel);font-weight:600;font-size:13px;line-height:1;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;flex-shrink:0;border:1px solid transparent}
+#beta .afprio.A{background:var(--b-fehler);color:var(--b-schwere-text)}
+#beta .afprio.B{background:var(--b-pruefen);color:var(--b-schwere-text)}
+#beta .afprio.C{color:var(--b-hinweis);border-color:var(--b-hinweis)}
+#beta .afprio.D{color:var(--b-matt);border-color:var(--b-linie2)}
+#beta .afprio.gross{width:34px;height:34px;font-size:20px;vertical-align:middle}
+#beta .af-gruppe{margin-bottom:18px}
+#beta .af-gruppe h3{display:flex;align-items:center;gap:8px;margin:0 0 6px}
+#beta .af-zeile{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--b-linie)}
+#beta .af-zeile[hidden]{display:none}
+#beta .af-haken{width:34px;height:34px;border:1.5px solid var(--b-linie2);background:transparent;color:transparent;font-size:18px;cursor:pointer;padding:0}
+#beta .af-haken:hover:not(:disabled){border-color:var(--b-akzent);color:var(--b-linie2)}
+#beta .af-haken[aria-pressed=true]{background:var(--b-gut);border-color:var(--b-gut);color:#fff}
+#beta .af-haken:disabled{opacity:.45;cursor:not-allowed}
+#beta .af-inhalt{min-height:34px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;text-align:left;background:none;border:0;padding:0;color:inherit;cursor:pointer;min-width:0;font:inherit}
+#beta .af-titel{color:var(--b-stark);overflow-wrap:anywhere;min-width:0;flex:1}
+#beta .af-sub{flex-basis:100%;padding-left:30px}
+#beta .af-meta{text-align:right}
+#beta .af-zeile.erledigt .af-titel{text-decoration:line-through;color:var(--b-matt)}
+#beta .af-karte{margin-top:6px}
+#beta .af-wahl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#beta .wahl2.af-wahl > label{justify-content:flex-start;white-space:normal;padding:8px 10px;gap:6px}
+#beta [data-af=wer],#beta [data-af=nr]{width:auto;max-width:100%}
+#beta .af-fuss{justify-content:flex-end;gap:10px}
+#beta .af-fuss .textknopf{margin-right:auto}
+@media (max-width:600px){#beta .af-wahl{grid-template-columns:repeat(2,minmax(0,1fr))}#beta .af-zeile{grid-template-columns:auto minmax(0,1fr)}#beta .af-meta{grid-column:2;text-align:left}#beta .af-sub{padding-left:0}}

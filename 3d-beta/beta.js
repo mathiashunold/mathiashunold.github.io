@@ -30,8 +30,8 @@ function kurz(iso){
 const repoBereit = () => { const s = W.S(); return !!(s.token && s.repo); };
 const BETA_SEITE = /\/3d-beta\//.test(location.pathname);   // separate Testumgebung …/3d-beta/ (Branch «beta»)
 // Erweiterungsmodule (beta-raum.js, beta-cnc.js) melden Seiten, Aktionen, Formulare, Navigation und Karten der Auftragsseite an
-const MODULDATEIEN = ['beta-raum.js', 'beta-cnc.js'];
-const ERW = {seiten:{}, aktionen:{}, formulare:{}, eingaben:[], aenderungen:[], nav:[], auftragKarten:[], aufmassZeilen:[], chips:[], laden:[], inhalt:[], hat:{}};
+const MODULDATEIEN = ['beta-raum.js', 'beta-cnc.js', 'beta-aufgaben.js'];
+const ERW = {seiten:{}, aktionen:{}, formulare:{}, eingaben:[], aenderungen:[], nav:[], auftragKarten:[], auftragSeite:[], aufmassZeilen:[], chips:[], laden:[], inhalt:[], hat:{}};
 function toast(t){ const el = $('#b-toast'); if (!el) return; el.textContent = t; el.classList.add('an'); clearTimeout(toast.z); toast.z = setTimeout(() => el.classList.remove('an'), 3500); }
 function modal(html){ const m = $('#b-modal'); m.innerHTML = '<div class="modal-box">' + html + '</div>'; m.classList.add('offen'); const f = $('input:not([type=radio]):not([type=checkbox]):not([type=file]),textarea,select', m); if (f) f.focus(); }
 function modalZu(){ const m = $('#b-modal'); if (!m) return; m.classList.remove('offen'); m.innerHTML = ''; if (nachModal) { nachModal = false; zeichne(); } }
@@ -229,14 +229,15 @@ function aufbauen(){
   root.addEventListener('keydown', ev => { if (ev.key === 'Escape' && modalOffen()) modalZu(); });
 }
 function navListe(){
-  const n = NAV.slice(); ERW.nav.forEach(([r, t, nach]) => { const i = n.findIndex(x => x[0] === nach); n.splice(i < 0 ? n.length : i + 1, 0, [r, t]); });
+  const n = NAV.slice(); ERW.nav.forEach(([r, t, nach, zahl]) => { const i = n.findIndex(x => x[0] === nach); n.splice(i < 0 ? n.length : i + 1, 0, [r, t, zahl]); });
   const erlaubt = n.filter(([r]) => !SEITE_MODUL.hasOwnProperty(r) || recht(SEITE_MODUL[r]) >= 1);
   if (recht('verwaltung') < 1) erlaubt.push(['verwaltung/geraet', 'Gerät']);
   return erlaubt;
 }
 function navZeichnen(name){
   const offen = alleTickets().filter(t => AKTIV.includes(t.status)).length;
-  $('#b-nav').innerHTML = navListe().map(([r, t]) => `<a href="#/${r}" class="${r === name || r.split('/')[0] === name || (name === 'auftrag' && r === 'auftraege') ? 'an' : ''}">${t}${r === 'tickets' && offen ? `<span class="zahl">${offen}</span>` : ''}</a>`).join('') + '<a href="#/" class="nur-menue" data-a="abmelden">Abmelden</a>';
+  const zahl = (r, f) => { const z = r === 'tickets' ? offen : f ? (() => { try { return f(); } catch(e){ return 0; } })() : 0; return z ? `<span class="zahl">${z}</span>` : ''; };
+  $('#b-nav').innerHTML = navListe().map(([r, t, f]) => `<a href="#/${r}" class="${r === name || r.split('/')[0] === name || (name === 'auftrag' && r === 'auftraege') ? 'an' : ''}">${t}${zahl(r, f)}</a>`).join('') + '<a href="#/" class="nur-menue" data-a="abmelden">Abmelden</a>';
 }
 function aktuell(){
   const h = location.hash;
@@ -397,6 +398,7 @@ function seiteAuftrag(args){
     <div class="karte" data-modul="tickets"><div class="zwischen"><h3 style="margin:0">Tickets</h3><button class="knopf klein leer" type="button" data-a="ticket-neu" data-bezug="Auftrag ${esc(nr)}">+ Ticket</button></div>
       ${tickets.length ? `<ul class="liste-einfach" style="margin-top:10px">${tickets.slice(0, 6).map(t => `<li><span class="prio ${t.prio}" style="min-width:0;flex-shrink:0">${PRIO[t.prio][0]}</span><a href="#/tickets/${t.nr}">#${t.nr} ${esc(t.titel)}</a><span class="klein matt" style="margin-left:auto">${TSTATUS[t.status][0]}</span></li>`).join('')}</ul>`
         : '<p class="klein matt" style="margin-top:10px">Keine Tickets zu diesem Auftrag.</p>'}</div>
+    ${ERW.auftragSeite.map(fn => fn(a)).join('')}
   </div>
   ${mitPos ? '' : karteUpload(a)}
   </div>`;
@@ -568,6 +570,13 @@ async function planHochladen(key, files){
   } catch(e){ delete PLAN_LAEUFT[key]; toast('Hochladen fehlgeschlagen: ' + e.message); plaeneLaden(key, true); }
 }
 
+// Namen für «Zuständig»: aktive Benutzer (Verwaltung → Benutzer), sonst Projektleitung/Ticket-Namen
+function personen(){
+  const n = new Set(), b = Object.assign({}, B_INFO, (BENUTZER && BENUTZER.benutzer) || {});
+  Object.values(b).forEach(x => { if (x && !x.weg && x.aktiv !== false && x.name) n.add(x.name); });
+  if (!n.size) { auftraege().forEach(a => pl(a) && n.add(pl(a))); alleTickets().forEach(t => { if (t.zust) n.add(t.zust); }); if (ls.get('beta-name')) n.add(ls.get('beta-name')); }
+  return [...n].sort((x, y) => x.localeCompare(y, 'de'));
+}
 function personenListe(){
   const n = new Set(); auftraege().forEach(a => pl(a) && n.add(pl(a))); alleTickets().forEach(t => { if (t.von) n.add(t.von); if (t.zust) n.add(t.zust); });
   return `<datalist id="b-personen">${[...n].sort().map(x => `<option value="${esc(x)}">`).join('')}</datalist>`;
@@ -784,13 +793,14 @@ const MODULE = [
   {k:'bearbeitungen', t:'3D: Bearbeitungen', d:'Bohrungen und Nuten beim Antippen eines Teils', stufen:[0,1]},
   {k:'cnc', t:'CNC-Check', d:'Befunde der CNC-Vorabkontrolle · Bearbeiten: prüfen lassen, quittieren', stufen:[0,1,2]},
   {k:'kunde', t:'Kundenlink', d:'3D-Link mit eigenem Passwort (Etappe 2)', stufen:[0,1,2]},
+  {k:'aufgaben', t:'Aufgaben', d:'To-do je Auftrag · Ansehen: sehen und eigene abhaken · Bearbeiten: erfassen, zuweisen, ändern', stufen:[0,1,2]},
   {k:'tickets', t:'Tickets', d:'Ansehen: melden und alle sehen · Bearbeiten: Status, Priorität, zuweisen', stufen:[0,1,2]},
   {k:'verwaltung', t:'Verwaltung', d:'Firma, Logo, Gruppen – nur Admin', stufen:[0,2], fix:true},
 ];
 const GRUPPEN_STANDARD = {      // Entscheid Mathias 30.11.: drei Gruppen
-  admin:{name:'Verwaltung / Admin', r:{uebersicht:1, auftraege:2, aufmass:2, '3d':2, bearbeitungen:1, cnc:2, kunde:2, tickets:2, verwaltung:2}},
-  projektleitung:{name:'Projektleitung / AVOR', r:{uebersicht:1, auftraege:2, aufmass:2, '3d':2, bearbeitungen:1, cnc:2, kunde:2, tickets:2, verwaltung:0}},
-  werkstatt:{name:'Werkstatt', r:{uebersicht:1, auftraege:1, aufmass:0, '3d':1, bearbeitungen:1, cnc:0, kunde:0, tickets:1, verwaltung:0}},
+  admin:{name:'Verwaltung / Admin', r:{uebersicht:1, auftraege:2, aufmass:2, '3d':2, bearbeitungen:1, cnc:2, kunde:2, aufgaben:2, tickets:2, verwaltung:2}},
+  projektleitung:{name:'Projektleitung / AVOR', r:{uebersicht:1, auftraege:2, aufmass:2, '3d':2, bearbeitungen:1, cnc:2, kunde:2, aufgaben:2, tickets:2, verwaltung:0}},
+  werkstatt:{name:'Werkstatt', r:{uebersicht:1, auftraege:1, aufmass:0, '3d':1, bearbeitungen:1, cnc:0, kunde:0, aufgaben:1, tickets:1, verwaltung:0}},
 };
 let RECHTE = ls.json('beta-rechte', {v:1, zeit:'', gruppen:JSON.parse(JSON.stringify(GRUPPEN_STANDARD))});
 
@@ -817,24 +827,27 @@ async function benutzerVeroeffentlichtLaden(){
   ls.set('protokoll-wer', ich ? (ich.not ? (ls.get('beta-name') ? ls.get('beta-name') + ' (Admin)' : 'Admin') : (ich.name || ich.id)) : null);
   ls.set('beta-bearb', recht('bearbeitungen') >= 1 ? null : '0');     // 3D-Ansicht: Bearbeitungen nur mit Recht
 }
+// Modul, das nach dem Speichern der Rechte dazukam (z. B. Aufgaben 03.12.): Standard der Gruppe, sonst kein Zugriff
+const rWert = (k, g, m) => { const v = (g.r || {})[m]; return +(v != null ? v : (((GRUPPEN_STANDARD[k] || {}).r || {})[m] || 0)); };
 function recht(m){
   const b = W && W.S().benutzer;
   if (!b || b.not) return 2;                               // Beta-Passwort (Notzugang) oder alte Anmeldung: alles
   const ich = ICH(), g = (RECHTE.gruppen || {})[ich.gruppe];
   if (m === 'verwaltung') return ich.gruppe === 'admin' ? 2 : 0;
   if (!g) return m === 'uebersicht' ? 1 : 0;
-  return +((g.r || {})[m] || 0);
+  return rWert(ich.gruppe, g, m);
 }
-const SEITE_MODUL = {'':'uebersicht', auftraege:'auftraege', auftrag:'auftraege', aufmass:'aufmass', raum:'aufmass', cnc:'cnc', 'cnc-quitt':'cnc', tickets:'tickets', verwaltung:'verwaltung'};
+const SEITE_MODUL = {'':'uebersicht', auftraege:'auftraege', auftrag:'auftraege', aufmass:'aufmass', raum:'aufmass', cnc:'cnc', 'cnc-quitt':'cnc', aufgaben:'aufgaben', tickets:'tickets', verwaltung:'verwaltung'};
 // Aktionen/Formulare, die etwas ändern → brauchen «Bearbeiten» im jeweiligen Modul
 const SCHREIB = {
   auftraege:['auftrag-neu','archiv','phase','pos-phase','pos-neu','pos-bearb','pos-weg','plan-weg'],
   aufmass:['r-auftrag-neu','r-neu','r-boden','r-fertig','r-glm','r-hoehe-plus','r-inst-plus','r-loeschen','r-oeff-plus','r-wand-minus','r-wand-plus','r-weg'],
   cnc:['cnc-neu','cnc-erneut','cnc-quitt','cnc-quitt-weg','cnc-lauf-weg'],
+  aufgaben:['af-neu','af-weg'],
   tickets:['t-prio'],
   verwaltung:['firma-speichern','firma-standard','farbe-standard','logo-standard','gruppe-neu','rechte-standard','benutzer-neu','benutzer-bearb'],
 };
-const SCHREIB_FORM = {auftraege:['angaben','auftrag-neu','pos'], aufmass:['r-auftrag','r-neu'], cnc:['cnc-quitt','cnc-start'], tickets:['ticket-status'], verwaltung:['gruppe','benutzer']};
+const SCHREIB_FORM = {auftraege:['angaben','auftrag-neu','pos'], aufmass:['r-auftrag','r-neu'], cnc:['cnc-quitt','cnc-start'], aufgaben:['aufgabe'], tickets:['ticket-status'], verwaltung:['gruppe','benutzer']};
 const ZU_MODUL = {'3d':'3d', plan:'auftraege', tu:'aufmass', pa:'aufmass', ra:'aufmass', cnc:'cnc'};
 function schreibModul(el){
   const a = el.dataset && el.dataset.a, f = el.dataset && el.dataset.form;
@@ -861,7 +874,7 @@ function rechteAnwenden(){
   $$('[data-modul-schreib]', root).forEach(el => { el.hidden = recht(el.dataset.modulSchreib) < 2; });
   if (recht('aufmass') < 2) $$('a[href^="tueren.html"],a[href^="planaufmass.html"]', root).forEach(a => { if (/Beginnen/.test(a.textContent)) a.hidden = true; });
   const r = aktuell(), m = SEITE_MODUL[r.name];
-  if (m && m !== 'tickets' && m !== 'verwaltung' && recht(m) === 1) $$('#b-app input:not([data-suche]):not([type=search]),#b-app select,#b-app textarea', root).forEach(x => { if (!x.closest('#upload')) x.disabled = true; });
+  if (m && m !== 'tickets' && m !== 'verwaltung' && m !== 'aufgaben' && recht(m) === 1) $$('#b-app input:not([data-suche]):not([type=search]),#b-app select,#b-app textarea', root).forEach(x => { if (!x.closest('#upload')) x.disabled = true; });
   if (ich.name) $$('input[name=wer],input[name=von]', root).forEach(x => { if (x.closest('[data-form]') && x.dataset.ich !== '1') { x.value = ich.name; x.readOnly = true; x.dataset.ich = '1'; } });
 }
 function rechteBeobachten(){
@@ -1120,7 +1133,7 @@ function vGruppen(){
   const g = RECHTE.gruppen, gk = Object.keys(g);
   const zelle = (k, m) => {
     if (m.fix) return `<span class="klein matt">${k === 'admin' ? 'Bearbeiten 🔒' : 'Kein Zugriff 🔒'}</span>`;
-    const s = (g[k].r || {})[m.k] || 0;
+    const s = rWert(k, g[k], m.k);
     return `<select class="s${s}" data-recht="${esc(k)}|${m.k}" aria-label="${esc(g[k].name)}: ${m.t}">${m.stufen.map(x => `<option value="${x}" ${x === s ? 'selected' : ''}>${STUFE[x]}</option>`).join('')}</select>`;
   };
   $('#b-v').innerHTML = `${keinRepoHinweis()}
@@ -1430,7 +1443,8 @@ window.BETA = {
   // für Erweiterungsmodule
   erweitern(e){ for (const k of Object.keys(e)) { if (Array.isArray(ERW[k])) ERW[k].push(...[].concat(e[k])); else Object.assign(ERW[k], e[k]); } },
   h: {$, $$, esc, ls, mz, zuKnopf:(t, k) => zuKnopf(t, k), toast, modal, modalZu, modalOffen, kurz, jetztIso, neueId, PFEIL, W:() => W, repoBereit, render:() => render(false), aktuell, auftrag, auftraege, seitenkopf,
-    kontrolleSchreiben, dateiSchreiben, fotoUrl, bildVerkleinern, keinRepoHinweis, personenListe, firma:() => FIRMA, logoVon, BETA_SEITE, ticketFormular},
+    kontrolleSchreiben, dateiSchreiben, fotoUrl, bildVerkleinern, keinRepoHinweis, personenListe, firma:() => FIRMA, logoVon, BETA_SEITE, ticketFormular,
+    recht, ich:ICH, personen, posTitel},
   stop(){
     uploadParken();
     removeEventListener('hashchange', route);
