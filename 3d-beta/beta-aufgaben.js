@@ -1,6 +1,6 @@
 /* Aufgaben (To-do) je Auftrag – Modul der Beta-Oberfläche (Ticket #1, Wunsch Mathias 03.12.2026).
-   Entscheide: Gesamtübersicht nach Priorität A/B/C/D, A automatisch, sobald das Fälligkeitsdatum erreicht ist (heute oder früher);
-   Felder: Auftrag, Position (optional), Titel, Priorität, Fällig bis, Zuständig, Notiz, Fotos; eigenes Modul in den Rechten
+   Entscheide: Gesamtübersicht nach Priorität A/B/C/D, nur automatisch aus «Fällig bis» (A heute/überfällig, B bis Sonntag oder 96 h, C später, D ohne Termin);
+   Felder: Auftrag, Position (optional), Titel, Fällig bis, Zuständig, Notiz, Fotos; eigenes Modul in den Rechten
    (Ansehen = sehen und eigene Aufgaben abhaken, Bearbeiten = erfassen, zuweisen, ändern, löschen); eigener Menüpunkt «Aufgaben».
    Speichern: localStorage beta-aufgaben, Branch kontrolle aufgaben/aufgaben.json {v, aufgaben:{id:{id, nr, pos, titel, notiz, prio, faellig,
    zust, erledigt:{zeit, von}|null, fotos:[], erstellt, von, zeit, weg}}}, Zusammenführen je Aufgabe nach «zeit» (Fotos vereinigt);
@@ -10,13 +10,22 @@
 const B = window.BETA, H = B.h, {$, $$, esc, ls, mz, toast, modal, modalZu, kurz, jetztIso, neueId} = H;
 const W = () => H.W();
 const PFAD = 'aufgaben/aufgaben.json';
-const PRIO = {A:'sofort / fällig', B:'diese Woche', C:'bald', D:'wenn Zeit ist'};
+const PRIO = {A:'heute fällig', B:'diese Woche / 96 h', C:'später', D:'ohne Termin'};
 let AUFG = ls.json('beta-aufgaben', {v:1, aufgaben:{}});
 const F = {wer:'alle', status:'offen', nr:'', prio:'', q:''};
 
 const heute = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const faelligJetzt = t => !t.erledigt && !!t.faellig && t.faellig <= heute();
-const wirkPrio = t => faelligJetzt(t) ? 'A' : (PRIO[t.prio] ? t.prio : 'C');      // A automatisch, sobald fällig
+// Priorität nur automatisch aus «Fällig bis» (Wunsch Mathias 03.12.): A = heute oder überfällig, B = bis Sonntag dieser Woche
+// oder in den nächsten 96 Stunden, C = später, D = ohne Termin
+const tag = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function prioAus(faellig){
+  if (!faellig) return 'D';
+  const jetzt = new Date(), so = new Date(jetzt); so.setDate(so.getDate() + (7 - so.getDay()) % 7);
+  const in96 = new Date(jetzt.getTime() + 96 * 3600e3), grenze = tag(so) > tag(in96) ? tag(so) : tag(in96);
+  return faellig <= heute() ? 'A' : faellig <= grenze ? 'B' : 'C';
+}
+const wirkPrio = t => prioAus(t.faellig);
 const alle = () => Object.values(AUFG.aufgaben || {}).filter(t => t && !t.weg);
 const offen = () => alle().filter(t => !t.erledigt);
 const ichName = () => { const i = H.ich(); return (i && !i.not && i.name) || ls.get('beta-name') || ''; };
@@ -65,7 +74,7 @@ function nachschlagen(){
   return t => { const a = m.get(t.nr), p = a && t.pos ? (a.pos || []).find(q => q.id === t.pos) : null;
     return {a, p, text:`${t.nr}${a && a.titel ? ' ' + a.titel : ''}`, pos:t.pos ? (p ? `Pos. ${p.nr}${p.titel ? ' ' + p.titel : ''}` : 'Position gelöscht') : ''}; };
 }
-const prioHtml = t => `<span class="afprio ${wirkPrio(t)}" title="${esc(PRIO[wirkPrio(t)])}${faelligJetzt(t) && t.prio !== 'A' ? ' – automatisch, weil fällig (eigentlich ' + esc(t.prio) + ')' : ''}">${wirkPrio(t)}</span>`;
+const prioHtml = t => `<span class="afprio ${wirkPrio(t)}" title="${esc(PRIO[wirkPrio(t)])} (automatisch aus dem Fälligkeitsdatum)">${wirkPrio(t)}</span>`;
 function zeile(t, info, mitAuftrag){
   const i = info(t), txt = `${t.titel} ${t.notiz || ''} ${i.text} ${i.pos} ${t.zust || ''}`.toLowerCase();
   return `<div class="af-zeile${t.erledigt ? ' erledigt' : ''}" data-af-text="${esc(txt)}">
@@ -136,9 +145,8 @@ function fenster(t, vor){
     <label class="feld"><span>Was ist zu tun?</span><input name="titel" required maxlength="160" value="${esc(x.titel)}" placeholder="z. B. Muster Fronten beim Kunden abholen"></label>
     <div class="raster r2"><label class="feld"><span>Auftrag</span><select name="nr" required data-af-nr><option value="">– wählen –</option>${auftr.map(a => `<option value="${esc(a.nr)}" ${a.nr === x.nr ? 'selected' : ''}>${esc(a.nr)}${a.titel ? ' ' + esc(a.titel) : ''}</option>`).join('')}</select></label>
       <label class="feld"><span>Position</span><select name="pos" data-af-pos>${posOptionen(x.nr, x.pos)}</select></label></div>
-    <div class="feld"><span>Priorität</span><div class="wahl2 af-wahl">${'ABCD'.split('').map(p => `<label><input type="radio" name="prio" value="${p}" ${p === (x.prio || 'B') ? 'checked' : ''}> <span class="afprio ${p}">${p}</span> <span class="klein matt">${PRIO[p]}</span></label>`).join('')}</div>
-      <p class="sehrklein matt" style="margin:4px 0 0">Ab dem Fälligkeitsdatum automatisch A.</p></div>
-    <div class="raster r2"><label class="feld"><span>Fällig bis</span><input type="date" name="faellig" value="${esc(x.faellig || '')}"></label>
+    <div class="raster r2"><label class="feld"><span>Fällig bis</span><input type="date" name="faellig" value="${esc(x.faellig || '')}" data-af-faellig>
+      <span class="sehrklein matt" data-af-priohinweis>Priorität: ${prioAus(x.faellig)} – ${PRIO[prioAus(x.faellig)]} (automatisch)</span></label>
       <label class="feld"><span>Zuständig</span><select name="zust"><option value="">– niemand –</option>${leute.map(n => `<option ${n === x.zust ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>
     <label class="feld"><span>Notiz</span><textarea name="notiz" placeholder="Details, Masse, Ansprechperson …">${esc(x.notiz || '')}</textarea></label>
     ${(x.fotos || []).length ? `<div class="fotos" style="margin-bottom:10px">${x.fotos.map(p => `<button type="button" class="foto" data-foto="${esc(p)}" data-a="foto-gross" aria-label="Foto ansehen">…</button>`).join('')}</div>` : ''}
@@ -155,7 +163,7 @@ async function absenden(f){
   if (!d.nr) { toast('Bitte einen Auftrag wählen.'); return; }
   const z = jetztIso(), alt = f.dataset.id && AUFG.aufgaben[f.dataset.id], id = alt ? alt.id : neueId();
   const t = Object.assign(alt ? JSON.parse(JSON.stringify(alt)) : {id, erstellt:z, von:ichName(), erledigt:null, fotos:[]},
-    {nr:d.nr, pos:d.pos || '', titel:(d.titel || '').trim(), notiz:(d.notiz || '').trim(), prio:PRIO[d.prio] ? d.prio : 'B', faellig:d.faellig || '', zust:d.zust || '', zeit:z});
+    {nr:d.nr, pos:d.pos || '', titel:(d.titel || '').trim(), notiz:(d.notiz || '').trim(), prio:prioAus(d.faellig || ''), faellig:d.faellig || '', zust:d.zust || '', zeit:z});
   if (!t.titel) { toast('Bitte eintragen, was zu tun ist.'); return; }
   const dateien = [...((f.fotos && f.fotos.files) || [])], knopf = $('button[type=submit]', f); if (knopf) knopf.disabled = true;
   modalZu();
@@ -201,7 +209,8 @@ B.erweitern({
     },
   },
   formulare:{aufgabe:absenden},
-  eingaben:[ev => { const t = ev.target; if (t.dataset && t.dataset.af === 'q') { F.q = t.value; filtern(); } }],
+  eingaben:[ev => { const t = ev.target; if (t.dataset && t.dataset.af === 'q') { F.q = t.value; filtern(); }
+    if (t.dataset && 'afFaellig' in t.dataset) { const h = document.querySelector('[data-af-priohinweis]'), p = prioAus(t.value); if (h) h.textContent = `Priorität: ${p} – ${PRIO[p]} (automatisch)`; } }],
   aenderungen:[ev => { const t = ev.target; if (!t.dataset) return;
     if (t.dataset.af && t.dataset.af !== 'q') { F[t.dataset.af] = t.value; H.render(); }
     if (t.dataset.afNr !== undefined) { const p = $('[data-af-pos]', t.form); if (p) p.innerHTML = posOptionen(t.value, ''); } }],
