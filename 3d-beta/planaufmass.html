@@ -164,8 +164,15 @@ let S = {ansicht: 'liste', nr: null, vid: null, bid: null, modus: 'linie', sel: 
 let index = ladeLokal('planaufmass-index') || {v: 1, auftraege: []};
 let daten = null;   // {v, auftrag:{nr,titel,zeit}, vorlagen:[], blaetter:[]}
 function ladeLokal(k){ try { return JSON.parse(ls.get(k) || 'null'); } catch(e){ return null; } }
-const aktiveVorlagen = () => (daten ? daten.vorlagen : []).filter(v => !v.weg);
-const blaetterVon = vid => (daten ? daten.blaetter : []).filter(b => !b.weg && b.vorlage === vid);
+// Sortierung (Wunsch Mathias 03.12.): Pläne nach Typ/Name mit Zahlen richtig («Typ 2» vor «Typ 10»), Blätter nach Geschoss (UG, EG, 1. OG … DG)
+const natSort = (a, b) => String(a || '').localeCompare(String(b || ''), 'de', {numeric: true, sensitivity: 'base'});
+function geschossRang(g){
+  const t = String(g || '').toUpperCase(), z = parseInt((t.match(/(\d+)\s*\.?\s*(?:UG|OG)/) || [])[1] || '1', 10);
+  return /UG|KELLER/.test(t) ? 100 - z : /EG|PARTERRE/.test(t) ? 200 : /OG|STOCK/.test(t) ? 200 + z : /DG|DACH|ATTIKA/.test(t) ? 400 : 500;
+}
+const aktiveVorlagen = () => (daten ? daten.vorlagen : []).filter(v => !v.weg).sort((a, b) => natSort(a.name, b.name));
+const blaetterVon = vid => (daten ? daten.blaetter : []).filter(b => !b.weg && b.vorlage === vid)
+  .sort((a, b) => geschossRang(a.geschoss) - geschossRang(b.geschoss) || natSort(a.geschoss, b.geschoss));
 const vorlage = id => daten && daten.vorlagen.find(v => v.id === id);
 const blatt = id => daten && daten.blaetter.find(b => b.id === id);
 // Masslinien eines Plans; mit Blatt zusätzlich die auf der Baustelle ergänzten Linien dieses Blatts (b.linien, nur dieses Geschoss)
