@@ -94,7 +94,22 @@ async function bildVerkleinern(datei, max, art, q){
 }
 
 // ---------- Daten aus der Übersicht ----------
-const PHASEN = ['Aufmass','Planung','Kunde','Produktion','Abgeschlossen'];
+const PHASEN = ['Planung','Produktion','Montage','Verrechnen','Abgeschlossen'];
+// Phasen neu seit 03.12. (Wunsch Mathias: + Montage, Verrechnen; Aufmass gehört zur Planung, Kunde entfällt). Gespeichert im Feld `ph` (Index in PHASEN);
+// `phase` (alte Nummern 0 Aufmass, 1 Planung, 2 Kunde, 3 Produktion, 4 Abgeschlossen) wird mitgeschrieben, damit ältere Geräte/Seiten weiter passen.
+const PH_ALT = [0, 0, 0, 1, 4], PH_ZURUECK = [1, 3, 3, 3, 4];
+function phWert(r){
+  if (!r) return null;
+  if (r.ph != null && r.ph !== '') return Math.max(0, Math.min(4, +r.ph || 0));
+  if (r.phase != null && r.phase !== '') return PH_ALT[Math.max(0, Math.min(4, +r.phase || 0))];
+  return null;
+}
+const phSetzen = i => ({ph:i, phase:PH_ZURUECK[i]});
+// Werkstatt (persönlicher Login, Gruppe werkstatt) sieht nur Aufträge in Produktion (Wunsch Mathias 03.12.)
+const PRODUKTION = 1;
+const nurProduktion = () => { const i = ICH(); return !!(i && !i.not && i.gruppe === 'werkstatt'); };
+const inProduktion = a => !a.archiv && ((a.pos || []).length ? a.pos.some(q => posPhase(q) === PRODUKTION) : phase(a) === PRODUKTION);
+const sichtbar = liste => nurProduktion() ? liste.filter(inProduktion) : liste;
 // ---------- Positionen (Wunsch Mathias 30.11.: je Auftrag mehrere Möbel/Räume mit eigener 3D-Ansicht, Plänen, CNC-Check, Aufmass und Phase) ----------
 // Gespeichert in uebersicht/auftraege.json: auftraege[nr].pos = {id: {id, nr, titel, phase, schluessel, zu, erstellt, zeit, weg}}, auftraege[nr].zu.
 // Jede Position hat einen Schlüssel «<Auftrag>-<Pos.>» (z. B. 26399-2): 3D-Ansicht und Pläne liegen auf Pages unter diesem Schlüssel.
@@ -109,11 +124,10 @@ const hatInhalt = d => !!(d && (d.job || d.run || d.tu || d.pa || d.ra || ((PLAE
 function phase(a){
   const ps = a && a.pos && a.pos.length ? a.pos : null;
   if (ps) return Math.min(...ps.map(p => posPhase(p)));
-  if (a.m && a.m.phase != null && a.m.phase !== '') return Math.max(0, Math.min(4, +a.m.phase));
-  if (a.archiv) return 4;
-  return a.job ? 1 : 0;
+  const w = phWert(a.m); if (w != null) return w;
+  return a.archiv ? 4 : 0;
 }
-function posPhase(p){ if (p.phase != null && p.phase !== '') return Math.max(0, Math.min(4, +p.phase)); return p.daten && p.daten.job ? 1 : 0; }
+function posPhase(p){ const w = phWert(p); return w == null ? 0 : w; }
 // Aufträge der Übersicht + Positionen: Einträge unter Schlüsseln eines Auftrags («<nr>-…», Positions- und Zuordnungs-Schlüssel) werden ihm
 // zugeordnet und nicht als eigener Auftrag gezeigt. a.pos[] = {…, key, daten}, a.ohne = Daten «Ohne Position», a.frei = nicht zugeordnete Inhalte.
 function auftraege(){
@@ -289,7 +303,7 @@ async function fernLaden(){
 // ---------- Übersicht: nur aktuelle Aufträge ----------
 let SUCHE = {uebersicht:'', auftraege:'', tickets:''};
 function seiteUebersicht(){
-  const liste = auftraege().filter(a => !a.archiv && phase(a) < 4);
+  const liste = sichtbar(auftraege().filter(a => !a.archiv && phase(a) < 4));
   const q = SUCHE.uebersicht.toLowerCase();
   $('#b-app').innerHTML = `<div class="bw">
   ${seitenkopf('Übersicht', 'Aktuelle Aufträge', `${W.hatScanner() ? '<button class="knopf" type="button" data-a="scannen">Etikett scannen</button>' : ''}<button class="knopf leer" type="button" data-a="auftrag-neu">+ Auftrag</button>`)}
@@ -323,7 +337,7 @@ function auftrSortieren(liste){
 const sortKnopf = (k, t) => { const an = AUFTR_SORT.k === k; return `<button type="button" class="sortknopf${an ? ' an' : ''}" data-a="auftr-sort" data-k="${k}" aria-label="Sortieren nach ${t}">${t}<span aria-hidden="true">${an ? (AUFTR_SORT.r > 0 ? ' ▲' : ' ▼') : ''}</span></button>`; };
 const sortKopf = (k, t) => `<th aria-sort="${AUFTR_SORT.k === k ? (AUFTR_SORT.r > 0 ? 'ascending' : 'descending') : 'none'}">${sortKnopf(k, t)}</th>`;
 function seiteAuftraege(){
-  const liste = auftrSortieren(auftraege().filter(a => AUFTR_FILTER === 'alle' ? true : AUFTR_FILTER === 'archiv' ? a.archiv : !a.archiv));
+  const liste = auftrSortieren(sichtbar(auftraege()).filter(a => AUFTR_FILTER === 'alle' ? true : AUFTR_FILTER === 'archiv' ? a.archiv : !a.archiv));
   const q = SUCHE.auftraege.toLowerCase();
   $('#b-app').innerHTML = `<div class="bw">
   ${seitenkopf('Aufträge', 'Alle Aufträge', '<button class="knopf" type="button" data-a="auftrag-neu">+ Auftrag</button>')}
@@ -332,7 +346,7 @@ function seiteAuftraege(){
     <input class="eingabe suche" type="search" placeholder="Suchen: Nr., Objekt, Kunde" data-suche="auftraege" value="${esc(SUCHE.auftraege)}" aria-label="Aufträge suchen">
   </div>
   <label class="sortwahl klein">Sortieren <select class="eingabe" data-auftr-sort aria-label="Aufträge sortieren">${Object.entries(AUFTR_SPALTEN).flatMap(([k, t]) => [1, -1].map(r =>
-    `<option value="${k}|${r}" ${AUFTR_SORT.k === k && AUFTR_SORT.r === r ? 'selected' : ''}>${t} ${k === 'phase' ? (r > 0 ? '(Aufmass zuerst)' : '(Abgeschlossen zuerst)') : k === 'nr' ? (r > 0 ? '(aufsteigend)' : '(absteigend)') : (r > 0 ? 'A–Z' : 'Z–A')}</option>`)).join('')}</select></label>
+    `<option value="${k}|${r}" ${AUFTR_SORT.k === k && AUFTR_SORT.r === r ? 'selected' : ''}>${t} ${k === 'phase' ? (r > 0 ? '(Planung zuerst)' : '(Abgeschlossen zuerst)') : k === 'nr' ? (r > 0 ? '(aufsteigend)' : '(absteigend)') : (r > 0 ? 'A–Z' : 'Z–A')}</option>`)).join('')}</select></label>
   <div class="tw"><table class="tabelle mkarten"><thead><tr>${sortKopf('nr', 'Nr.')}<th>${sortKnopf('titel', 'Objekt')} / ${sortKnopf('kunde', 'Kunde')}</th>${sortKopf('pl', 'Projektleitung')}${sortKopf('phase', 'Phase')}<th>Stand</th><th></th></tr></thead>
     <tbody id="b-liste">${liste.map(a => { const txt = (a.nr + ' ' + a.titel + ' ' + a.kunde + ' ' + pl(a)).toLowerCase();
       return `<tr class="klickbar" data-href="#/auftrag/${esc(encodeURIComponent(a.nr))}" data-text="${esc(txt)}" ${q && !txt.includes(q) ? 'hidden' : ''}>
@@ -1211,13 +1225,13 @@ async function betaSync(){
 // alle Positions-Einträge des Auftrags (auch gelöschte), Phase setzen: wert = neue Phase (null = unverändert), nurVon = nur Positionen mit dieser Phase
 function posAlle(a, wert, nurVon){
   const alle = JSON.parse(JSON.stringify((a.m && a.m.pos) || {})), z = jetztIso();
-  if (wert != null) Object.values(alle).forEach(p => { if (p && !p.weg && (nurVon == null || (+p.phase || 0) === nurVon)) { p.phase = wert; p.zeit = z; } });
+  if (wert != null) Object.values(alle).forEach(p => { if (p && !p.weg && (nurVon == null || posPhase(p) === nurVon)) { Object.assign(p, phSetzen(wert)); p.zeit = z; } });
   return alle;
 }
 function abschliessen(a){
   const n = (a.pos || []).length;
   if (!confirm(`Auftrag ${a.nr} abschliessen und archivieren?${n ? `\nAlle ${n} Positionen werden abgeschlossen.` : ''}\nEr verschwindet aus der Übersicht und bei der Werkstatt; unter Aufträge → Archiv bleibt er erhalten.`)) return;
-  W.speichereUeb(a.nr, Object.assign({phase:4, archiv:true, titel:a.titel, kunde:a.kunde}, n ? {pos:posAlle(a, 4)} : {}), true);
+  W.speichereUeb(a.nr, Object.assign(phSetzen(4), {archiv:true, titel:a.titel, kunde:a.kunde}, n ? {pos:posAlle(a, 4)} : {}), true);
   toast('Abgeschlossen und archiviert – zu finden unter Aufträge → Archiv.'); location.hash = '#/auftraege';
 }
 function posFenster(a, q){
@@ -1253,16 +1267,16 @@ const AKTION = {
     const a = auftrag(el.dataset.nr), i = +el.dataset.wert, n = (a.pos || []).length;
     if (i === 4) return abschliessen(a);
     if (n) { if (!confirm(`Alle ${n} Positionen auf «${PHASEN[i]}» setzen?`)) return; W.speichereUeb(a.nr, {pos:posAlle(a, i)}); }
-    else W.speichereUeb(a.nr, {phase:i});
+    else W.speichereUeb(a.nr, phSetzen(i));
     toast(`Phase «${PHASEN[i]}» gesetzt.`);
   },
   archiv(el){
     const a = auftrag(el.dataset.nr);
     if (!a.archiv) { if (!confirm(`Auftrag ${a.nr} archivieren?\nEr verschwindet aus der Übersicht und bei der Werkstatt; unter Aufträge → Archiv bleibt er erhalten.`)) return;
       W.speichereUeb(a.nr, {archiv:true, titel:a.titel, kunde:a.kunde}, true); toast('Archiviert – zu finden unter Aufträge → Archiv.'); location.hash = '#/auftraege'; return; }
-    // wieder aktiv: abgeschlossene Phase zurück auf Produktion, sonst bliebe der Auftrag aus der Übersicht ausgeblendet
+    // wieder aktiv: abgeschlossene Phase zurück auf Verrechnen, sonst bliebe der Auftrag aus der Übersicht ausgeblendet
     const aend = {archiv:false, titel:a.titel, kunde:a.kunde};
-    if ((a.pos || []).length) aend.pos = posAlle(a, 3, 4); else if (phase(a) === 4) aend.phase = 3;
+    if ((a.pos || []).length) aend.pos = posAlle(a, 3, 4); else if (phase(a) === 4) Object.assign(aend, phSetzen(3));
     W.speichereUeb(a.nr, aend, true); toast('Wieder aktiv.');
   },
   'pos-neu'(el){ posFenster(auftrag(el.dataset.nr), null); },
@@ -1271,10 +1285,10 @@ const AKTION = {
   'pos-phase'(el){
     const a = auftrag(el.dataset.nr), q = (a.pos || []).find(x => x.id === el.dataset.id), i = +el.dataset.wert; if (!q) return;
     const alle = posAlle(a, null); const rec = alle[q.id] || {id:q.id, nr:q.nr, titel:q.titel || '', schluessel:q.key, erstellt:jetztIso()};
-    alle[rec.id] = Object.assign({}, rec, {phase:i, zeit:jetztIso()});
-    const offen = Object.values(alle).filter(x => x && !x.weg && (+x.phase || 0) < 4).length;
+    alle[rec.id] = Object.assign({}, rec, phSetzen(i), {zeit:jetztIso()});
+    const offen = Object.values(alle).filter(x => x && !x.weg && posPhase(x) < 4).length;
     if (i === 4 && !offen && confirm(`Alle Positionen sind abgeschlossen. Auftrag ${a.nr} abschliessen und archivieren?`)) {
-      W.speichereUeb(a.nr, {pos:alle, phase:4, archiv:true, titel:a.titel, kunde:a.kunde}, true); toast('Auftrag abgeschlossen und archiviert.'); location.hash = '#/auftraege'; return;
+      W.speichereUeb(a.nr, Object.assign({pos:alle}, phSetzen(4), {archiv:true, titel:a.titel, kunde:a.kunde}), true); toast('Auftrag abgeschlossen und archiviert.'); location.hash = '#/auftraege'; return;
     }
     W.speichereUeb(a.nr, {pos:alle, titel:a.titel, kunde:a.kunde}); toast(`Position ${q.nr}: «${PHASEN[i]}».`);
   },
@@ -1409,7 +1423,7 @@ async function absenden(ev){
       for (let i = 2; besetzt.has(schluessel) && !(alt && !leer); i++) schluessel = `${a.nr}-${posnr}-${i}`;
 
       const id = alt && !alt.verwaist ? alt.id : neueId();
-      posSpeichern(a, {id, nr:posnr, titel:(d.titel || '').trim(), schluessel, phase:alt ? alt.phase ?? null : 0, erstellt:(alt && alt.erstellt) || jetztIso()});
+      posSpeichern(a, {id, nr:posnr, titel:(d.titel || '').trim(), schluessel, ...(alt ? {phase:alt.phase ?? null, ph:alt.ph ?? null} : phSetzen(0)), erstellt:(alt && alt.erstellt) || jetztIso()});
       modalZu(); toast(alt ? 'Position gespeichert.' : `Position ${posnr} angelegt.`);
       location.hash = `#/auftrag/${encodeURIComponent(a.nr)}/${encodeURIComponent(id)}`;
       if (alt) render(false);
