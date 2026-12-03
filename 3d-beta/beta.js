@@ -308,8 +308,22 @@ function seiteUebersicht(){
 
 // ---------- Aufträge (Liste, Archiv) ----------
 let AUFTR_FILTER = 'aktiv';
+// Sortieren per Klick auf die Spaltenüberschrift (Wunsch Mathias 03.12.), gemerkt auf dem Gerät; 2. Klick = andere Richtung
+const AUFTR_SPALTEN = {nr:'Nr.', titel:'Objekt', kunde:'Kunde', pl:'Projektleitung', phase:'Phase'};
+let AUFTR_SORT = ls.json('beta-auftr-sort', {k:'nr', r:-1});
+function auftrSortieren(liste){
+  const {k, r} = AUFTR_SPALTEN[AUFTR_SORT.k] ? AUFTR_SORT : {k:'nr', r:-1}, txt = (x, y) => String(x || '').localeCompare(String(y || ''), 'de', {numeric:true, sensitivity:'base'});
+  const wert = a => k === 'phase' ? (a.archiv ? 5 : phase(a)) : k === 'pl' ? pl(a) : a[k];
+  return liste.slice().sort((x, y) => {
+    const vx = wert(x), vy = wert(y), lx = vx === '' || vx == null, ly = vy === '' || vy == null;
+    if (lx !== ly) return lx ? 1 : -1;                     // leere Werte immer ans Ende
+    return (k === 'phase' ? vx - vy : txt(vx, vy)) * r || txt(y.nr, x.nr);
+  });
+}
+const sortKnopf = (k, t) => { const an = AUFTR_SORT.k === k; return `<button type="button" class="sortknopf${an ? ' an' : ''}" data-a="auftr-sort" data-k="${k}" aria-label="Sortieren nach ${t}">${t}<span aria-hidden="true">${an ? (AUFTR_SORT.r > 0 ? ' ▲' : ' ▼') : ''}</span></button>`; };
+const sortKopf = (k, t) => `<th aria-sort="${AUFTR_SORT.k === k ? (AUFTR_SORT.r > 0 ? 'ascending' : 'descending') : 'none'}">${sortKnopf(k, t)}</th>`;
 function seiteAuftraege(){
-  const liste = auftraege().filter(a => AUFTR_FILTER === 'alle' ? true : AUFTR_FILTER === 'archiv' ? a.archiv : !a.archiv);
+  const liste = auftrSortieren(auftraege().filter(a => AUFTR_FILTER === 'alle' ? true : AUFTR_FILTER === 'archiv' ? a.archiv : !a.archiv));
   const q = SUCHE.auftraege.toLowerCase();
   $('#b-app').innerHTML = `<div class="bw">
   ${seitenkopf('Aufträge', 'Alle Aufträge', '<button class="knopf" type="button" data-a="auftrag-neu">+ Auftrag</button>')}
@@ -317,7 +331,9 @@ function seiteAuftraege(){
     <div class="filter">${[['aktiv','Aktiv'],['archiv','Archiv'],['alle','Alle']].map(f => `<button type="button" class="${AUFTR_FILTER === f[0] ? 'an' : ''}" data-a="auftr-filter" data-wert="${f[0]}">${f[1]}</button>`).join('')}</div>
     <input class="eingabe suche" type="search" placeholder="Suchen: Nr., Objekt, Kunde" data-suche="auftraege" value="${esc(SUCHE.auftraege)}" aria-label="Aufträge suchen">
   </div>
-  <div class="tw"><table class="tabelle mkarten"><thead><tr><th>Nr.</th><th>Objekt / Kunde</th><th>Projektleitung</th><th>Phase</th><th>Stand</th><th></th></tr></thead>
+  <label class="sortwahl klein">Sortieren <select class="eingabe" data-auftr-sort aria-label="Aufträge sortieren">${Object.entries(AUFTR_SPALTEN).flatMap(([k, t]) => [1, -1].map(r =>
+    `<option value="${k}|${r}" ${AUFTR_SORT.k === k && AUFTR_SORT.r === r ? 'selected' : ''}>${t} ${k === 'phase' ? (r > 0 ? '(Aufmass zuerst)' : '(Abgeschlossen zuerst)') : k === 'nr' ? (r > 0 ? '(aufsteigend)' : '(absteigend)') : (r > 0 ? 'A–Z' : 'Z–A')}</option>`)).join('')}</select></label>
+  <div class="tw"><table class="tabelle mkarten"><thead><tr>${sortKopf('nr', 'Nr.')}<th>${sortKnopf('titel', 'Objekt')} / ${sortKnopf('kunde', 'Kunde')}</th>${sortKopf('pl', 'Projektleitung')}${sortKopf('phase', 'Phase')}<th>Stand</th><th></th></tr></thead>
     <tbody id="b-liste">${liste.map(a => { const txt = (a.nr + ' ' + a.titel + ' ' + a.kunde + ' ' + pl(a)).toLowerCase();
       return `<tr class="klickbar" data-href="#/auftrag/${esc(encodeURIComponent(a.nr))}" data-text="${esc(txt)}" ${q && !txt.includes(q) ? 'hidden' : ''}>
       <td class="tnr">${esc(a.nr)}</td><td class="m-haupt"><span style="color:var(--b-stark)">${esc(a.titel || '–')}</span><div class="sehrklein matt">${esc(a.kunde || '')}</div></td>
@@ -1232,6 +1248,7 @@ const AKTION = {
       <div class="modal-fuss"><button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">Anlegen und öffnen</button></div></form>`);
   },
   'auftr-filter'(el){ AUFTR_FILTER = el.dataset.wert; render(false); },
+  'auftr-sort'(el){ const k = el.dataset.k; AUFTR_SORT = {k, r:AUFTR_SORT.k === k ? -AUFTR_SORT.r : (k === 'nr' ? -1 : 1)}; ls.set('beta-auftr-sort', JSON.stringify(AUFTR_SORT)); render(false); },
   phase(el){
     const a = auftrag(el.dataset.nr), i = +el.dataset.wert, n = (a.pos || []).length;
     if (i === 4) return abschliessen(a);
@@ -1350,6 +1367,7 @@ function aenderung(ev){
   if (t.dataset.planDatei !== undefined && !darf(t)) { t.value = ''; return; }
   if (t.dataset.planDatei && t.files && t.files.length) { planHochladen(t.dataset.planDatei, [...t.files]); t.value = ''; }
   if (t.dataset.fotozahlQuelle !== undefined) { const z = $('[data-fotozahl]', t.form || root); if (z) z.textContent = t.files.length ? (t.files.length === 1 ? t.files[0].name : t.files.length + ' Fotos') : 'keine'; }
+  if (t.dataset.auftrSort !== undefined) { const [k, r] = t.value.split('|'); AUFTR_SORT = {k, r:+r}; ls.set('beta-auftr-sort', JSON.stringify(AUFTR_SORT)); render(false); return; }
   if (t.dataset.prot && t.dataset.prot !== 'q') { PROT.filter[t.dataset.prot] = t.value; vProtokoll(); return; }
   if (t.dataset.recht && recht('verwaltung') < 2) return;
   if (t.dataset.recht) {

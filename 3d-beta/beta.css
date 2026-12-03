@@ -320,12 +320,16 @@ html.beta[data-bthema="dunkel"] #beta h3{color:var(--b-akzent)}
 #beta details summary{cursor:pointer;margin:6px 0}
 #beta #upload p.hint:has(#keyDel){display:none}        /* Freischaltung steht unter Verwaltung → Gerät */
 #beta .m-nur{display:none}
+#beta .sortknopf{background:none;border:0;padding:0;font:inherit;color:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer;white-space:nowrap}
+#beta .sortknopf:hover,#beta .sortknopf.an{color:var(--b-akzent-text)}
+#beta .sortwahl{display:none}
 @media (min-width:621px){ #b-fuss{padding-right:250px} }   /* «Ticket melden» deckt die Fusszeile nicht zu */
 @media (max-width:700px){
   #beta .reiter{flex-wrap:wrap;overflow:visible}
   #beta .reiter a{padding:8px 12px 6px;font-size:15px}
   /* Tabellen als Karten: Nr. | Hauptzeile | →, Rest darunter */
   #beta .mkarten thead{display:none}
+  #beta .sortwahl{display:flex;align-items:center;gap:8px;margin:0 0 10px}#beta .sortwahl select{flex:1}
   #beta .mkarten,#beta .mkarten tbody{display:block;width:100%}
   #beta .mkarten tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:12px 14px;border-bottom:1px solid var(--b-linie)}
   #beta .mkarten td{padding:0;border:0}
