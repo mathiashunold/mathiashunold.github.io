@@ -130,7 +130,7 @@ const FUEHRUNG = ['Bodenführung', 'Wandführung'], BEFEST = ['Wand', 'Decke'], 
 const KASTEN_STAND = ['Rohbau', 'Kasten eingebaut'];
 const EINBAU = ['in der Leibung', 'Maueranschlag aussen', 'Maueranschlag innen'], SCHWELLE = ['Nullschwelle', 'mit Schwelle'], SEITENTEIL = ['links', 'rechts', 'beidseitig'];
 const KACHEL_TEXT = {[KASTEN]: 'Schiebe&shy;türkasten', [AUSSEN]: 'Haus-/<wbr>Aussentüre'};   // Umbruch an sinnvoller Stelle
-const ZAHL_F = ['meterriss', 'bodenaufbau', 'luft', 'luftH', 'insLicht', 'boden_i', 'versatz', 'boden_a'];
+const ZAHL_F = ['meterriss', 'bodenaufbau', 'luft', 'luftH', 'insLicht', 'boden_i', 'versatz', 'boden_a', 'plusB'];
 // OPK Spaceship 80 W, Wandmontage (Katalog S. 103/104): Türbreite DW = Licht W + 80; Oberkante Laufschiene 71 über Öffnung (Blatt 10 über Sturz);
 // Türhöhe DH = Montagehöhe H − 68 (Bodenführung, 7 Luft) bzw. − 69 (Wandführung); DW ≥ 580 (Dämpfer), ≤ 80 kg, Blatt ≤ 40 dick;
 // Wandabstand Blatt je Profil: 33 → 5, 47 → 29, 53 → 35, 59 → 41 mm; Laufschienen 2050 / 2500 / 3500.
@@ -320,7 +320,8 @@ function auswerten(t){
   r.blattB = r.blattH = r.schiene = r.montH = r.profil = null;
   if (t.typ === SCHIEBE_VOR) {
     const links = t.lauf === LAUF[0], frei = M[links ? 's_frei_l' : 's_frei_r'], fu = t.fuehrung || FUEHRUNG[0], decke = t.befest === 'Decke';
-    if (r.B != null) { r.blattB = r.B + OPK.plusB; tr(`Türbreite DW = ${mm(r.B)} + ${OPK.plusB} = ${mm(r.blattB)}`);
+    const plus = decke && gesetzt(t.plusB) ? +t.plusB : OPK.plusB;   // Deckenmontage: Zuschlag einstellbar (Wunsch Mathias 04.12.), sonst wie Wandmontage
+    if (r.B != null) { r.blattB = r.B + plus; tr(`Türbreite DW = ${mm(r.B)} + ${mm(plus)} = ${mm(r.blattB)}`);
       const n = 2 * r.blattB, std = OPK.schienen.find(x => x >= n); r.schiene = n;
       tr(`Laufschiene mind. = 2 × ${mm(r.blattB)} = ${mm(n)}${std ? ' → OPK ' + std : ' → länger als 3500, verbinden'}`);
       if (r.blattB < OPK.minB) r.hinweise.push(`Türbreite ${mm(r.blattB)} unter ${OPK.minB} – Dämpfer von OPK Spaceship 80 braucht mind. ${OPK.minB}`); }
@@ -579,7 +580,7 @@ function neueTuer(){
     bezug: vorher ? vorher.bezug : 'Fertigboden', meterriss: vorher ? vorher.meterriss : 1000, keinBoden: vorher ? vorher.keinBoden : false,
     bodenaufbau: vorher ? vorher.bodenaufbau : '', boden_i: vorher && vorher.boden_i != null ? vorher.boden_i : '', boden_a: vorher && vorher.boden_a != null ? vorher.boden_a : '', versatz: '', versatzR: '', seite: '', wand_l: vorher ? vorher.wand_l || '' : '', wand_r: vorher ? vorher.wand_r || '' : '', luft: vorher && vorher.luft != null ? vorher.luft : '', luftH: vorher && vorher.luftH != null ? vorher.luftH : '', insLicht: vorher && vorher.insLicht != null ? vorher.insLicht : '',
     lauf: '', fuehrung: vorher ? vorher.fuehrung || '' : '', befest: vorher ? vorher.befest || '' : '', untergrund: vorher ? vorher.untergrund || '' : '',
-    kastenStand: vorher ? vorher.kastenStand || '' : '', tdicke: vorher ? vorher.tdicke || '' : '', pprofil: vorher ? vorher.pprofil || '' : '', kastenTyp: vorher ? vorher.kastenTyp || '' : '', einbau: vorher ? vorher.einbau || '' : '', schwelleArt: vorher ? vorher.schwelleArt || '' : '',
+    kastenStand: vorher ? vorher.kastenStand || '' : '', tdicke: vorher ? vorher.tdicke || '' : '', plusB: vorher && vorher.plusB != null ? vorher.plusB : '', pprofil: vorher ? vorher.pprofil || '' : '', kastenTyp: vorher ? vorher.kastenTyp || '' : '', einbau: vorher ? vorher.einbau || '' : '', schwelleArt: vorher ? vorher.schwelleArt || '' : '',
     masse: {}, anf: [], rc: '', schloss: '', baender: '', druecker: '', schliesser: false, bodendichtung: false,
     notiz: '', fotos: [], erstellt: jetzt(), zeit: jetzt(), von: ls.get('kuerzel') || ''};
   daten.tueren.push(t); S.offen = {}; S.tuerId = t.id; S.ansicht = 'tuer'; S.aktivFeld = 'b_o'; speichern(); zeichne(); scrollTo(0, 0);
@@ -607,9 +608,10 @@ function schiebeBlock(t, r, F){   // Schiebetüre vor der Wand (OPK-Beschlag), W
     <label>Montage der Laufschiene</label>${seg('befest', BEFEST, t.befest || 'Wand', false, {Wand: 'Wandmontage', Decke: 'Deckenmontage'})}
     <div class="mbild breit">${bildSchiebe(t)}<div>
     ${decke ? massFeld(F('s_decke'), t, 'Höhe Fertigboden bis Decke (an der Laufschiene)', 'a') : massFeld(F('s_oben'), t, 'Platz über Öffnung (bis Decke/Hindernis)', 'a')}
+    ${decke ? zusatz('plusB', 'Zuschlag Türbreite (Licht + …, leer = 80)', t) : ''}
     ${massFeld(F('s_frei_l'), t, 'Freie Wand links', 'b')}${massFeld(F('s_frei_r'), t, 'Freie Wand rechts', 'c')}
     ${massFeld(F('s_vor'), t, 'Vorsprung an der Wand (Sockel, Bekleidung)')}</div></div>
-    <p class="hint">${decke ? 'Gerechnet nach <b>OPK Spaceship 80 W, Deckenmontage</b>: Türhöhe = Höhe bis Decke − 68 (7 Luft unten, Bodenführung), Türbreite = Licht + 80 (wie Wandmontage), Blatt höchstens 40 dick und 80 kg.'
+    <p class="hint">${decke ? 'Gerechnet nach <b>OPK Spaceship 80 W, Deckenmontage</b>: Türhöhe = Höhe bis Decke − 68 (7 Luft unten, Bodenführung), Türbreite = Licht + Zuschlag (einstellbar, Standard 80), Blatt höchstens 40 dick und 80 kg.'
       : 'Gerechnet nach <b>OPK Spaceship 80 W, Wandmontage</b>: Türbreite = Licht + 80, Oberkante Laufschiene 71 über der Öffnung, Türhöhe = Montagehöhe − 68 (Bodenführung) bzw. − 69 (Wandführung), Blatt höchstens 40 dick und 80 kg.'}
     Freie Wand = ab Öffnung bis zur nächsten Ecke oder zum nächsten Hindernis (Steckdose, Schalter). Vorsprung = wie weit Sockelleiste, Bekleidung oder Zarge vor der Wand stehen → ${decke ? 'Abstand der Laufschiene' : 'Wandabstandsprofil'}.</p>
     <label>Führung unten</label>${seg('fuehrung', decke ? FUEHRUNG.slice(0, 1) : FUEHRUNG, t.fuehrung || FUEHRUNG[0])}
