@@ -108,7 +108,13 @@ const phSetzen = i => ({ph:i, phase:PH_ZURUECK[i]});
 // Werkstatt (persönlicher Login, Gruppe werkstatt) sieht nur Aufträge in Produktion (Wunsch Mathias 03.12.)
 const PRODUKTION = 1;
 const nurProduktion = () => { const i = ICH(); return !!(i && !i.not && i.gruppe === 'werkstatt'); };
-const inProduktion = a => !a.archiv && ((a.pos || []).length ? a.pos.some(q => posPhase(q) === PRODUKTION) : phase(a) === PRODUKTION);
+// Ohne Upload-Schlüssel kennt das Gerät die Phasen nicht → veröffentlichte Liste aus archiv.json (Workflow, verschlüsselt); fehlt sie, kein Filter.
+function inProduktion(a){
+  if (a.archiv) return false;
+  const liste = !W.S().token && W.produktion ? W.produktion() : null;
+  if (!W.S().token) return !liste || liste.includes(String(a.nr)) || (a.pos || []).some(q => liste.includes(String(q.key)));
+  return (a.pos || []).length ? a.pos.some(q => posPhase(q) === PRODUKTION) : phase(a) === PRODUKTION;
+}
 const sichtbar = liste => nurProduktion() ? liste.filter(inProduktion) : liste;
 // ---------- Positionen (Wunsch Mathias 30.11.: je Auftrag mehrere Möbel/Räume mit eigener 3D-Ansicht, Plänen, CNC-Check, Aufmass und Phase) ----------
 // Gespeichert in uebersicht/auftraege.json: auftraege[nr].pos = {id: {id, nr, titel, phase, schluessel, zu, erstellt, zeit, weg}}, auftraege[nr].zu.
@@ -125,9 +131,11 @@ function phase(a){
   const ps = a && a.pos && a.pos.length ? a.pos : null;
   if (ps) return Math.min(...ps.map(p => posPhase(p)));
   const w = phWert(a.m); if (w != null) return w;
-  return a.archiv ? 4 : 0;
+  return a.archiv ? 4 : laut(a.nr);
 }
-function posPhase(p){ const w = phWert(p); return w == null ? 0 : w; }
+function posPhase(p){ const w = phWert(p); return w == null ? laut(p.key) : w; }
+// Gerät ohne Upload-Schlüssel: Phase nur aus der veröffentlichten Werkstatt-Liste bekannt (in Produktion oder nicht)
+function laut(key){ const l = W && !W.S().token && W.produktion ? W.produktion() : null; return l && key != null && l.includes(String(key)) ? PRODUKTION : 0; }
 // Aufträge der Übersicht + Positionen: Einträge unter Schlüsseln eines Auftrags («<nr>-…», Positions- und Zuordnungs-Schlüssel) werden ihm
 // zugeordnet und nicht als eigener Auftrag gezeigt. a.pos[] = {…, key, daten}, a.ohne = Daten «Ohne Position», a.frei = nicht zugeordnete Inhalte.
 function auftraege(){
@@ -1266,8 +1274,8 @@ const AKTION = {
   phase(el){
     const a = auftrag(el.dataset.nr), i = +el.dataset.wert, n = (a.pos || []).length;
     if (i === 4) return abschliessen(a);
-    if (n) { if (!confirm(`Alle ${n} Positionen auf «${PHASEN[i]}» setzen?`)) return; W.speichereUeb(a.nr, {pos:posAlle(a, i)}); }
-    else W.speichereUeb(a.nr, phSetzen(i));
+    if (n) { if (!confirm(`Alle ${n} Positionen auf «${PHASEN[i]}» setzen?`)) return; W.speichereUeb(a.nr, {pos:posAlle(a, i)}, true); }
+    else W.speichereUeb(a.nr, phSetzen(i), true);   // true: Werkstatt-Liste (archiv.json) neu schreiben lassen
     toast(`Phase «${PHASEN[i]}» gesetzt.`);
   },
   archiv(el){
@@ -1290,7 +1298,7 @@ const AKTION = {
     if (i === 4 && !offen && confirm(`Alle Positionen sind abgeschlossen. Auftrag ${a.nr} abschliessen und archivieren?`)) {
       W.speichereUeb(a.nr, Object.assign({pos:alle}, phSetzen(4), {archiv:true, titel:a.titel, kunde:a.kunde}), true); toast('Auftrag abgeschlossen und archiviert.'); location.hash = '#/auftraege'; return;
     }
-    W.speichereUeb(a.nr, {pos:alle, titel:a.titel, kunde:a.kunde}); toast(`Position ${q.nr}: «${PHASEN[i]}».`);
+    W.speichereUeb(a.nr, {pos:alle, titel:a.titel, kunde:a.kunde}, true); toast(`Position ${q.nr}: «${PHASEN[i]}».`);
   },
   'pos-weg'(el){
     const a = auftrag(el.dataset.nr), q = (a.pos || []).find(x => x.id === el.dataset.id); if (!q) return;
