@@ -134,7 +134,13 @@ const ZAHL_F = ['meterriss', 'bodenaufbau', 'luft', 'luftH', 'insLicht', 'boden_
 // OPK Spaceship 80 W, Wandmontage (Katalog S. 103/104): Türbreite DW = Licht W + 80; Oberkante Laufschiene 71 über Öffnung (Blatt 10 über Sturz);
 // Türhöhe DH = Montagehöhe H − 68 (Bodenführung, 7 Luft) bzw. − 69 (Wandführung); DW ≥ 580 (Dämpfer), ≤ 80 kg, Blatt ≤ 40 dick;
 // Wandabstand Blatt je Profil: 33 → 5, 47 → 29, 53 → 35, 59 → 41 mm; Laufschienen 2050 / 2500 / 3500.
-const OPK = {plusB: 80, ueberSturz: 71, minusH: {'Bodenführung': 68, 'Wandführung': 69}, minB: 580, profile: [[33, 5], [47, 29], [53, 35], [59, 41]], schienen: [2050, 2500, 3500]};   // Zusatzfelder mit Zahl
+const OPK = {plusB: 80, ueberSturz: 71, minusH: {'Bodenführung': 68, 'Wandführung': 69}, minB: 580, profile: [[33, 5], [47, 29], [53, 35], [59, 41]], schienen: [2050, 2500, 3500],
+  // Deckenmontage (S. 79): DH = H − 68, H = Fertigboden bis Decke, 7 Luft unten, Profil 33/34; Überdeckung wie Wandmontage angenommen (+80)
+  decke: 68,
+  // Standard Pocket (S. 91): DW = W + 40, Tasche W1 = W + ≥ 60, G = W + W1, Laufschiene L = G − 30, DH = H − 83 (Profil 55) / − 83,5 (Profil 38), 9 Luft unten;
+  // Türdicke A → Luft je Seite B, Schlitz C: 35 → 10/55, 40 → 7,5/55, 45 → 7,5/60
+  pocket: {plusB: 40, tasche: 60, schiene: 30, minusH: {'55': 83, '38': 83.5}, dicke: {'35': [10, 55], '40': [7.5, 55], '45': [7.5, 60]}}};
+const POCKET_PROFIL = ['55', '38'], TUERDICKE = ['35', '40', '45'];   // Zusatzfelder mit Zahl
 const artText = t => [t.typ, schiebeTyp(t.typ) ? '' : t.einschlag, schiebeTyp(t.typ) ? t.lauf : t.anschlag,
   t.seite && t.typ !== KASTEN && (schiebeTyp(t.typ) ? 'montiert ' : 'Anschlag ') + t.seite].filter(Boolean).join(', ');
 const EINSCHLAG = ['stumpf', 'mit Überschlag'];
@@ -149,8 +155,8 @@ const MASSE = [
   {k:'w_l', t:'Wand links', g:'w'}, {k:'w_r', t:'Wand rechts', g:'w'},
   {k:'d_b', t:'Durchgang Breite', g:'opt'}, {k:'d_h', t:'Durchgang Höhe', g:'opt'}, 
   {k:'rb_l', t:'Rahmendicke links', g:'rb'}, {k:'rb_r', t:'Rahmendicke rechts', g:'rb'}, {k:'rb_o', t:'Rahmendicke oben', g:'rb'},
-  {k:'s_oben', t:'Platz über Öffnung', g:'s'}, {k:'s_frei_l', t:'Freie Wand links', g:'s'}, {k:'s_frei_r', t:'Freie Wand rechts', g:'s'}, {k:'s_vor', t:'Vorsprung an der Wand', g:'s'},
-  {k:'k_wf', t:'Wandstärke fertig', g:'k'}, {k:'k_t', t:'Schlitzbreite Kasten', g:'k'}, {k:'k_b', t:'Kastenlänge', g:'k'},
+  {k:'s_decke', t:'Höhe bis Decke', g:'s'}, {k:'s_oben', t:'Platz über Öffnung', g:'s'}, {k:'s_frei_l', t:'Freie Wand links', g:'s'}, {k:'s_frei_r', t:'Freie Wand rechts', g:'s'}, {k:'s_vor', t:'Vorsprung an der Wand', g:'s'},
+  {k:'k_wf', t:'Wandstärke fertig', g:'k'}, {k:'k_t', t:'Schlitzbreite Tasche', g:'k'}, {k:'k_b', t:'Taschenlänge', g:'k'},
   {k:'a_anschlag', t:'Maueranschlag Tiefe', g:'a'}, {k:'a_schwelle', t:'Schwellenhöhe', g:'a'},
 ];
 
@@ -318,17 +324,38 @@ function auswerten(t){
       const n = 2 * r.blattB, std = OPK.schienen.find(x => x >= n); r.schiene = n;
       tr(`Laufschiene mind. = 2 × ${mm(r.blattB)} = ${mm(n)}${std ? ' → OPK ' + std : ' → länger als 3500, verbinden'}`);
       if (r.blattB < OPK.minB) r.hinweise.push(`Türbreite ${mm(r.blattB)} unter ${OPK.minB} – Dämpfer von OPK Spaceship 80 braucht mind. ${OPK.minB}`); }
-    if (r.H != null && !decke) { r.montH = r.H + OPK.ueberSturz; r.blattH = r.montH - OPK.minusH[fu];
+    if (decke) {   // Deckenmontage: Laufschiene an der Decke, Türhöhe ab Deckenhöhe
+      if (gesetzt(M.s_decke)) { r.montH = +M.s_decke; r.blattH = r.montH - OPK.decke; tr(`Türhöhe DH = ${mm(r.montH)} − ${OPK.decke} = ${mm(r.blattH)}`);
+        if (r.H != null && r.blattH + 7 < r.H + 10) r.hinweise.push(`Oberkante Türe ${mm(r.blattH + 7)} (Türhöhe + 7 Luft) liegt weniger als 10 mm über der Öffnung ${mm(r.H)} – Türe überdeckt oben zu wenig`); }
+      if (fu === 'Wandführung') r.hinweise.push('Deckenmontage: im OPK-Katalog nur mit Bodenführung (7 mm Luft)');
+    } else if (r.H != null) { r.montH = r.H + OPK.ueberSturz; r.blattH = r.montH - OPK.minusH[fu];
       tr(`Oberkante Laufschiene = ${mm(r.H)} + ${OPK.ueberSturz} = ${mm(r.montH)}`); tr(`Türhöhe DH = ${mm(r.montH)} − ${OPK.minusH[fu]} = ${mm(r.blattH)}`); }
-    if (gesetzt(M.s_vor)) { const v = gesetzt(M.s_vor) ? +M.s_vor : 0, pr = OPK.profile.find(([, a]) => a >= v + 5);
-      r.profil = pr ? `Profil ${pr[0]} (Blatt ${pr[1]} mm ab Wand)` : 'grösser als Profil 59 – Distanzleiste nötig'; tr(`Wandabstand: Vorsprung ${mm(v)} → ${r.profil}`); }
-    if (decke) r.hinweise.push('Deckenmontage: Formeln hier gelten für Wandmontage – Türhöhe nach OPK-Katalog (Deckenmontage) rechnen');
-    else if (gesetzt(M.s_oben) && +M.s_oben < OPK.ueberSturz) r.hinweise.push(`Platz über Öffnung ${mm(M.s_oben)} – OPK Wandmontage braucht mind. ${OPK.ueberSturz} mm`);
+    if (gesetzt(M.s_vor)) { const v = +M.s_vor;
+      if (decke) { r.profil = `Blatt mind. ${mm(v + 5)} ab Wand (Laufschiene entsprechend setzen)`; tr(`Wandabstand: Vorsprung ${mm(v)} + 5 = ${mm(v + 5)}`); }
+      else { const pr = OPK.profile.find(([, a]) => a >= v + 5);
+        r.profil = pr ? `Profil ${pr[0]} (Blatt ${pr[1]} mm ab Wand)` : 'grösser als Profil 59 – Distanzleiste nötig'; tr(`Wandabstand: Vorsprung ${mm(v)} → ${r.profil}`); } }
+    if (!decke && gesetzt(M.s_oben) && +M.s_oben < OPK.ueberSturz) r.hinweise.push(`Platz über Öffnung ${mm(M.s_oben)} – OPK Wandmontage braucht mind. ${OPK.ueberSturz} mm`);
     if (t.lauf && r.blattB != null && gesetzt(frei) && +frei < r.blattB) r.hinweise.push(`Freie Wand ${links ? 'links' : 'rechts'} ${mm(frei)} kleiner als Türbreite ${mm(r.blattB)} – Türe öffnet nicht ganz`);
-    if (!gesetzt(M.s_oben)) r.fehlt.push('Platz über Öffnung');
+    if (decke ? !gesetzt(M.s_decke) : !gesetzt(M.s_oben)) r.fehlt.push(decke ? 'Höhe bis Decke' : 'Platz über Öffnung');
     if (t.lauf && !gesetzt(frei)) r.fehlt.push('Freie Wand ' + (links ? 'links' : 'rechts'));
   }
-  if (t.typ === KASTEN && !t.kastenStand) r.fehlt.push('Rohbau/Kasten eingebaut');
+  r.tasche = r.gesamt = null;
+  if (t.typ === KASTEN) {   // OPK Spaceship 80 W Standard Pocket
+    const P = OPK.pocket, pr = t.pprofil || POCKET_PROFIL[0], [luft, schlitz] = P.dicke[t.tdicke || '40'], roh = t.kastenStand !== KASTEN_STAND[1];
+    if (r.B != null) {
+      if (roh) { r.gesamt = r.B; const w = (r.B - P.tasche) / 2; r.licht = w; tr(`Lichtbreite max. W = (${mm(r.B)} − ${P.tasche}) / 2 = ${mm(w)}`); }
+      const w = roh ? r.licht : r.B;
+      r.blattB = w + P.plusB; tr(`Türbreite DW = ${mm(w)} + ${P.plusB} = ${mm(r.blattB)}`);
+      if (!roh) { r.tasche = gesetzt(M.k_b) ? +M.k_b : w + P.tasche; r.gesamt = w + r.tasche;
+        tr(`${gesetzt(M.k_b) ? 'Tasche (gemessen)' : 'Tasche mind. W1 = ' + mm(w) + ' + ' + P.tasche} = ${mm(r.tasche)}`);
+        if (gesetzt(M.k_b) && +M.k_b < w + P.tasche) r.hinweise.push(`Tasche ${mm(M.k_b)} zu kurz – OPK braucht mind. Licht + ${P.tasche} = ${mm(w + P.tasche)}`); }
+      r.schiene = r.gesamt - P.schiene; tr(`Laufschiene L = ${mm(r.gesamt)} − ${P.schiene} = ${mm(r.schiene)}`);
+      if (r.blattB < OPK.minB) r.hinweise.push(`Türbreite ${mm(r.blattB)} unter ${OPK.minB} – Dämpfer von OPK Pocket braucht mind. ${OPK.minB}`); }
+    if (r.H != null) { r.montH = r.H; r.blattH = r.H - P.minusH[pr]; tr(`Türhöhe DH = ${mm(r.H)} − ${String(P.minusH[pr]).replace('.', ',')} = ${mm(r.blattH)}`); }
+    r.profil = `Profil ${pr}, Türdicke ${t.tdicke || '40'}: Luft je Seite ${String(luft).replace('.', ',')}, Schlitz ${schlitz}`; tr(`Schlitz in der Wand = ${schlitz}`);
+    if (!roh && gesetzt(M.k_t) && +M.k_t < schlitz) r.hinweise.push(`Schlitz ${mm(M.k_t)} schmaler als ${schlitz} (OPK bei Türdicke ${t.tdicke || '40'})`);
+    if (!t.kastenStand) r.fehlt.push('Rohbau/Tasche eingebaut');
+  }
   if (t.typ === AUSSEN && t.schwelleArt === 'mit Schwelle') {
     if (!gesetzt(M.a_schwelle)) r.fehlt.push('Schwellenhöhe'); else if (+M.a_schwelle > 25) r.hinweise.push(`Schwelle ${mm(M.a_schwelle)} mm – über 25 mm nicht hindernisfrei (SIA 500)`); }
   if (t.typ === AUSSEN && t.einbau && t.einbau !== EINBAU[0] && !gesetzt(M.a_anschlag)) r.fehlt.push('Maueranschlag');
@@ -420,11 +447,11 @@ function bildSchiebe(t){   // Ansicht von innen: Decke, Laufschiene, Blatt vor d
   const links = t.lauf !== LAUF[1], pf = links ? 'M112 66 H86 M92 61 L86 66 L92 71' : 'M128 66 H154 M148 61 L154 66 L148 71';
   return `<svg class="sbild" viewBox="0 0 240 128" aria-hidden="true">${WAND('M4 8 H236 V112 H150 V34 H90 V112 H4 Z')}
     <path d="M2 6 H238 M2 112 H238" stroke="currentColor" stroke-width="1.5"/>${TXT(8, 18, 'Decke / Hindernis')}
-    <rect x="${links ? 6 : 82}" y="19" width="152" height="5" fill="currentColor" opacity=".75"/>
+    <rect x="${links ? 6 : 82}" y="${t.befest === 'Decke' ? 7 : 19}" width="152" height="5" fill="currentColor" opacity=".75"/>
     <rect x="82" y="27" width="76" height="81" fill="#C58B3C" opacity=".55" stroke="currentColor" stroke-width="1"/>
     <path d="${pf}" stroke="currentColor" stroke-width="2" fill="none"/>
-    ${PF(214, 6, 214, 34)}${MK(226, 20, 'a')}${PF(4, 84, 90, 84)}${MK(30, 76, 'b')}${PF(150, 84, 236, 84)}${MK(200, 76, 'c')}
-    ${TXT(120, 124, 'Blatt: Licht + 80 · 10 über Sturz · 7 über Boden', 'middle')}</svg>`;
+    ${t.befest === 'Decke' ? PF(214, 6, 214, 112) + MK(226, 60, 'a') : PF(214, 6, 214, 34) + MK(226, 20, 'a')}${PF(4, 84, 90, 84)}${MK(30, 76, 'b')}${PF(150, 84, 236, 84)}${MK(200, 76, 'c')}
+    ${TXT(120, 124, t.befest === 'Decke' ? 'Deckenmontage: Türhöhe = Höhe bis Decke − 68' : 'Blatt: Licht + 80 · 10 über Sturz · 7 über Boden', 'middle')}</svg>`;
 }
 function bildKasten(t){   // Grundriss: Kasten in der Wand auf der Laufseite, Blatt im Schlitz
   const links = t.lauf !== LAUF[1], X = x => links ? x : 240 - x, roh = t.kastenStand !== KASTEN_STAND[1];
@@ -433,10 +460,10 @@ function bildKasten(t){   // Grundriss: Kasten in der Wand auf der Laufseite, Bl
     ${r(0, 30, 40, 26, 'fill="currentColor" opacity=".18"')}${r(200, 240, 40, 26, 'fill="currentColor" opacity=".18"')}
     ${r(30, 120, 40, 26, 'fill="currentColor" opacity=".07" stroke="currentColor" stroke-dasharray="3 2"')}
     ${roh ? '' : r(34, 128, 50, 6, 'fill="#C58B3C" stroke="currentColor" stroke-width=".8"')}
-    ${TXT(120, 12, 'aussen', 'middle')}${TXT(120, 116, 'innen', 'middle')}${TXT(X(75), 32, 'Kasten', 'middle')}
+    ${TXT(120, 12, 'aussen', 'middle')}${TXT(120, 116, 'innen', 'middle')}${TXT(X(75), 32, 'Tasche W1', 'middle')}
     ${PF(X(214), 40, X(214), 66)}${MK(X(228), 53, 'a')}
-    ${roh ? PF(X(30), 84, X(200), 84) + TXT(120, 100, 'Rohbauöffnung = Breite oben', 'middle')
-      : PF(X(75), 50, X(75), 56) + MK(X(75), 24, 'b') + PF(X(30), 84, X(120), 84) + MK(X(75), 96, 'c') + PF(X(120), 74, X(200), 74) + TXT(X(160), 70, 'Licht', 'middle')}</svg>`;
+    ${roh ? PF(X(30), 84, X(200), 84) + TXT(120, 100, 'Rohbauöffnung (Durchgang + Tasche) = Breite oben', 'middle')
+      : PF(X(100), 50, X(100), 56) + MK(X(146), 53, 'b') + PF(X(30), 84, X(120), 84) + MK(X(75), 96, 'c') + PF(X(120), 74, X(200), 74) + TXT(X(160), 70, 'Licht', 'middle')}</svg>`;
 }
 function bildAussen(t){   // waagrechter Schnitt durch die linke Leibung: Maueranschlag aussen/innen
   const e = t.einbau || EINBAU[0], an = e !== EINBAU[0], innen = e === EINBAU[2];
@@ -552,14 +579,14 @@ function neueTuer(){
     bezug: vorher ? vorher.bezug : 'Fertigboden', meterriss: vorher ? vorher.meterriss : 1000, keinBoden: vorher ? vorher.keinBoden : false,
     bodenaufbau: vorher ? vorher.bodenaufbau : '', boden_i: vorher && vorher.boden_i != null ? vorher.boden_i : '', boden_a: vorher && vorher.boden_a != null ? vorher.boden_a : '', versatz: '', versatzR: '', seite: '', wand_l: vorher ? vorher.wand_l || '' : '', wand_r: vorher ? vorher.wand_r || '' : '', luft: vorher && vorher.luft != null ? vorher.luft : '', luftH: vorher && vorher.luftH != null ? vorher.luftH : '', insLicht: vorher && vorher.insLicht != null ? vorher.insLicht : '',
     lauf: '', fuehrung: vorher ? vorher.fuehrung || '' : '', befest: vorher ? vorher.befest || '' : '', untergrund: vorher ? vorher.untergrund || '' : '',
-    kastenStand: vorher ? vorher.kastenStand || '' : '', kastenTyp: vorher ? vorher.kastenTyp || '' : '', einbau: vorher ? vorher.einbau || '' : '', schwelleArt: vorher ? vorher.schwelleArt || '' : '',
+    kastenStand: vorher ? vorher.kastenStand || '' : '', tdicke: vorher ? vorher.tdicke || '' : '', pprofil: vorher ? vorher.pprofil || '' : '', kastenTyp: vorher ? vorher.kastenTyp || '' : '', einbau: vorher ? vorher.einbau || '' : '', schwelleArt: vorher ? vorher.schwelleArt || '' : '',
     masse: {}, anf: [], rc: '', schloss: '', baender: '', druecker: '', schliesser: false, bodendichtung: false,
     notiz: '', fotos: [], erstellt: jetzt(), zeit: jetzt(), von: ls.get('kuerzel') || ''};
   daten.tueren.push(t); S.offen = {}; S.tuerId = t.id; S.ansicht = 'tuer'; S.aktivFeld = 'b_o'; speichern(); zeichne(); scrollTo(0, 0);
 }
 const aktuelleTuer = () => daten.tueren.find(t => t.id === S.tuerId);
-function seg(name, opts, wert, multi){
-  return `<div class="seg" role="group" data-seg="${name}">${opts.map(o => `<button type="button" data-v="${esc(o)}" aria-pressed="${multi ? (wert || []).includes(o) : wert === o}">${esc(o)}</button>`).join('')}</div>`;
+function seg(name, opts, wert, multi, text){
+  return `<div class="seg" role="group" data-seg="${name}">${opts.map(o => `<button type="button" data-v="${esc(o)}" aria-pressed="${multi ? (wert || []).includes(o) : wert === o}">${esc((text && text[o]) || o)}</button>`).join('')}</div>`;
 }
 const mkb = b => b ? `<i class="mk">${b}</i>` : '';
 function massFeld(m, t, titel, b){
@@ -574,23 +601,33 @@ function zusatz(f, titel, t, b){
 }
 const rechnungHtml = r => r.rechnung ? `<div class="rechnung">${r.rechnung.split(' · ').map(x => { const i = x.lastIndexOf('= '); return esc(x.slice(0, i + 2)) + '<b>' + esc(x.slice(i + 2)) + '</b>'; }).join('<br>')}</div>` : '';
 const haken = (f, text, t) => `<label class="check"><input type="checkbox" data-f="${f}" ${t[f] ? 'checked' : ''}> ${esc(text)}</label>`;
-function schiebeBlock(t, r, F){   // Schiebetüre vor der Wand (OPK-Beschlag)
-  return `<h2>Schiebetüre vor der Wand <span style="text-transform:none;letter-spacing:0">(OPK)</span></h2><div class="mbild breit">${bildSchiebe(t)}<div>
-    ${massFeld(F('s_oben'), t, 'Platz über Öffnung (bis Decke/Hindernis)', 'a')}${massFeld(F('s_frei_l'), t, 'Freie Wand links', 'b')}${massFeld(F('s_frei_r'), t, 'Freie Wand rechts', 'c')}
+function schiebeBlock(t, r, F){   // Schiebetüre vor der Wand (OPK-Beschlag), Wand- oder Deckenmontage
+  const decke = t.befest === 'Decke';
+  return `<h2>Schiebetüre vor der Wand <span style="text-transform:none;letter-spacing:0">(OPK)</span></h2>
+    <label>Montage der Laufschiene</label>${seg('befest', BEFEST, t.befest || 'Wand', false, {Wand: 'Wandmontage', Decke: 'Deckenmontage'})}
+    <div class="mbild breit">${bildSchiebe(t)}<div>
+    ${decke ? massFeld(F('s_decke'), t, 'Höhe Fertigboden bis Decke (an der Laufschiene)', 'a') : massFeld(F('s_oben'), t, 'Platz über Öffnung (bis Decke/Hindernis)', 'a')}
+    ${massFeld(F('s_frei_l'), t, 'Freie Wand links', 'b')}${massFeld(F('s_frei_r'), t, 'Freie Wand rechts', 'c')}
     ${massFeld(F('s_vor'), t, 'Vorsprung an der Wand (Sockel, Bekleidung)')}</div></div>
-    <p class="hint">Gerechnet nach <b>OPK Spaceship 80 W, Wandmontage</b>: Türbreite = Licht + 80, Oberkante Laufschiene 71 über der Öffnung, Türhöhe = Montagehöhe − 68 (Bodenführung) bzw. − 69 (Wandführung), Blatt höchstens 40 dick und 80 kg.
-    Freie Wand = ab Öffnung bis zur nächsten Ecke oder zum nächsten Hindernis (Steckdose, Schalter). Vorsprung = wie weit Sockelleiste, Bekleidung oder Zarge vor der Wand stehen → Wandabstandsprofil.</p>
-    <label>Führung unten</label>${seg('fuehrung', FUEHRUNG, t.fuehrung)}
-    <label>Laufschiene befestigt an</label>${seg('befest', BEFEST, t.befest)}
+    <p class="hint">${decke ? 'Gerechnet nach <b>OPK Spaceship 80 W, Deckenmontage</b>: Türhöhe = Höhe bis Decke − 68 (7 Luft unten, Bodenführung), Türbreite = Licht + 80 (wie Wandmontage), Blatt höchstens 40 dick und 80 kg.'
+      : 'Gerechnet nach <b>OPK Spaceship 80 W, Wandmontage</b>: Türbreite = Licht + 80, Oberkante Laufschiene 71 über der Öffnung, Türhöhe = Montagehöhe − 68 (Bodenführung) bzw. − 69 (Wandführung), Blatt höchstens 40 dick und 80 kg.'}
+    Freie Wand = ab Öffnung bis zur nächsten Ecke oder zum nächsten Hindernis (Steckdose, Schalter). Vorsprung = wie weit Sockelleiste, Bekleidung oder Zarge vor der Wand stehen → ${decke ? 'Abstand der Laufschiene' : 'Wandabstandsprofil'}.</p>
+    <label>Führung unten</label>${seg('fuehrung', decke ? FUEHRUNG.slice(0, 1) : FUEHRUNG, t.fuehrung || FUEHRUNG[0])}
     <label>Untergrund</label>${seg('untergrund', UNTERGRUND, t.untergrund)}
     ${haken('daempfungZu', 'Dämpfung beim Schliessen', t)}${haken('daempfungAuf', 'Dämpfung beim Öffnen', t)}${rechnungHtml(r)}`;
 }
-function kastenBlock(t, r, F){   // Schiebetüre in der Wand
+function kastenBlock(t, r, F){   // Schiebetüre in der Wand: OPK Spaceship 80 W Standard Pocket
   const roh = t.kastenStand !== KASTEN_STAND[1];
-  return `<h2>Schiebetürkasten</h2>${seg('kastenStand', KASTEN_STAND, t.kastenStand)}<div class="mbild breit" style="margin-top:10px">${bildKasten(t)}<div>
-    ${massFeld(F('k_wf'), t, 'Wandstärke fertig', 'a')}${roh ? '' : massFeld(F('k_t'), t, 'Schlitzbreite im Kasten', 'b') + massFeld(F('k_b'), t, 'Kastenlänge (Blatt max.)', 'c')}</div></div>
-    <label for="tKasten">Kasten (Hersteller, Typ)</label><input class="field" id="tKasten" data-f="kastenTyp" value="${esc(t.kastenTyp || '')}" placeholder="Hersteller und Typ">
-    <p class="hint">${roh ? 'Rohbau: Breite/Höhe oben = Rohbauöffnung für den Kasten, Wand = Rohbau-Wandstärke, a = Wand mit Verputz/Gips.' : 'Kasten eingebaut: Breite/Höhe oben = fertiges Lichtmass.'}</p>
+  return `<h2>Schiebetürkasten <span style="text-transform:none;letter-spacing:0">(OPK Pocket)</span></h2>
+    ${seg('kastenStand', KASTEN_STAND, t.kastenStand, false, {Rohbau: 'Rohbau', 'Kasten eingebaut': 'Tasche fertig'})}
+    <label>Türdicke</label>${seg('tdicke', TUERDICKE, t.tdicke || '40', false, {'35': '35 mm', '40': '40 mm', '45': '45 mm'})}
+    <label>Laufschienen-Profil</label>${seg('pprofil', POCKET_PROFIL, t.pprofil || '55', false, {'55': '55 (Standard)', '38': '38 (schmal)'})}
+    <div class="mbild breit" style="margin-top:10px">${bildKasten(t)}<div>
+    ${massFeld(F('k_wf'), t, 'Wandstärke fertig', 'a')}${roh ? '' : massFeld(F('k_t'), t, 'Schlitzbreite in der Tasche', 'b') + massFeld(F('k_b'), t, 'Taschenlänge (W1)', 'c')}</div></div>
+    <label for="tKasten">Bemerkung Tasche (Ständerwand, Hersteller …)</label><input class="field" id="tKasten" data-f="kastenTyp" value="${esc(t.kastenTyp || '')}" placeholder="z. B. Ständerwand Gipser">
+    <p class="hint">Gerechnet nach <b>OPK Spaceship 80 W Standard Pocket</b>: Türbreite = Licht + 40, Tasche W1 mind. Licht + 60, Laufschiene = Licht + Tasche − 30,
+    Türhöhe = H − 83 (Profil 55) bzw. − 83,5 (Profil 38), 9 Luft unten; Türdicke 35/40/45 → Schlitz 55/55/60. Höhe = Fertigboden bis Montagefläche der Laufschiene.
+    ${roh ? 'Rohbau: Breite oben = ganze Rohbauöffnung (Durchgang + Tasche).' : 'Tasche fertig: Breite oben = Lichtbreite des Durchgangs.'}</p>
     ${haken('daempfungZu', 'Dämpfung beim Schliessen', t)}${haken('daempfungAuf', 'Dämpfung beim Öffnen', t)}${rechnungHtml(r)}`;
 }
 function aussenBlock(t, F){   // Haus- und Aussentüre: Einbau, Schwelle, Seitenteil/Oberlicht
@@ -675,7 +712,7 @@ function zeichneTuer(){
   $('#app').querySelectorAll('[data-seg]').forEach(g => g.onclick = ev => {
     const b = ev.target.closest('button'); if (!b) return; const f = g.dataset.seg, v = b.dataset.v;
     if (f === 'anf') { const a = new Set(t.anf || []); a.has(v) ? a.delete(v) : a.add(v); aendern(t, {anf: [...a]}); }
-    else aendern(t, {[f]: t[f] === v && f !== 'bezug' ? '' : v});
+    else aendern(t, {[f]: t[f] === v && !['bezug', 'befest', 'fuehrung', 'tdicke', 'pprofil'].includes(f) ? '' : v});
     zeichneMitFokus();
   });
   $('#app').querySelectorAll('details[data-auf]').forEach(d => d.ontoggle = () => { S.offen[d.dataset.auf] = d.open; });
@@ -779,8 +816,8 @@ GLM.beiWert = v => {
 const SPALTEN = ['Tür', 'Raum', 'Typ', 'Einschlag', 'Anschlag', 'Lichtmass Breite', 'Höhe ab FB', 'Wandstärke max', 'Breite o/m/u', 'Höhe l/r gemessen',
   'Höhenbezug', 'Bodenaufbau', 'Bodenversatz', 'Bodenaufbau innen', 'Bodenaufbau aussen', 'Wand l/r', 'Wandverlauf l/r', 'Durchgang B', 'Durchgang H', 'Luft seitlich gesamt', 'Luft Höhe gesamt', 'Rahmen ins Licht pro Seite',
   'Rahmendicke l/r/o', 'Rahmen aussen B', 'Rahmen aussen H', 'Rahmenlicht B', 'Rahmenlicht H', 'Anforderungen', 'Schloss', 'Bänder', 'Drücker',
-  'Türschliesser', 'Bodendichtung', 'Platz über Öffnung', 'Freie Wand l/r', 'Vorsprung Wand', 'OPK Wandabstand', 'Türbreite DW', 'Türhöhe DH',
-  'Oberkante Laufschiene', 'Laufschiene mind.', 'Führung', 'Befestigung', 'Dämpfung', 'Kasten', 'Wandstärke fertig', 'Schlitzbreite / Kastenlänge', 'Einbau', 'Maueranschlag', 'Schwelle', 'Seitenteil / Oberlicht', 'Aussentüre Zusätze', 'Hinweise', 'Notiz'];
+  'Türschliesser', 'Bodendichtung', 'Platz über Öffnung', 'Freie Wand l/r', 'Vorsprung Wand', 'OPK Profil / Wandabstand', 'Türbreite DW', 'Türhöhe DH',
+  'Oberkante Laufschiene / Höhe bis Decke', 'Laufschiene', 'Führung', 'Befestigung', 'Dämpfung', 'Kasten', 'Wandstärke fertig', 'Schlitz / Tasche W1', 'Einbau', 'Maueranschlag', 'Schwelle', 'Seitenteil / Oberlicht', 'Aussentüre Zusätze', 'Hinweise', 'Notiz'];
 const leer = v => v == null || v === '' || isNaN(v) ? '' : mm(v);
 function zeile(t){
   const r = auswerten(t), M = t.masse, j = ks => ks.map(k => mm(M[k])).join(' / ');
@@ -792,9 +829,10 @@ function zeile(t){
     r.rbl != null || r.rbr != null || r.rbo != null ? mm(r.rbl) + ' / ' + mm(r.rbr) + ' / ' + mm(r.rbo) : '', leer(r.RA), leer(r.RAH), leer(r.RL), leer(r.RLH), (t.anf || []).concat(t.rc ? [t.rc] : []).join(', '), t.schloss, t.baender, t.druecker,
     t.schliesser ? 'ja' : '', t.bodendichtung ? 'ja' : '',
     sv ? leer(M.s_oben) : '', sv && (leer(M.s_frei_l) || leer(M.s_frei_r)) ? mm(M.s_frei_l) + ' / ' + mm(M.s_frei_r) : '', sv ? leer(M.s_vor) : '',
-    sv ? r.profil || '' : '', leer(r.blattB), leer(r.blattH), leer(r.montH), leer(r.schiene),
+    schiebeTyp(t.typ) ? r.profil || '' : '', leer(r.blattB), leer(r.blattH), leer(r.montH), leer(r.schiene),
     sv ? t.fuehrung || '' : '', sv ? ja(t.befest, t.untergrund) : '', schiebeTyp(t.typ) ? ja(t.daempfungZu && 'schliessen', t.daempfungAuf && 'öffnen') : '',
-    ka ? ja(t.kastenStand, t.kastenTyp) : '', ka ? leer(M.k_wf) : '', ka && (leer(M.k_t) || leer(M.k_b)) ? mm(M.k_t) + ' / ' + mm(M.k_b) : '',
+    ka ? ja('OPK Pocket', t.kastenStand === KASTEN_STAND[1] ? 'Tasche fertig' : t.kastenStand, t.kastenTyp) : '', ka ? leer(M.k_wf) : '',
+    ka ? mm(M.k_t) + ' / ' + mm(r.tasche != null ? r.tasche : M.k_b) + (r.gesamt != null ? ' (gesamt ' + mm(r.gesamt) + ')' : '') : '',
     au ? t.einbau || '' : '', au ? leer(M.a_anschlag) : '', au ? (t.schwelleArt === SCHWELLE[1] ? 'Schwelle ' + mm(M.a_schwelle) : t.schwelleArt || '') : '',
     au ? ja(t.seitenteil && 'Seitenteil ' + t.seitenteil, t.oberlicht && 'Oberlicht') : '', au ? ja(t.wetter && 'Wetterschenkel', t.motorschloss && 'Motorschloss', t.briefkasten && 'Briefeinwurf') : '',
     r.hinweise.concat(r.fehlt.length ? ['fehlt: ' + r.fehlt.join(', ')] : []).join('; '), t.notiz];
