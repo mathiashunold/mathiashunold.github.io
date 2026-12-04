@@ -393,7 +393,7 @@ const UEB = 'uebersicht/auftraege.json';
 const jetztIso = () => new Date().toISOString();
 function aufmassLokal(k){ try { return (JSON.parse(localStorage.getItem(k) || 'null') || {}).auftraege || []; } catch(e){ return []; } }
 function aufmassMischen(...listen){ const m = {}; for (const l of listen) for (const x of l || []) if (x && x.nr && (!m[x.nr] || String(x.zeit || '') > String(m[x.nr].zeit || ''))) m[x.nr] = x; return m; }
-let aufmassFern = {plan: [], tuer: []}, archivPages = [];
+let aufmassFern = {plan: [], tuer: []}, archivPages = [], produktionPages = null;
 let ueb = (() => { try { return JSON.parse(localStorage.getItem('uebersicht-auftraege') || 'null') || {v: 1, auftraege: {}}; } catch(e){ return {v: 1, auftraege: {}}; } })();
 function uebMischen(a, b){ const m = Object.assign({}, (a && a.auftraege) || {}); for (const [k, x] of Object.entries((b && b.auftraege) || {})) if (!m[k] || String(x.zeit || '') > String(m[k].zeit || '')) m[k] = x; return {v: 1, auftraege: m}; }
 function uebLokal(){ try { localStorage.setItem('uebersicht-auftraege', JSON.stringify(ueb)); } catch(e){} }
@@ -405,7 +405,7 @@ async function holeKontrolle(p){
   const j = await r.json(); return {sha: j.sha, d: JSON.parse(utf8b64(j.content))};
 }
 async function ladeUeb(){
-  try { const enc = await fetchJSON('archiv.json'); archivPages = enc ? (JSON.parse(await decrypt(enc, S.ansichtPw)).archiv || []).map(String) : []; } catch(e){ archivPages = []; }
+  try { const enc = await fetchJSON('archiv.json'), j = enc ? JSON.parse(await decrypt(enc, S.ansichtPw)) : {}; archivPages = (j.archiv || []).map(String); produktionPages = Array.isArray(j.produktion) ? j.produktion.map(String) : null; } catch(e){ archivPages = []; produktionPages = null; }
   if (S.rolle === 'planung' && S.token && navigator.onLine) { try { const f = await holeKontrolle(UEB); if (f.d) { ueb = uebMischen(ueb, f.d); uebLokal(); } } catch(e){} }
   zeichne();
 }
@@ -434,6 +434,9 @@ async function speichereUeb(nr, aend, archivNeu){
     } catch(e){ toast('Archiv gespeichert, Werkstatt-Liste nicht aktualisiert: ' + e.message); }
   }
 }
+// Werkstatt sieht nur Aufträge in Produktion (Wunsch Mathias 04.12.; Liste aus 3d/archiv.json, schreibt der Workflow aus den Phasen der Beta).
+// Ohne Liste (alte archiv.json) wird nicht gefiltert. «26431-7» = Position: eigener Eintrag in der Liste.
+const inProduktionPages = nr => !produktionPages || produktionPages.includes(String(nr));
 const nrSort = (a, b) => String(b.nr).localeCompare(String(a.nr), 'de', {numeric: true});
 function alleAuftraege(){
   const plan = aufmassSichtbar() ? aufmassMischen(aufmassFern.plan, aufmassLokal('planaufmass-index')) : {};
@@ -443,7 +446,7 @@ function alleAuftraege(){
   return [...nrs].map(nr => { const job = S.jobs.find(j => String(j.nr) === nr), m = meta[nr], pa = plan[nr], tu = tuer[nr], run = S.rolle === 'planung' ? S.runs.find(r => String(r.nr) === nr && (r.status !== 'completed' || r.conclusion !== 'success')) : null;
     return {nr, job, m, pa, tu, run, titel: (m && m.titel) || (job && job.titel) || (pa && pa.titel) || (tu && tu.titel) || (run && run.titel) || '', kunde: (m && m.kunde) || (job && job.kunde) || (tu && tu.kunde) || '',
       archiv: m && m.archiv != null ? !!m.archiv : archivPages.includes(nr)}; })
-    .filter(a => S.rolle === 'planung' || a.job).sort(nrSort);
+    .filter(a => S.rolle === 'planung' || a.job).filter(a => S.rolle !== 'bank' || inProduktionPages(a.nr)).sort(nrSort);
 }
 function chips(a){
   const c = [];
@@ -471,7 +474,7 @@ function zeichneListe(archiv){
   $('#list').innerHTML = liste.map(a => `<div class="card job zeile" data-auftrag="${esc(a.nr)}" role="link" tabindex="0" aria-label="Auftrag ${esc(a.nr)} öffnen">
       <div class="nr">${esc(a.nr)}</div><div class="tt">${esc(a.titel || '–')}</div><div class="chips">${chips(a)}</div>
       ${a.kunde ? `<div class="meta">${esc(a.kunde)}</div>` : ''}</div>`).join('')
-    || `<div class="card empty">${q ? 'Kein Auftrag gefunden.' : archiv ? 'Keine archivierten Aufträge.' : (S.rolle === 'planung' ? 'Noch keine Aufträge. Oben «+ Auftrag anlegen».' : 'Noch keine Aufträge vorhanden.')}</div>`;
+    || `<div class="card empty">${q ? 'Kein Auftrag gefunden.' : archiv ? 'Keine archivierten Aufträge.' : (S.rolle === 'planung' ? 'Noch keine Aufträge. Oben «+ Auftrag anlegen».' : (produktionPages ? 'Zurzeit keine Aufträge in Produktion.' : 'Noch keine Aufträge vorhanden.'))}</div>`;
 }
 function zeichneAuftrag(nr){
   const a = alleAuftraege().find(x => x.nr === nr) || {nr, titel: '', kunde: ''}, j = a.job, pl = S.rolle === 'planung', enr = esc(encodeURIComponent(nr));
