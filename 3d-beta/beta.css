@@ -399,3 +399,6 @@ html.beta[data-bthema="dunkel"] #beta h3{color:var(--b-akzent)}
 #beta .af-fuss{justify-content:flex-end;gap:10px}
 #beta .af-fuss .textknopf{margin-right:auto}
 @media (max-width:600px){#beta .af-wahl{grid-template-columns:repeat(2,minmax(0,1fr))}#beta .af-zeile{grid-template-columns:auto minmax(0,1fr)}#beta .af-meta{grid-column:2;text-align:left}#beta .af-sub{padding-left:0}}
+/* Auftragsliste: Trennzeile vor den archivierten (Suche findet auch Archiv), ausgeblendete Zeilen auch in der Handy-Kartenansicht */
+#beta tr[hidden]{display:none!important}
+#beta .tabelle tr.b-trenner td{background:var(--b-f2);text-transform:uppercase;letter-spacing:.06em;padding:6px 12px}

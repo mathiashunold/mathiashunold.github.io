@@ -345,8 +345,13 @@ function auftrSortieren(liste){
 const sortKnopf = (k, t) => { const an = AUFTR_SORT.k === k; return `<button type="button" class="sortknopf${an ? ' an' : ''}" data-a="auftr-sort" data-k="${k}" aria-label="Sortieren nach ${t}">${t}<span aria-hidden="true">${an ? (AUFTR_SORT.r > 0 ? ' ▲' : ' ▼') : ''}</span></button>`; };
 const sortKopf = (k, t) => `<th aria-sort="${AUFTR_SORT.k === k ? (AUFTR_SORT.r > 0 ? 'ascending' : 'descending') : 'none'}">${sortKnopf(k, t)}</th>`;
 function seiteAuftraege(){
-  const liste = auftrSortieren(sichtbar(auftraege()).filter(a => AUFTR_FILTER === 'alle' ? true : AUFTR_FILTER === 'archiv' ? a.archiv : !a.archiv));
-  const q = SUCHE.auftraege.toLowerCase();
+  // Suche findet bei «Aktiv» auch archivierte Aufträge (Wunsch Mathias 04.12.): sie stehen ausgeblendet (data-aus) in der Liste
+  // und erscheinen nur bei einem Suchbegriff; archivierte immer nach den aktiven, mit Trennzeile «Archiv».
+  const alle = auftrSortieren(sichtbar(auftraege()).filter(a => AUFTR_FILTER !== 'archiv' || a.archiv));
+  const liste = [...alle.filter(a => !a.archiv), ...alle.filter(a => a.archiv)], aus = a => AUFTR_FILTER === 'aktiv' && a.archiv;
+  const q = SUCHE.auftraege.toLowerCase(), trenner = AUFTR_FILTER !== 'archiv' && liste.some(a => a.archiv) && liste.some(a => !a.archiv);
+  const txtVon = a => (a.nr + ' ' + a.titel + ' ' + a.kunde + ' ' + pl(a)).toLowerCase();
+  const zeigt = (a, txt) => q ? txt.includes(q) : !aus(a);
   $('#b-app').innerHTML = `<div class="bw">
   ${seitenkopf('Aufträge', 'Alle Aufträge', '<button class="knopf" type="button" data-a="auftrag-neu">+ Auftrag</button>')}
   <div class="zwischen" style="margin-bottom:16px">
@@ -356,12 +361,14 @@ function seiteAuftraege(){
   <label class="sortwahl klein">Sortieren <select class="eingabe" data-auftr-sort aria-label="Aufträge sortieren">${Object.entries(AUFTR_SPALTEN).flatMap(([k, t]) => [1, -1].map(r =>
     `<option value="${k}|${r}" ${AUFTR_SORT.k === k && AUFTR_SORT.r === r ? 'selected' : ''}>${t} ${k === 'phase' ? (r > 0 ? '(Planung zuerst)' : '(Abgeschlossen zuerst)') : k === 'nr' ? (r > 0 ? '(aufsteigend)' : '(absteigend)') : (r > 0 ? 'A–Z' : 'Z–A')}</option>`)).join('')}</select></label>
   <div class="tw"><table class="tabelle mkarten"><thead><tr>${sortKopf('nr', 'Nr.')}<th>${sortKnopf('titel', 'Objekt')} / ${sortKnopf('kunde', 'Kunde')}</th>${sortKopf('pl', 'Projektleitung')}${sortKopf('phase', 'Phase')}<th>Stand</th><th></th></tr></thead>
-    <tbody id="b-liste">${liste.map(a => { const txt = (a.nr + ' ' + a.titel + ' ' + a.kunde + ' ' + pl(a)).toLowerCase();
-      return `<tr class="klickbar" data-href="#/auftrag/${esc(encodeURIComponent(a.nr))}" data-text="${esc(txt)}" ${q && !txt.includes(q) ? 'hidden' : ''}>
+    <tbody id="b-liste">${liste.map((a, i) => { const txt = txtVon(a);
+      const tr = trenner && a.archiv && !liste[i - 1].archiv ? `<tr class="b-trenner" data-trenner ${liste.some(x => x.archiv && zeigt(x, txtVon(x))) ? '' : 'hidden'}><td colspan="6" class="klein matt">Archiv</td></tr>` : '';
+      return `${tr}<tr class="klickbar" data-href="#/auftrag/${esc(encodeURIComponent(a.nr))}" data-text="${esc(txt)}"${aus(a) ? ' data-aus="1"' : ''}${a.archiv ? ' data-archiv="1"' : ''} ${zeigt(a, txt) ? '' : 'hidden'}>
       <td class="tnr">${esc(a.nr)}</td><td class="m-haupt"><span style="color:var(--b-stark)">${esc(a.titel || '–')}</span><div class="sehrklein matt">${esc(a.kunde || '')}</div></td>
       <td class="klein m-leer">${pl(a) ? `<span class="m-nur">PL </span>${esc(pl(a))}` : '<span class="matt">–</span>'}</td><td>${phasenHtml(phase(a))}<div class="sehrklein matt">${a.archiv ? 'Archiv' : PHASEN[phase(a)]}</div></td>
       <td><div class="zeile">${chipsAuftrag(a, false)}</div></td><td class="re matt">→</td></tr>`; }).join('') ||
-      `<tr><td colspan="6" class="matt" style="text-align:center;padding:28px">${AUFTR_FILTER === 'archiv' ? 'Keine archivierten Aufträge.' : 'Keine Aufträge.'}</td></tr>`}</tbody></table></div></div>`;
+      `<tr><td colspan="6" class="matt" style="text-align:center;padding:28px">${AUFTR_FILTER === 'archiv' ? 'Keine archivierten Aufträge.' : 'Keine Aufträge.'}</td></tr>`}
+      <tr data-leer ${liste.length && !liste.some(a => zeigt(a, txtVon(a))) ? '' : 'hidden'}><td colspan="6" class="matt" style="text-align:center;padding:28px">${q ? 'Keine Treffer.' : 'Keine aktiven Aufträge.'}</td></tr></tbody></table></div></div>`;
 }
 
 // ---------- Auftrag ----------
@@ -1379,7 +1386,9 @@ function klick(ev){
 function eingabe(ev){
   const t = ev.target;
   if (t.dataset.prot === 'q') { PROT.filter.q = t.value; clearTimeout(PROT.t); PROT.t = setTimeout(() => { vProtokoll(); const x = $('[data-prot=q]'); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }, 300); }
-  if (t.dataset.suche) { SUCHE[t.dataset.suche] = t.value; const q = t.value.toLowerCase(); $$('#b-liste [data-text]').forEach(r => { r.hidden = !!q && !r.dataset.text.includes(q); }); }
+  if (t.dataset.suche) { SUCHE[t.dataset.suche] = t.value; const q = t.value.toLowerCase(); $$('#b-liste [data-text]').forEach(r => { r.hidden = q ? !r.dataset.text.includes(q) : r.dataset.aus === '1'; });
+    const tr = $('#b-liste [data-trenner]'); if (tr) tr.hidden = !$$('#b-liste [data-archiv]').some(r => !r.hidden);
+    const leer = $('#b-liste [data-leer]'); if (leer) { const z = $$('#b-liste [data-text]'); leer.hidden = !z.length || z.some(r => !r.hidden); leer.cells[0].textContent = q ? 'Keine Treffer.' : 'Keine aktiven Aufträge.'; } }
   if (t.dataset.entwurf && ENTWURF) { ENTWURF[t.dataset.entwurf] = t.value; vorschau(); }
   ERW.eingaben.forEach(fn => fn(ev));
 }
