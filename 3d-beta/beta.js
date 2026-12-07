@@ -31,7 +31,7 @@ const repoBereit = () => { const s = W.S(); return !!(s.token && s.repo); };
 const BETA_SEITE = /\/3d-beta\//.test(location.pathname);   // separate Testumgebung …/3d-beta/ (Branch «beta»)
 // Erweiterungsmodule (beta-raum.js, beta-cnc.js) melden Seiten, Aktionen, Formulare, Navigation und Karten der Auftragsseite an
 const MODULDATEIEN = ['beta-raum.js', 'beta-cnc.js', 'beta-aufgaben.js'];
-const ERW = {seiten:{}, aktionen:{}, formulare:{}, eingaben:[], aenderungen:[], nav:[], auftragKarten:[], auftragSeite:[], aufmassZeilen:[], chips:[], laden:[], inhalt:[], hat:{}};
+const ERW = {seiten:{}, aktionen:{}, formulare:{}, eingaben:[], aenderungen:[], nav:[], auftragKarten:[], auftragSeite:[], aufmassZeilen:[], chips:[], laden:[], inhalt:[], hat:{}, daten:{}};
 function toast(t){ const el = $('#b-toast'); if (!el) return; el.textContent = t; el.classList.add('an'); clearTimeout(toast.z); toast.z = setTimeout(() => el.classList.remove('an'), 3500); }
 function modal(html){ const m = $('#b-modal'); m.innerHTML = '<div class="modal-box">' + html + '</div>'; m.classList.add('offen'); const f = $('input:not([type=radio]):not([type=checkbox]):not([type=file]),textarea,select', m); if (f) f.focus(); }
 function modalZu(){ const m = $('#b-modal'); if (!m) return; m.classList.remove('offen'); m.innerHTML = ''; if (nachModal) { nachModal = false; zeichne(); } }
@@ -220,7 +220,12 @@ function chipsAuftrag(a, mitLink){
 function seitenkopf(ueber, titel, rechts, brot, meta){
   return `<div class="seitenkopf"><div>${brot ? `<div class="brot">${brot}</div>` : ''}<div class="ueber">${ueber}</div><h1>${titel}</h1>${meta ? `<div class="meta">${meta}</div>` : ''}</div>${rechts ? `<div class="rechts">${rechts}</div>` : ''}</div>`;
 }
-const keinRepoHinweis = () => repoBereit() ? '' : '<div class="hilfebox warn">Dieses Gerät ist noch nicht freigeschaltet – Speichern im Repo geht erst mit dem Upload-Schlüssel (Verwaltung → Gerät).</div>';
+const keinRepoHinweis = () => repoBereit() ? ablaufHinweis() : '<div class="hilfebox warn">Dieses Gerät ist noch nicht freigeschaltet – Speichern im Repo geht erst mit dem Upload-Schlüssel (Verwaltung → Gerät).</div>';
+// Warnung vor Ablauf des Upload-Schlüssels (07.12.): Datum wird beim Freischalten bzw. unter Verwaltung → Gerät eingetragen
+function ablaufHinweis(){
+  const t = W.ablaufTage ? W.ablaufTage() : null; if (t == null || t > 14) return '';
+  return `<div class="hilfebox warn">${t < 0 ? 'Der Freischalt-Schlüssel ist <b>abgelaufen</b>' : `Der Freischalt-Schlüssel läuft in <b>${t} Tag${t === 1 ? '' : 'en'}</b> ab`} – bei GitHub verlängern («Regenerate»), neu einfügen und das neue Datum unter <a href="#/verwaltung/geraet">Verwaltung → Gerät</a> eintragen.</div>`;
+}
 
 // ---------- Aufbau, Navigation, Router ----------
 const NAV = [['', 'Übersicht'], ['auftraege', 'Aufträge'], ['aufmass', 'Aufmass'], ['tickets', 'Tickets'], ['verwaltung', 'Verwaltung']];
@@ -310,22 +315,120 @@ async function fernLaden(){
 
 // ---------- Übersicht: nur aktuelle Aufträge ----------
 let SUCHE = {uebersicht:'', auftraege:'', tickets:''};
-function seiteUebersicht(){
-  const liste = sichtbar(auftraege().filter(a => !a.archiv && phase(a) < 4));
+// ---------- Übersicht «Mein Tag» (07.12.2026, Wunsch Mathias) ----------
+// Kopf (Meine/Alle, Suche auch im Archiv), 4 Zahlen, «Heute und diese Woche» (Aufgaben A/B) + Tickets, Aufträge als Kanban je Phase:
+// je Spalte die wichtigsten als Karte (rot → Montagetermin → ★ → zuletzt geändert), Rest einzeilig, ab 3 Zeilen zugeklappt.
+// Phase per Ziehen (PC). Sterne je Person (m.stern[id]). Werkstatt: nur Liste «in Produktion mit 3D».
+const UEB_KARTEN = 4, UEB_ZEILEN = 3, UEB_SPALTEN = [0, 1, 2, 3];
+let UEB_OFFEN = {}, UEB_WER = ls.get('beta-ueb-wer') || '';
+const heuteIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const tagKurz = f => { if (!f) return ''; const [j, m, t] = f.split('-'); return `${+t}.${+m}.${j !== String(new Date().getFullYear()) ? j.slice(2) : ''}`; };
+const ichNamen = () => { const i = ICH(); return [i && !i.not && i.kuerzel, i && !i.not && i.name, ls.get('kuerzel'), ls.get('beta-name')].filter(Boolean).map(x => String(x).toLowerCase()); };
+const istMein = a => { const p = pl(a).toLowerCase(); return !!p && ichNamen().includes(p); };
+const sternId = () => { const i = ICH(); return (i && i.id) || 'ich'; };
+const hatStern = a => { const x = a.m && a.m.stern && a.m.stern[sternId()]; return !!x && x.an !== false; };
+const montage = a => (a.m && a.m.mt) || '';
+const istAdmin = () => { const i = ICH(); return !i || i.not || recht('verwaltung') >= 2; };
+const uebWer = () => UEB_WER || (istAdmin() ? 'alle' : 'meine');
+const aufgabenOffen = () => (ERW.daten.aufgaben ? ERW.daten.aufgaben() : []);
+const meinName = () => { const i = ICH(); return (i && !i.not && i.name) || ls.get('beta-name') || ''; };
+function auftragDringend(a){
+  if (aufgabenOffen().some(t => t.nr === a.nr && t.wp === 'A')) return true;
+  return ticketsZu(a.nr).some(t => AKTIV.includes(t.status) && t.prio === 'dringend');
+}
+function uebRang(x, y){
+  const r = a => [auftragDringend(a) ? 0 : 1, montage(a) || '9999-99-99', hatStern(a) ? 0 : 1];
+  const rx = r(x), ry = r(y);
+  return rx[0] - ry[0] || rx[1].localeCompare(ry[1]) || rx[2] - ry[2] || String((y.m && y.m.zeit) || '').localeCompare(String((x.m && x.m.zeit) || '')) || String(y.nr).localeCompare(String(x.nr), 'de', {numeric:true});
+}
+function montageText(a){
+  const m = montage(a); if (!m) return '';
+  const spaet = m < heuteIso() && phase(a) <= 2;
+  return `<span class="${spaet ? 't-fehler' : ''}">Montage ${esc(tagKurz(m))}${spaet ? ' (vorbei)' : ''}</span>`;
+}
+function uebKarte(a){
+  const s = hatStern(a), rot = auftragDringend(a), href = '#/auftrag/' + esc(encodeURIComponent(a.nr)), chips = chipsAuftrag(a, false);
+  return `<div class="ub-karte${istMein(a) ? ' mein' : ''}${rot ? ' rot' : ''}" data-href="${href}" data-nr="${esc(a.nr)}" draggable="true">
+    <div class="ub-l1"><b>${esc(a.nr)}</b><span class="ub-obj">${esc(a.titel || '–')}</span>
+      <button class="ub-stern${s ? ' an' : ''}" type="button" data-a="stern" data-nr="${esc(a.nr)}" aria-pressed="${s}" title="${s ? 'Nicht mehr anheften' : 'Für mich anheften'}">${s ? '★' : '☆'}</button>
+      <span class="ub-pl${pl(a) ? '' : ' fehlt'}">${esc(pl(a) || 'PL fehlt')}</span></div>
+    <div class="ub-l2">${esc(a.kunde || '')}${a.kunde && montage(a) ? ' · ' : ''}${montageText(a)}</div>
+    ${chips ? `<div class="zeile ub-chips">${chips}</div>` : ''}</div>`;
+}
+const uebZeile = (a, extra) => `<div class="ub-zeile${istMein(a) ? ' mein' : ''}" data-href="#/auftrag/${esc(encodeURIComponent(a.nr))}" data-nr="${esc(a.nr)}" draggable="true"${extra || ''}>
+  <b>${esc(a.nr)}</b><span class="ub-obj">${esc(a.titel || '–')}</span>${hatStern(a) ? '<span class="ub-stern an">★</span>' : ''}<span class="ub-pl${pl(a) ? '' : ' fehlt'}">${esc(pl(a) || 'PL fehlt')}</span></div>`;
+function uebSpalte(i, liste){
+  const alle = liste.filter(a => phase(a) === i).sort(uebRang), karten = alle.slice(0, UEB_KARTEN), rest = alle.slice(UEB_KARTEN), auf = !!UEB_OFFEN[i];
+  const sicht = auf ? rest : rest.slice(0, UEB_ZEILEN), mehr = rest.length - sicht.length;
+  return `<section class="ub-sp" data-spalte="${i}" aria-label="${PHASEN[i]}"><h3><span>${PHASEN[i]}</span><span class="ub-zahl">${alle.length}</span></h3>
+    ${karten.map(uebKarte).join('') || '<div class="ub-leer">keine</div>'}
+    ${sicht.length ? `<div class="ub-rest">${sicht.map(a => uebZeile(a)).join('')}</div>` : ''}
+    ${mehr > 0 ? `<button class="ub-mehr" type="button" data-a="ub-mehr" data-sp="${i}">+ ${mehr} weitere ▾</button>`
+      : auf && rest.length > UEB_ZEILEN ? `<button class="ub-mehr" type="button" data-a="ub-mehr" data-sp="${i}">weniger ▴</button>` : ''}</section>`;
+}
+function uebWerkstatt(){   // Werkstatt (Wunsch Mathias 07.12.): nur 3D – aktiv in Produktion und mit 3D-Ansicht
   const q = SUCHE.uebersicht.toLowerCase();
-  $('#b-app').innerHTML = `<div class="bw">
-  ${seitenkopf('Übersicht', 'Aktuelle Aufträge', `${W.hatScanner() ? '<button class="knopf" type="button" data-a="scannen">Etikett scannen</button>' : ''}<button class="knopf leer" type="button" data-a="auftrag-neu">+ Auftrag</button>`)}
+  const zeilen = sichtbar(auftraege().filter(a => !a.archiv)).map(a => {
+    const keys = [...(a.job ? [{key:a.nr, name:'3D öffnen'}] : []), ...(a.pos || []).filter(p => p.daten && p.daten.job && posPhase(p) === PRODUKTION).map(p => ({key:p.key, name:`Pos. ${p.nr}${p.titel ? ' ' + p.titel : ''}`}))];
+    return keys.length ? {a, keys} : null; }).filter(Boolean).sort((x, y) => String(y.a.nr).localeCompare(String(x.a.nr), 'de', {numeric:true}));
+  $('#b-app').innerHTML = `<div class="bw">${seitenkopf('Werkstatt', 'In Produktion', W.hatScanner() ? '<button class="knopf" type="button" data-a="scannen">Etikett scannen</button>' : '')}
+    <div class="zwischen" style="margin-bottom:14px"><span class="matt klein">${mz(zeilen.length, 'Auftrag', 'Aufträge')} mit 3D-Ansicht</span>
+      <input class="eingabe suche" type="search" placeholder="Suchen: Nr., Objekt" data-suche="uebersicht" value="${esc(SUCHE.uebersicht)}" aria-label="Aufträge suchen"></div>
+    <div id="b-liste" class="ub-werk">${zeilen.map(({a, keys}) => { const txt = (a.nr + ' ' + a.titel + ' ' + a.kunde).toLowerCase();
+      return `<div class="ub-wz" data-text="${esc(txt)}" ${q && !txt.includes(q) ? 'hidden' : ''}><div class="ub-wt"><b>${esc(a.nr)}</b><span>${esc(a.titel || '–')}</span></div>
+        <div class="ub-wk">${keys.map(k => `<a class="knopf" href="${esc(encodeURIComponent(k.key))}/">${esc(k.key === a.nr ? '3D öffnen' : k.name)}</a>`).join('')}</div></div>`; }).join('')
+      || '<div class="leerhinweis">Zurzeit ist kein Auftrag in Produktion mit 3D-Ansicht.</div>'}</div></div>`;
+}
+function seiteUebersicht(){
+  if (nurProduktion()) return uebWerkstatt();
+  const wer = uebWer(), alleAkt = sichtbar(auftraege().filter(a => !a.archiv && phase(a) < 4));
+  const liste = wer === 'meine' ? alleAkt.filter(istMein) : alleAkt;
+  const meineNr = new Set(liste.map(a => a.nr)), ich = meinName();
+  const aufg = recht('aufgaben') >= 1 ? aufgabenOffen().filter(t => wer === 'alle' || meineNr.has(t.nr) || (ich && t.zust === ich)) : [];
+  const heuteA = aufg.filter(t => t.wp === 'A'), woche = aufg.filter(t => t.wp === 'A' || t.wp === 'B')
+    .sort((x, y) => x.wp.localeCompare(y.wp) || String(x.faellig || '9999').localeCompare(String(y.faellig || '9999')));
+  const tick = recht('tickets') >= 1 ? alleTickets().filter(t => AKTIV.includes(t.status) && (wer === 'alle' || (ich && t.zust === ich) || [...meineNr].some(n => ticketsZu(n).includes(t))))
+    .sort((x, y) => PRIO_RANG[x.prio] - PRIO_RANG[y.prio] || y.nr - x.nr) : [];
+  const ohnePl = alleAkt.filter(a => !pl(a)).length, q = SUCHE.uebersicht.toLowerCase(), h = new Date().getHours();
+  const gruss = (h < 11 ? 'Guten Morgen' : h < 17 ? 'Guten Tag' : 'Guten Abend') + (meinName() ? ', ' + meinName().split(' ')[0] : '');
+  const fText = t => !t.faellig ? '' : t.faellig < heuteIso() ? '<span class="t-fehler">überfällig</span>' : t.faellig === heuteIso() ? '<span class="t-fehler">heute</span>' : esc(tagKurz(t.faellig));
+  // Suche: alle Aufträge inkl. Archiv (aktive zuerst), statt Kanban
+  const such = sichtbar(auftraege()).sort((x, y) => (x.archiv ? 1 : 0) - (y.archiv ? 1 : 0) || String(y.nr).localeCompare(String(x.nr), 'de', {numeric:true}));
+  const zahl = (n, text, href, rot) => `<a class="ub-kz${rot && n ? ' rot' : ''}" href="${href}"><b>${n}</b><span>${text}</span></a>`;
+  $('#b-app').innerHTML = `<div class="bw ub">
+  <div class="ub-kopf"><h1>${esc(gruss)}</h1>
+    <div class="ub-wer" role="group" aria-label="Aufträge zeigen">${[['meine', 'Meine'], ['alle', 'Alle']].map(([k, t]) => `<button type="button" data-a="ub-wer" data-wert="${k}" aria-pressed="${wer === k}" class="${wer === k ? 'an' : ''}">${t}</button>`).join('')}</div>
+    <input class="eingabe suche" type="search" placeholder="Suchen: Nr., Objekt, Kunde – auch Archiv" data-suche="uebersicht" value="${esc(SUCHE.uebersicht)}" aria-label="Aufträge suchen">
+    ${W.hatScanner() ? '<button class="knopf" type="button" data-a="scannen">Etikett scannen</button>' : ''}<button class="knopf leer" type="button" data-a="auftrag-neu">+ Auftrag</button></div>
   ${keinRepoHinweis()}
-  <div class="zwischen" style="margin-bottom:16px"><span class="matt klein">${liste.length} Aufträge in Arbeit</span>
-    <input class="eingabe suche" type="search" placeholder="Suchen: Nr., Objekt, Kunde" data-suche="uebersicht" value="${esc(SUCHE.uebersicht)}" aria-label="Aufträge suchen"></div>
-  <div class="raster r3" id="b-liste">${liste.map(a => {
-    const p = phase(a), txt = (a.nr + ' ' + a.titel + ' ' + a.kunde + ' ' + pl(a)).toLowerCase();
-    return `<div class="karte klickbar ak" data-href="#/auftrag/${esc(encodeURIComponent(a.nr))}" data-text="${esc(txt)}" ${q && !txt.includes(q) ? 'hidden' : ''}>
-      <div class="zwischen"><span class="anr">${esc(a.nr)}</span>${phasenHtml(p)}</div>
-      <div><div class="obj">${esc(a.titel || '–')}</div><div class="klein matt">${esc(a.kunde || '')}${a.kunde && pl(a) ? ' · ' : ''}${pl(a) ? 'Projektleitung ' + esc(pl(a)) : ''}</div></div>
-      <div class="zeile">${chipsAuftrag(a, true) || '<span class="bchip matt">noch nichts erfasst</span>'}</div>
-      <div class="fuss"><span class="klein"><b>${PHASEN[p]}</b></span><span class="matt">→</span></div></div>`; }).join('') || '<div class="leerhinweis">Keine aktuellen Aufträge. Oben «+ Auftrag».</div>'}</div>
-  <p class="klein" style="margin-top:18px"><a href="#/auftraege">Alle Aufträge und Archiv →</a></p></div>`;
+  ${ohnePl && istAdmin() ? `<div class="hilfebox warn">${esc(mz(ohnePl, 'Auftrag hat', 'Aufträge haben'))} noch keine Projektleitung – Auftrag öffnen → Angaben. Bei «Meine» erscheinen sie erst mit Projektleitung.</div>` : ''}
+  <div class="ub-zahlen">${recht('aufgaben') >= 1 ? zahl(heuteA.length, 'Aufgaben heute fällig', '#/aufgaben', true) : ''}${recht('tickets') >= 1 ? zahl(tick.length, mz(tick.length, 'Ticket offen', 'Tickets offen').replace(/^\d+ /, ''), '#/tickets') : ''}
+    ${zahl(liste.length, wer === 'meine' ? 'meine Aufträge aktiv' : 'Aufträge aktiv', '#/auftraege')}${zahl(liste.filter(a => phase(a) === PRODUKTION).length, 'in Produktion', '#/auftraege')}</div>
+  <div id="ub-brett" ${q ? 'hidden' : ''}>
+  ${aufg.length || tick.length ? `<div class="ub-oben">
+    ${recht('aufgaben') >= 1 ? `<div class="karte ub-box"><h2><span>Heute und diese Woche</span><a href="#/aufgaben">alle Aufgaben →</a></h2>
+      ${woche.slice(0, 6).map(t => `<a class="ub-ze" href="#/aufgaben?nr=${esc(encodeURIComponent(t.nr))}"><span class="ub-p ${t.wp}">${t.wp}</span><span class="ub-nr">${esc(t.nr)}</span><span class="ub-t">${esc(t.titel)}</span><span class="ub-m">${fText(t)}</span></a>`).join('')
+        || '<p class="klein matt" style="padding:10px 14px;margin:0">Nichts fällig diese Woche.</p>'}${woche.length > 6 ? `<a class="ub-ze matt" href="#/aufgaben">+ ${woche.length - 6} weitere</a>` : ''}</div>` : ''}
+    ${recht('tickets') >= 1 ? `<div class="karte ub-box"><h2><span>Tickets</span><a href="#/tickets">alle →</a></h2>
+      ${tick.slice(0, 5).map(t => `<a class="ub-ze" href="#/tickets/${t.nr}"><span class="prio ${t.prio}" style="min-width:0;flex-shrink:0">${PRIO[t.prio][0]}</span><span class="ub-t">#${t.nr} ${esc(t.titel)}</span></a>`).join('')
+        || '<p class="klein matt" style="padding:10px 14px;margin:0">Keine offenen Tickets.</p>'}</div>` : ''}</div>` : ''}
+  <div class="ub-brett">${UEB_SPALTEN.map(i => uebSpalte(i, liste)).join('')}</div>
+  <p class="klein matt" style="margin-top:10px">Je Phase oben die wichtigsten: Dringendes (rot), nächste Montage, ★ angeheftet, zuletzt geändert. Am PC Karte in eine andere Spalte ziehen = Phase ändern.</p></div>
+  <div id="b-liste" class="ub-such" ${q ? '' : 'hidden'}>${such.map((a, i) => { const txt = (a.nr + ' ' + a.titel + ' ' + a.kunde + ' ' + pl(a)).toLowerCase();
+      const tr = a.archiv && (i === 0 || !such[i - 1].archiv) ? `<div class="ub-trenner" data-trenner ${such.some(x => x.archiv && q && (x.nr + ' ' + x.titel + ' ' + x.kunde + ' ' + pl(x)).toLowerCase().includes(q)) ? '' : 'hidden'}>Archiv</div>` : '';
+      return tr + uebZeile(a, ` data-text="${esc(txt)}"${a.archiv ? ' data-archiv="1"' : ''} ${q && txt.includes(q) ? '' : 'hidden'}`).replace('</div>', `<span class="ub-ph">${a.archiv ? 'Archiv' : PHASEN[phase(a)]}</span></div>`); }).join('')}
+    <div class="leerhinweis" data-leer ${q && !such.some(a => (a.nr + ' ' + a.titel + ' ' + a.kunde + ' ' + pl(a)).toLowerCase().includes(q)) ? '' : 'hidden'}>Keine Treffer.</div></div>
+  <p class="klein" style="margin-top:18px"><a href="#/auftraege">Alle Aufträge als Liste →</a></p></div>`;
+  // Phase per Ziehen (Maus); Touch-Geräte öffnen die Karte normal
+  $$('#b-app [draggable="true"]').forEach(el => el.addEventListener('dragstart', ev => { ev.dataTransfer.setData('text/plain', el.dataset.nr); ev.dataTransfer.effectAllowed = 'move'; }));
+  $$('#b-app [data-spalte]').forEach(sp => {
+    sp.addEventListener('dragover', ev => { ev.preventDefault(); sp.classList.add('ziel'); });
+    sp.addEventListener('dragleave', ev => { if (!sp.contains(ev.relatedTarget)) sp.classList.remove('ziel'); });
+    sp.addEventListener('drop', ev => { ev.preventDefault(); sp.classList.remove('ziel');
+      const nr = ev.dataTransfer.getData('text/plain'), i = +sp.dataset.spalte, a = nr && auftrag(nr); if (!a || phase(a) === i) return;
+      if (recht('auftraege') < 2) { toast('Nur Ansehen – Phase ändern ist nicht erlaubt.'); return; }
+      AKTION.phase({dataset:{nr, wert:String(i)}}); });
+  });
 }
 
 // ---------- Aufträge (Liste, Archiv) ----------
@@ -345,8 +448,13 @@ function auftrSortieren(liste){
 const sortKnopf = (k, t) => { const an = AUFTR_SORT.k === k; return `<button type="button" class="sortknopf${an ? ' an' : ''}" data-a="auftr-sort" data-k="${k}" aria-label="Sortieren nach ${t}">${t}<span aria-hidden="true">${an ? (AUFTR_SORT.r > 0 ? ' ▲' : ' ▼') : ''}</span></button>`; };
 const sortKopf = (k, t) => `<th aria-sort="${AUFTR_SORT.k === k ? (AUFTR_SORT.r > 0 ? 'ascending' : 'descending') : 'none'}">${sortKnopf(k, t)}</th>`;
 function seiteAuftraege(){
-  const liste = auftrSortieren(sichtbar(auftraege()).filter(a => AUFTR_FILTER === 'alle' ? true : AUFTR_FILTER === 'archiv' ? a.archiv : !a.archiv));
-  const q = SUCHE.auftraege.toLowerCase();
+  // Suche findet bei «Aktiv» auch archivierte Aufträge (Wunsch Mathias 04.12.): sie stehen ausgeblendet (data-aus) in der Liste
+  // und erscheinen nur bei einem Suchbegriff; archivierte immer nach den aktiven, mit Trennzeile «Archiv».
+  const alle = auftrSortieren(sichtbar(auftraege()).filter(a => AUFTR_FILTER !== 'archiv' || a.archiv));
+  const liste = [...alle.filter(a => !a.archiv), ...alle.filter(a => a.archiv)], aus = a => AUFTR_FILTER === 'aktiv' && a.archiv;
+  const q = SUCHE.auftraege.toLowerCase(), trenner = AUFTR_FILTER !== 'archiv' && liste.some(a => a.archiv) && liste.some(a => !a.archiv);
+  const txtVon = a => (a.nr + ' ' + a.titel + ' ' + a.kunde + ' ' + pl(a)).toLowerCase();
+  const zeigt = (a, txt) => q ? txt.includes(q) : !aus(a);
   $('#b-app').innerHTML = `<div class="bw">
   ${seitenkopf('Aufträge', 'Alle Aufträge', '<button class="knopf" type="button" data-a="auftrag-neu">+ Auftrag</button>')}
   <div class="zwischen" style="margin-bottom:16px">
@@ -356,12 +464,14 @@ function seiteAuftraege(){
   <label class="sortwahl klein">Sortieren <select class="eingabe" data-auftr-sort aria-label="Aufträge sortieren">${Object.entries(AUFTR_SPALTEN).flatMap(([k, t]) => [1, -1].map(r =>
     `<option value="${k}|${r}" ${AUFTR_SORT.k === k && AUFTR_SORT.r === r ? 'selected' : ''}>${t} ${k === 'phase' ? (r > 0 ? '(Planung zuerst)' : '(Abgeschlossen zuerst)') : k === 'nr' ? (r > 0 ? '(aufsteigend)' : '(absteigend)') : (r > 0 ? 'A–Z' : 'Z–A')}</option>`)).join('')}</select></label>
   <div class="tw"><table class="tabelle mkarten"><thead><tr>${sortKopf('nr', 'Nr.')}<th>${sortKnopf('titel', 'Objekt')} / ${sortKnopf('kunde', 'Kunde')}</th>${sortKopf('pl', 'Projektleitung')}${sortKopf('phase', 'Phase')}<th>Stand</th><th></th></tr></thead>
-    <tbody id="b-liste">${liste.map(a => { const txt = (a.nr + ' ' + a.titel + ' ' + a.kunde + ' ' + pl(a)).toLowerCase();
-      return `<tr class="klickbar" data-href="#/auftrag/${esc(encodeURIComponent(a.nr))}" data-text="${esc(txt)}" ${q && !txt.includes(q) ? 'hidden' : ''}>
+    <tbody id="b-liste">${liste.map((a, i) => { const txt = txtVon(a);
+      const tr = trenner && a.archiv && !liste[i - 1].archiv ? `<tr class="b-trenner" data-trenner ${liste.some(x => x.archiv && zeigt(x, txtVon(x))) ? '' : 'hidden'}><td colspan="6" class="klein matt">Archiv</td></tr>` : '';
+      return `${tr}<tr class="klickbar" data-href="#/auftrag/${esc(encodeURIComponent(a.nr))}" data-text="${esc(txt)}"${aus(a) ? ' data-aus="1"' : ''}${a.archiv ? ' data-archiv="1"' : ''} ${zeigt(a, txt) ? '' : 'hidden'}>
       <td class="tnr">${esc(a.nr)}</td><td class="m-haupt"><span style="color:var(--b-stark)">${esc(a.titel || '–')}</span><div class="sehrklein matt">${esc(a.kunde || '')}</div></td>
       <td class="klein m-leer">${pl(a) ? `<span class="m-nur">PL </span>${esc(pl(a))}` : '<span class="matt">–</span>'}</td><td>${phasenHtml(phase(a))}<div class="sehrklein matt">${a.archiv ? 'Archiv' : PHASEN[phase(a)]}</div></td>
       <td><div class="zeile">${chipsAuftrag(a, false)}</div></td><td class="re matt">→</td></tr>`; }).join('') ||
-      `<tr><td colspan="6" class="matt" style="text-align:center;padding:28px">${AUFTR_FILTER === 'archiv' ? 'Keine archivierten Aufträge.' : 'Keine Aufträge.'}</td></tr>`}</tbody></table></div></div>`;
+      `<tr><td colspan="6" class="matt" style="text-align:center;padding:28px">${AUFTR_FILTER === 'archiv' ? 'Keine archivierten Aufträge.' : 'Keine Aufträge.'}</td></tr>`}
+      <tr data-leer ${liste.length && !liste.some(a => zeigt(a, txtVon(a))) ? '' : 'hidden'}><td colspan="6" class="matt" style="text-align:center;padding:28px">${q ? 'Keine Treffer.' : 'Keine aktiven Aufträge.'}</td></tr></tbody></table></div></div>`;
 }
 
 // ---------- Auftrag ----------
@@ -411,7 +521,7 @@ function seiteAuftrag(args){
   const tickets = ticketsZu(nr).sort(ticketSort), mitPos = pos.length > 0, eigen = mitPos && (hatInhalt(a.ohne) || (a.frei || []).length > 0);
   $('#b-app').innerHTML = `<div class="bw">
   ${seitenkopf('Auftrag ' + esc(nr), esc(a.titel || 'Ohne Objekt'),
-    `${a.job && !mitPos ? `<a class="knopf" href="${enr}/">3D öffnen ${PFEIL}</a>` : ''}<button class="knopf leer" type="button" data-a="archiv" data-nr="${esc(nr)}">${a.archiv ? 'Wieder aktiv machen' : 'Archivieren'}</button>`,
+    `${a.job && !mitPos ? `<a class="knopf" href="${enr}/">3D öffnen ${PFEIL}</a>` : ''}<button class="knopf leer" type="button" data-a="archiv" data-nr="${esc(nr)}">${a.archiv ? 'Wieder aktiv machen' : 'Archivieren'}</button>${istAdmin() ? `<button class="knopf leer t-fehler" type="button" data-a="auftrag-weg" data-nr="${esc(nr)}">Löschen</button>` : ''}`,
     `<a href="#/auftraege">Aufträge</a> / ${esc(nr)}`,
     `${a.kunde ? `<span>${esc(a.kunde)}</span>` : ''}${pl(a) ? `<span>Projektleitung ${esc(pl(a))}</span>` : ''}${a.archiv ? '<span class="bchip pruefen">Archiviert</span>' : ''}`)}
   ${stepper(p, 'phase', `data-nr="${esc(nr)}"`)}
@@ -430,7 +540,8 @@ function seiteAuftrag(args){
       <form data-form="angaben" data-nr="${esc(nr)}">
         <label class="feld"><span>Objekt</span><input name="titel" value="${esc(a.titel)}"></label>
         <label class="feld"><span>Kunde</span><input name="kunde" value="${esc(a.kunde)}"></label>
-        <label class="feld"><span>Projektleitung</span><input name="pl" value="${esc(pl(a))}" placeholder="z. B. MH" list="b-personen"></label>
+        <label class="feld"><span>Projektleitung *</span>${plFeld(pl(a))}</label>
+        <label class="feld"><span>Montagetermin</span><input type="date" name="mt" value="${esc(montage(a))}"></label>
         <div class="kfuss"><button class="knopf klein" type="submit">Speichern</button></div>
       </form>${personenListe()}</div>
     <div class="karte" data-modul="tickets"><div class="zwischen"><h3 style="margin:0">Tickets</h3><button class="knopf klein leer" type="button" data-a="ticket-neu" data-bezug="Auftrag ${esc(nr)}">+ Ticket</button></div>
@@ -614,6 +725,15 @@ function personen(){
   Object.values(b).forEach(x => { if (x && !x.weg && x.aktiv !== false && x.name) n.add(x.name); });
   if (!n.size) { auftraege().forEach(a => pl(a) && n.add(pl(a))); alleTickets().forEach(t => { if (t.zust) n.add(t.zust); }); if (ls.get('beta-name')) n.add(ls.get('beta-name')); }
   return [...n].sort((x, y) => x.localeCompare(y, 'de'));
+}
+// Projektleitung als Auswahl aus den Benutzern (Gruppe Admin/Projektleitung, Wert = Kürzel); ohne Benutzerliste Freitext – immer Pflicht (Wunsch Mathias 07.12.)
+function plFeld(wert){
+  const b = Object.assign({}, B_INFO, (BENUTZER && BENUTZER.benutzer) || {}), leute = [];
+  Object.values(b).forEach(x => { if (x && !x.weg && x.aktiv !== false && x.name && ['admin', 'projektleitung'].includes(x.gruppe)) leute.push({w:x.kuerzel || x.name, t:x.kuerzel ? `${x.name} (${x.kuerzel})` : x.name}); });
+  if (!leute.length) return `<input name="pl" value="${esc(wert)}" placeholder="z. B. MH" list="b-personen" required>`;
+  leute.sort((x, y) => x.t.localeCompare(y.t, 'de'));
+  if (wert && !leute.some(x => x.w.toLowerCase() === wert.toLowerCase())) leute.unshift({w:wert, t:wert + ' (bisher)'});
+  return `<select name="pl" required><option value="">– wählen –</option>${leute.map(x => `<option value="${esc(x.w)}" ${x.w.toLowerCase() === String(wert).toLowerCase() ? 'selected' : ''}>${esc(x.t)}</option>`).join('')}</select>`;
 }
 function personenListe(){
   const n = new Set(); auftraege().forEach(a => pl(a) && n.add(pl(a))); alleTickets().forEach(t => { if (t.von) n.add(t.von); if (t.zust) n.add(t.zust); });
@@ -864,6 +984,7 @@ async function benutzerVeroeffentlichtLaden(){
   if (ich && !ich.not && ich.name) { ls.set('beta-name', ich.name); ls.set('kuerzel', ich.kuerzel || ich.name); }
   ls.set('protokoll-wer', ich ? (ich.not ? (ls.get('beta-name') ? ls.get('beta-name') + ' (Admin)' : 'Admin') : (ich.name || ich.id)) : null);
   ls.set('beta-bearb', recht('bearbeitungen') >= 1 ? null : '0');     // 3D-Ansicht: Bearbeitungen nur mit Recht
+  if (ls.get('beta-sync-offen')) spaeterVeroeffentlichen();          // beim letzten Mal nicht mehr veröffentlicht → nachholen
 }
 // Modul, das nach dem Speichern der Rechte dazukam (z. B. Aufgaben 03.12.): Standard der Gruppe, sonst kein Zugriff
 const rWert = (k, g, m) => { const v = (g.r || {})[m]; return +(v != null ? v : (((GRUPPEN_STANDARD[k] || {}).r || {})[m] || 0)); };
@@ -1046,7 +1167,10 @@ function benutzerFenster(id){
     </form>`);
 }
 let syncTimer = null;
-function spaeterVeroeffentlichen(){ if (!BETA_SEITE || !repoBereit()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => betaSync().catch(e => toast('Veröffentlichen fehlgeschlagen: ' + e.message)), 4000); }
+// 07.12.: Benutzer-Änderung wurde nicht veröffentlicht, weil die Seite innert 4 s verlassen wurde (Abmelden zum Testen) →
+// offenes Veröffentlichen merken (localStorage beta-sync-offen), beim Abmelden sofort ausführen, beim nächsten Start nachholen.
+function spaeterVeroeffentlichen(){ if (!BETA_SEITE || !repoBereit()) return; ls.set('beta-sync-offen', jetztIso()); clearTimeout(syncTimer); syncTimer = setTimeout(syncJetzt, 4000); }
+function syncJetzt(){ clearTimeout(syncTimer); syncTimer = null; return betaSync().catch(e => toast('Veröffentlichen fehlgeschlagen: ' + e.message)); }
 async function benutzerSpeichern(f){
   if (!repoBereit()) { toast('Zuerst das Gerät freischalten (Verwaltung → Gerät).'); return; }
   const s = W.S(), d = Object.fromEntries(new FormData(f).entries()), id = f.dataset.id || neueId(), alt = (BENUTZER.benutzer || {})[id];
@@ -1202,6 +1326,8 @@ function vGeraet(){
     return;
   }
   $('#b-v').innerHTML = `<div class="karte"><h3>Gerät</h3><p><span class="t-gut">✓</span> Dieses Gerät ist freigeschaltet: Pläne hochladen, Aufmasse, Tickets und Angaben werden zentral gespeichert und sind auf allen freigeschalteten Geräten gleich.</p>
+    ${ablaufHinweis()}<form data-form="ablauf" class="zeile" style="align-items:end;margin:10px 0"><label class="feld" style="margin:0"><span>Schlüssel gültig bis</span><input type="date" name="ablauf" value="${esc((W.ablauf && W.ablauf()) || '')}"></label><button class="knopf klein leer" type="submit">Speichern</button></form>
+    <p class="klein matt" style="margin-top:0">Das Datum steht bei GitHub beim Schlüssel. 14 Tage vorher erscheint eine Warnung.</p>
     <details class="klein matt"><summary>Technische Angaben</summary>Speicherort: privates GitHub-Repo <code>${esc(s.repo)}</code>, Branch «kontrolle». Der Schlüssel liegt nur im Browser dieses Geräts.</details>
     <div class="kfuss"><button class="knopf klein leer" type="button" data-a="schluessel-weg">Freischaltung aufheben</button></div></div>
     ${BETA_SEITE ? `<div class="karte abschnitt"><h3>Testumgebung</h3><p>Hier werden neue Funktionen mit den echten Daten getestet, bevor sie in die normale 3D-Werkstatt kommen. Was hier gespeichert wird (Aufmass, Tickets, Uploads), gilt auch dort.</p>
@@ -1224,7 +1350,7 @@ async function betaSync(){
   const b = await W.gh('GET', repo + '/git/ref/heads/beta'), c = await W.gh('GET', repo + '/git/commits/' + b.object.sha);
   const n = await W.gh('POST', repo + '/git/commits', {message:'Beta-Seite: Daten aus der Produktion übernehmen', tree:c.tree.sha, parents:[b.object.sha]});
   await W.gh('POST', repo + '/git/refs', {ref:'refs/heads/beta-sync/' + new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15), sha:n.sha});
-  ls.set('beta-sync-zeit', jetztIso());
+  ls.set('beta-sync-zeit', jetztIso()); ls.set('beta-sync-offen', null);
 }
 
 // ====================================================================
@@ -1252,7 +1378,7 @@ function posFenster(a, q){
 
 const AKTION = {
   thema(){ THEMA = THEMA === 'hell' ? 'dunkel' : 'hell'; ls.set('beta-thema', THEMA); firmaAnwenden(); },
-  abmelden(){ W.abmelden(); },
+  async abmelden(){ if (syncTimer || ls.get('beta-sync-offen')) { toast('Änderungen werden veröffentlicht …'); await syncJetzt(); } W.abmelden(); },
   menu(){ $('#b-nav').classList.toggle('offen'); },
   zu(){ modalZu(); },
   scannen(){ W.scannen(); },
@@ -1265,11 +1391,19 @@ const AKTION = {
   csv(el){ W.csvLaden(el.dataset.nr); },
   'auftrag-neu'(){
     modal(`<h3>Neuer Auftrag</h3><form data-form="auftrag-neu"><div class="raster r2"><label class="feld"><span>Auftragsnummer</span><input name="nr" required inputmode="numeric" placeholder="26432"></label>
-      <label class="feld"><span>Projektleitung</span><input name="pl" list="b-personen"></label></div>
+      <label class="feld"><span>Projektleitung *</span>${plFeld(ICH() && !ICH().not ? (ICH().kuerzel || ICH().name || '') : '')}</label></div>
+      <label class="feld"><span>Montagetermin</span><input type="date" name="mt"></label>
       <label class="feld"><span>Objekt</span><input name="titel" placeholder="z. B. Küche Wohnung …"></label><label class="feld"><span>Kunde</span><input name="kunde"></label>${personenListe()}
       <div class="modal-fuss"><button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">Anlegen und öffnen</button></div></form>`);
   },
   'auftr-filter'(el){ AUFTR_FILTER = el.dataset.wert; render(false); },
+  'ub-wer'(el){ UEB_WER = el.dataset.wert; ls.set('beta-ueb-wer', UEB_WER); render(false); },
+  'ub-mehr'(el){ UEB_OFFEN[el.dataset.sp] = !UEB_OFFEN[el.dataset.sp]; render(false); },
+  stern(el){   // je Person anheften (Wunsch Mathias 07.12.): m.stern[benutzer-id]
+    const a = auftrag(el.dataset.nr), id = sternId(), st = Object.assign({}, (a.m && a.m.stern) || {});
+    st[id] = {an:!hatStern(a), zeit:jetztIso()};   // je Person mit Zeit → Zusammenführen je Person (index.html uebMischen)
+    W.speichereUeb(a.nr, {stern:st, titel:a.titel, kunde:a.kunde}); render(false);
+  },
   'auftr-sort'(el){ const k = el.dataset.k; AUFTR_SORT = {k, r:AUFTR_SORT.k === k ? -AUFTR_SORT.r : (k === 'nr' ? -1 : 1)}; ls.set('beta-auftr-sort', JSON.stringify(AUFTR_SORT)); render(false); },
   phase(el){
     const a = auftrag(el.dataset.nr), i = +el.dataset.wert, n = (a.pos || []).length;
@@ -1288,6 +1422,19 @@ const AKTION = {
     W.speichereUeb(a.nr, aend, true); toast('Wieder aktiv.');
   },
   'pos-neu'(el){ posFenster(auftrag(el.dataset.nr), null); },
+  // Auftrag löschen (07.12., nur Admin): Grabstein weg:true in der Übersicht (+ in den Aufmass-Listen) – neueste Zeit gewinnt, Geräte-Kopien bringen ihn nicht zurück
+  async 'auftrag-weg'(el){
+    if (!istAdmin()) { toast('Löschen dürfen nur Admins.'); return; }
+    const a = auftrag(el.dataset.nr), nr = a.nr;
+    if (!confirm(`Auftrag ${nr}${a.titel ? ' «' + a.titel + '»' : ''} löschen?\n\nEr verschwindet überall (Übersicht, Archiv, Aufmass-Listen, Werkstatt). 3D-Ansichten, Pläne und Aufmass-Daten bleiben gespeichert, sind aber nicht mehr verlinkt.`)) return;
+    W.speichereUeb(nr, Object.assign({weg:true, archiv:true, titel:'', kunde:''}, phSetzen(4)), true);
+    if (repoBereit()) for (const pfad of ['tueren/index.json', 'planaufmass/index.json', 'raum/index.json']) {
+      try { const f = await W.holeKontrolle(pfad); if (!f.d || !(f.d.auftraege || []).some(x => x.nr === nr && !x.weg)) continue;
+        await kontrolleSchreiben(pfad, null, d => Object.assign({}, d, {auftraege:(d.auftraege || []).filter(x => x.nr !== nr).concat([{nr, weg:true, titel:'', zeit:jetztIso()}])}), `Auftrag ${nr} gelöscht: Liste`);
+      } catch(e){}
+    }
+    toast(`Auftrag ${nr} gelöscht.`); location.hash = '#/auftraege';
+  },
   'zu-start'(el){ zuFenster(el.dataset.typ, el.dataset.key, el.dataset.plan || ''); },
   'pos-bearb'(el){ const a = auftrag(el.dataset.nr); posFenster(a, (a.pos || []).find(q => q.id === el.dataset.id)); },
   'pos-phase'(el){
@@ -1379,7 +1526,10 @@ function klick(ev){
 function eingabe(ev){
   const t = ev.target;
   if (t.dataset.prot === 'q') { PROT.filter.q = t.value; clearTimeout(PROT.t); PROT.t = setTimeout(() => { vProtokoll(); const x = $('[data-prot=q]'); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }, 300); }
-  if (t.dataset.suche) { SUCHE[t.dataset.suche] = t.value; const q = t.value.toLowerCase(); $$('#b-liste [data-text]').forEach(r => { r.hidden = !!q && !r.dataset.text.includes(q); }); }
+  if (t.dataset.suche) { SUCHE[t.dataset.suche] = t.value; const q = t.value.toLowerCase(); $$('#b-liste [data-text]').forEach(r => { r.hidden = q ? !r.dataset.text.includes(q) : r.dataset.aus === '1'; });
+    const brett = $('#ub-brett'); if (brett) { brett.hidden = !!q; $('#b-liste').hidden = !q; }
+    const tr = $('#b-liste [data-trenner]'); if (tr) tr.hidden = !$$('#b-liste [data-archiv]').some(r => !r.hidden);
+    const leer = $('#b-liste [data-leer]'); if (leer) { const z = $$('#b-liste [data-text]'); leer.hidden = !z.length || z.some(r => !r.hidden); (leer.cells ? leer.cells[0] : leer).textContent = q || !leer.cells ? 'Keine Treffer.' : 'Keine aktiven Aufträge.'; } }
   if (t.dataset.entwurf && ENTWURF) { ENTWURF[t.dataset.entwurf] = t.value; vorschau(); }
   ERW.eingaben.forEach(fn => fn(ev));
 }
@@ -1410,8 +1560,9 @@ async function absenden(ev){
     if (f.dataset.form === 'auftrag-neu') {
       const nr = String(d.nr || '').trim().replace(/[^0-9A-Za-z_-]/g, '-').replace(/^-+|-+$/g, '');
       if (!nr) { toast('Bitte eine gültige Auftragsnummer eingeben.'); return; }
+      if (!(d.pl || '').trim()) { toast('Bitte eine Projektleitung wählen.'); return; }
       const da = auftraege().find(a => a.nr === nr);
-      if (!da || !da.m) W.speichereUeb(nr, {titel:(d.titel || '').trim() || (da && da.titel) || '', kunde:(d.kunde || '').trim() || (da && da.kunde) || '', pl:(d.pl || '').trim(), archiv:false}, !!(da && da.archiv));
+      if (!da || !da.m) W.speichereUeb(nr, {titel:(d.titel || '').trim() || (da && da.titel) || '', kunde:(d.kunde || '').trim() || (da && da.kunde) || '', pl:(d.pl || '').trim(), mt:d.mt || '', archiv:false}, !!(da && da.archiv));
       else if (da.archiv) W.speichereUeb(nr, {archiv:false}, true);
       modalZu(); location.hash = '#/auftrag/' + encodeURIComponent(nr);
     }
@@ -1437,8 +1588,10 @@ async function absenden(ev){
       if (alt) render(false);
       return;
     }
+    if (f.dataset.form === 'ablauf') { W.ablaufSetzen(d.ablauf || ''); toast(d.ablauf ? 'Ablaufdatum gespeichert.' : 'Ablaufdatum entfernt.'); render(false); return; }
     if (f.dataset.form === 'angaben') {
-      W.speichereUeb(f.dataset.nr, {titel:(d.titel || '').trim(), kunde:(d.kunde || '').trim(), pl:(d.pl || '').trim()}); toast('Angaben gespeichert.');
+      if (!(d.pl || '').trim()) { toast('Bitte eine Projektleitung wählen.'); return; }
+      W.speichereUeb(f.dataset.nr, {titel:(d.titel || '').trim(), kunde:(d.kunde || '').trim(), pl:(d.pl || '').trim(), mt:d.mt || ''}); toast('Angaben gespeichert.');
       document.activeElement && document.activeElement.blur && document.activeElement.blur(); render(false);
     }
     if (f.dataset.form === 'ticket') {

@@ -185,6 +185,7 @@ B.erweitern({
   nav:[['aufgaben', 'Aufgaben', 'auftraege', () => { const ich = ichName(); return offen().filter(t => faelligJetzt(t) && (!ich || t.zust === ich || !t.zust)).length; }]],
   laden:[laden],
   inhalt:[],
+  daten:{aufgaben:() => offen().map(t => Object.assign({}, t, {wp:wirkPrio(t)}))},   // für die Übersicht
   chips:[a => { if (!a.alleKeys) return ''; const o = offen().filter(t => t.nr === a.nr); if (!o.length) return '';
     const n = o.filter(t => wirkPrio(t) === 'A').length;
     return `<span class="bchip ${n ? 'fehler' : ''}" title="Offene Aufgaben${n ? ', davon ' + n + ' mit Priorität A' : ''}">${esc(mz(o.length, 'Aufgabe', 'Aufgaben'))}${n ? ` · ${n}× A` : ''}</span>`; }],

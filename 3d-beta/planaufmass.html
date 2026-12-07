@@ -130,6 +130,7 @@ table.masse .diff.gross{color:var(--warn);font-weight:700}
 <main id="app"></main>
 <script src="lib/pdf.min.js"></script>
 <script src="lib/pdf-lib.min.js"></script>
+<script src="gemeinsam.js"></script>
 <script src="glm.js"></script>
 <script>
 // Planaufmass (Beta): Grundrisse (PDF/Bild) hochladen, am PC rote Masslinien ziehen, je Typ und Geschoss ein leeres Blatt;
@@ -185,39 +186,12 @@ const ausgeblendet = (v, b) => (v.linien || []).filter(l => !l.weg && b && b.anp
 const zusatzLinie = (b, lid) => !!(b && (b.linien || []).some(x => x.id === lid));
 
 // ---------- GitHub (privates Repo, Branch «kontrolle») ----------
-const API = 'https://api.github.com', BRANCH = 'kontrolle';
-const _mitWer = b => { try { const w = localStorage.getItem('protokoll-wer'); if (w && b && typeof b.message === 'string' && localStorage.getItem('beta') === '1' && !b.message.includes(' · von ')) return Object.assign({}, b, {message: b.message + ' · von ' + w.replace(/[\r\n]+/g, ' ').slice(0, 60)}); } catch(e){} return b; };   // Protokoll (Beta): wer hat gespeichert
-async function gh(method, p, body){
-  body = _mitWer(body);
-  const r = await fetch(API + p, {method, headers: Object.assign({'Authorization': 'Bearer ' + token(), 'Accept': 'application/vnd.github+json',
-    'X-GitHub-Api-Version': '2022-11-28'}, body ? {'Content-Type': 'application/json'} : {}), body: body ? JSON.stringify(body) : undefined});
-  if (r.status === 404) return null;
-  if (!r.ok) { const e = new Error('GitHub ' + r.status); e.status = r.status; throw e; }
-  return r.status === 204 ? {} : r.json();
-}
-const b64enc = s => btoa(unescape(encodeURIComponent(s))), b64dec = s => decodeURIComponent(escape(atob(s.replace(/\s/g, ''))));
-const pfad = p => '/repos/' + repo() + '/contents/' + p.split('/').map(encodeURIComponent).join('/');
-async function branchSicher(){
-  if (await gh('GET', '/repos/' + repo() + '/git/ref/heads/' + BRANCH)) return;
-  const main = await gh('GET', '/repos/' + repo() + '/git/ref/heads/main');
-  await gh('POST', '/repos/' + repo() + '/git/refs', {ref: 'refs/heads/' + BRANCH, sha: main.object.sha});
-}
-async function holeJson(p){   // über raw, damit auch Dateien > 1 MB gehen
-  const r = await fetch(API + pfad(p) + '?ref=' + BRANCH, {headers: {'Authorization': 'Bearer ' + token(), 'Accept': 'application/vnd.github.raw'}});
-  if (r.status === 404) return {sha: null, d: null};
-  if (!r.ok) { const e = new Error('GitHub ' + r.status); e.status = r.status; throw e; }
-  const d = await r.json(), m = await gh('GET', pfad(p) + '?ref=' + BRANCH + '&_=' + Date.now()).catch(() => null);
-  return {sha: m && m.sha, d};
-}
-async function schreibe(p, inhaltB64, sha, msg){ return gh('PUT', pfad(p), {message: msg, content: inhaltB64, branch: BRANCH, ...(sha ? {sha} : {})}); }
+// GitHub-Zugriff, Zusammenführen der Auftragsliste: gemeinsam.js (07.12., Optimierung 8)
+const {API, BRANCH, gh, b64enc, b64dec, pfad, holeJson, schreibe, branchSicher, mischeIndex} = GEMEINSAM;
 const online = () => !!(token() && repo() && navigator.onLine);
 
 // ---------- Zusammenführen (mehrere Geräte): je Objekt gewinnt der neuere Zeitstempel, Masswerte und Striche einzeln ----------
 const neuer = (x, y) => (!x ? y : !y ? x : ((x.zeit || '') >= (y.zeit || '') ? x : y));
-function mischeIndex(a, b){
-  const m = {}; for (const q of [a, b]) for (const x of (q && q.auftraege) || []) m[x.nr] = neuer(m[x.nr], x);
-  return {v: 1, auftraege: Object.values(m).sort((x, y) => String(y.zeit).localeCompare(String(x.zeit)))};
-}
 function mischeBlatt(a, b){
   if (!a || !b) return a || b;
   const n = Object.assign({}, neuer(a, b)), werte = {};
@@ -461,7 +435,7 @@ function zeichneListe(){
       <div><label for="nTitel">Objekt</label><input class="field" id="nTitel" placeholder="Gotthardstrasse Thalwil" value="${esc(Q.get('titel') || '')}"></div></div>
       <div class="acts"><button class="btn primary" type="button" id="nAnlegen">Anlegen</button></div></div>
     ${index.auftraege.length ? '<h2>Aufträge</h2>' : ''}
-    ${index.auftraege.map(a => `<button class="eintrag" type="button" data-nr="${esc(a.nr)}"><span class="n"><b>${esc(a.nr)} ${esc(a.titel || '')}</b>
+    ${index.auftraege.filter(a => !a.weg).map(a => `<button class="eintrag" type="button" data-nr="${esc(a.nr)}"><span class="n"><b>${esc(a.nr)} ${esc(a.titel || '')}</b>
       <span class="s">${a.vorlagen || 0} Pläne · ${a.blaetter || 0} Blätter</span></span><span aria-hidden="true">›</span></button>`).join('')}
     <p class="sync" id="sync">${esc(S.sync)}</p>`;
   $('#nAnlegen').onclick = () => { const nr = $('#nNr').value.trim(); if (!nr) return $('#nNr').focus(); oeffneAuftrag(nr, $('#nTitel').value.trim()); };
