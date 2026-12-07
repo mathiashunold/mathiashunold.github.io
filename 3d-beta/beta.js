@@ -326,6 +326,8 @@ const tagKurz = f => { if (!f) return ''; const [j, m, t] = f.split('-'); return
 const ichNamen = () => { const i = ICH(); return [i && !i.not && i.kuerzel, i && !i.not && i.name, ls.get('kuerzel'), ls.get('beta-name')].filter(Boolean).map(x => String(x).toLowerCase()); };
 const istMein = a => { const p = pl(a).toLowerCase(); return !!p && ichNamen().includes(p); };
 const sternId = () => { const i = ICH(); return (i && i.id) || 'ich'; };
+// Stern auch im Kopf der Auftragsseite (Wunsch Mathias 07.12.)
+const sternKnopf = a => { const s = hatStern(a); return `<button class="knopf leer ub-sternknopf${s ? ' an' : ''}" type="button" data-a="stern" data-nr="${esc(a.nr)}" aria-pressed="${s}" title="${s ? 'Nicht mehr anheften' : 'Für mich anheften – erscheint in der Übersicht weiter oben'}"><span aria-hidden="true">${s ? '★' : '☆'}</span> ${s ? 'Angeheftet' : 'Anheften'}</button>`; };
 const hatStern = a => { const x = a.m && a.m.stern && a.m.stern[sternId()]; return !!x && x.an !== false; };
 const montage = a => (a.m && a.m.mt) || '';
 const istAdmin = () => { const i = ICH(); return !i || i.not || recht('verwaltung') >= 2; };
@@ -521,7 +523,7 @@ function seiteAuftrag(args){
   const tickets = ticketsZu(nr).sort(ticketSort), mitPos = pos.length > 0, eigen = mitPos && (hatInhalt(a.ohne) || (a.frei || []).length > 0);
   $('#b-app').innerHTML = `<div class="bw">
   ${seitenkopf('Auftrag ' + esc(nr), esc(a.titel || 'Ohne Objekt'),
-    `${a.job && !mitPos ? `<a class="knopf" href="${enr}/">3D öffnen ${PFEIL}</a>` : ''}<button class="knopf leer" type="button" data-a="archiv" data-nr="${esc(nr)}">${a.archiv ? 'Wieder aktiv machen' : 'Archivieren'}</button>${istAdmin() ? `<button class="knopf leer t-fehler" type="button" data-a="auftrag-weg" data-nr="${esc(nr)}">Löschen</button>` : ''}`,
+    `${sternKnopf(a)}${a.job && !mitPos ? `<a class="knopf" href="${enr}/">3D öffnen ${PFEIL}</a>` : ''}<button class="knopf leer" type="button" data-a="archiv" data-nr="${esc(nr)}">${a.archiv ? 'Wieder aktiv machen' : 'Archivieren'}</button>${istAdmin() ? `<button class="knopf leer t-fehler" type="button" data-a="auftrag-weg" data-nr="${esc(nr)}">Löschen</button>` : ''}`,
     `<a href="#/auftraege">Aufträge</a> / ${esc(nr)}`,
     `${a.kunde ? `<span>${esc(a.kunde)}</span>` : ''}${pl(a) ? `<span>Projektleitung ${esc(pl(a))}</span>` : ''}${a.archiv ? '<span class="bchip pruefen">Archiviert</span>' : ''}`)}
   ${stepper(p, 'phase', `data-nr="${esc(nr)}"`)}

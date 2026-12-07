@@ -439,6 +439,8 @@ html.beta[data-bthema="dunkel"] #beta h3{color:var(--b-akzent)}
 #beta .ub-stern{border:0;background:none;color:var(--b-matt2);font-size:18px;line-height:1;padding:2px 4px;cursor:pointer;min-width:30px;min-height:30px}
 #beta .ub-stern.an{color:var(--b-pruefen)}
 #beta span.ub-stern{min-width:0;min-height:0;font-size:13px;padding:0}
+#beta .ub-sternknopf span{font-size:16px;line-height:1}
+#beta .ub-sternknopf.an span{color:var(--b-pruefen)}
 #beta .ub-rest{border:1px solid var(--b-linie);background:var(--b-f2)}
 #beta .ub-zeile{display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--b-linie);font-size:13px;cursor:pointer;min-height:34px}
 #beta .ub-zeile:last-child{border-bottom:0}#beta .ub-zeile:hover{background:var(--b-f1)}
