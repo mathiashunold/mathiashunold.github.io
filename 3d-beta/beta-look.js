@@ -15,7 +15,8 @@
     var src = (document.currentScript && document.currentScript.src) || 'beta-look.js';
     document.write('<link rel="stylesheet" href="' + src.replace(/beta-look\.js(\?.*)?$/, 'beta-look.css') + '">');
     var m = document.querySelector('meta[name=theme-color]'); if (m) m.content = dunkel ? '#000000' : '#ffffff';
-    // «‹ Zur Übersicht» führt in der Beta zurück zur Aufmass-Seite statt zur Startseite
-    document.addEventListener('click', function(ev){ var z = ev.target && ev.target.closest && ev.target.closest('a[href="./"]'); if (z) z.setAttribute('href', './#/aufmass'); }, true);
+    // «‹ Zur Übersicht» führt in der Beta zurück zum Auftrag (Ticket #5, 07.12.: Aufmass ist kein Menüpunkt mehr), ohne Nr. zur Auftragsliste
+    document.addEventListener('click', function(ev){ var z = ev.target && ev.target.closest && ev.target.closest('a[href="./"]'); if (!z) return;
+      var nr = new URLSearchParams(location.search).get('nr') || ''; z.setAttribute('href', nr ? './#/auftrag/' + encodeURIComponent(nr.split('-')[0]) : './#/auftraege'); }, true);
   } catch(e){}
 })();

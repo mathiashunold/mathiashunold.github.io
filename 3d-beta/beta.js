@@ -213,8 +213,6 @@ function chipsAuftrag(a, mitLink){
     : `<span class="bchip" title="Planaufmass">Plan: ${esc(mz(a.pa.blaetter, 'Blatt', 'Blätter'))}</span>`);
   if (a.tu) c.push(`<span class="bchip" title="Türaufmass">${esc(mz(a.tu.anzahl, 'Türe', 'Türen'))}</span>`);
   ERW.chips.forEach(fn => { const h = fn(a); if (h) c.push(h); });
-  const t = ticketsZu(a.nr).filter(x => AKTIV.includes(x.status)).length;
-  if (t) c.push(`<span class="bchip fehler">${t} Ticket${t > 1 ? 's' : ''}</span>`);
   return c.join('');
 }
 function seitenkopf(ueber, titel, rechts, brot, meta){
@@ -228,7 +226,8 @@ function ablaufHinweis(){
 }
 
 // ---------- Aufbau, Navigation, Router ----------
-const NAV = [['', 'Übersicht'], ['auftraege', 'Aufträge'], ['aufmass', 'Aufmass'], ['tickets', 'Tickets'], ['verwaltung', 'Verwaltung']];
+// Ticket #5 (07.12.): Aufmass und CNC-Check keine Menüpunkte mehr – nur noch im Auftrag. Ticket #3: Tickets nur für den Admin im Menü.
+const NAV = [['', 'Übersicht'], ['auftraege', 'Aufträge'], ['tickets', 'Tickets'], ['verwaltung', 'Verwaltung']];
 function aufbauen(){
   document.documentElement.classList.add('beta');
   if (!$('#b-schriften')) document.head.insertAdjacentHTML('beforeend', '<link id="b-schriften" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Khand:wght@400;500;600&family=Roboto:wght@300;400;500;700&display=swap">');
@@ -257,7 +256,7 @@ function aufbauen(){
 }
 function navListe(){
   const n = NAV.slice(); ERW.nav.forEach(([r, t, nach, zahl]) => { const i = n.findIndex(x => x[0] === nach); n.splice(i < 0 ? n.length : i + 1, 0, [r, t, zahl]); });
-  const erlaubt = n.filter(([r]) => !SEITE_MODUL.hasOwnProperty(r) || recht(SEITE_MODUL[r]) >= 1);
+  const erlaubt = n.filter(([r]) => (!SEITE_MODUL.hasOwnProperty(r) || recht(SEITE_MODUL[r]) >= 1) && (r !== 'tickets' || ticketsSehen()));
   if (recht('verwaltung') < 1) erlaubt.push(['verwaltung/geraet', 'Gerät']);
   return erlaubt;
 }
@@ -281,6 +280,11 @@ function render(neu){
   uploadParken();
   $('#b-nav').classList.remove('offen');
   navZeichnen(r.name);
+  if (r.name === 'tickets' && !ticketsSehen()) {   // Ticket #3: melden ja, sehen nur Admin
+    const q = r.q; history.replaceState(null, '', '#/'); letzteRoute = '#/'; render(false);
+    if (r.args[0] === 'neu') ticketFormular({bezug:q.get('bezug') || '', bereich:q.get('bereich') || '', typ:q.get('typ') || 'fehler', prio:q.get('prio') || ''});
+    return;
+  }
   const m = SEITE_MODUL[r.name], frei = r.name === 'verwaltung' && (r.args[0] === 'geraet' || recht('verwaltung') < 1);
   if (m && recht(m) < 1 && !frei) { if (r.name === '' && navListe()[0]) { location.replace('#/' + navListe()[0][0]); return; } keinZugriff(); }
   else (SEITEN[r.name] || ERW.seiten[r.name])(r.args, r.q);
@@ -336,12 +340,10 @@ const istAdmin = () => { const i = ICH(); return !i || i.not || recht('verwaltun
 const uebWer = () => !istAdmin() ? 'meine' : (ls.get(uebWerKey()) || 'alle');
 // Projektleitung sieht nur eigene Aufträge; fremde nur über die Suche (Wunsch Mathias 04.12./07.12.), bearbeiten darf sie sie trotzdem
 const nurEigene = () => !istAdmin() && !nurProduktion();
+const ticketsSehen = () => istAdmin() && recht('tickets') >= 1;
 const aufgabenOffen = () => (ERW.daten.aufgaben ? ERW.daten.aufgaben() : []);
 const meinName = () => { const i = ICH(); return (i && !i.not && i.name) || ls.get('beta-name') || ''; };
-function auftragDringend(a){
-  if (aufgabenOffen().some(t => t.nr === a.nr && t.wp === 'A')) return true;
-  return ticketsZu(a.nr).some(t => AKTIV.includes(t.status) && t.prio === 'dringend');
-}
+function auftragDringend(a){ return aufgabenOffen().some(t => t.nr === a.nr && t.wp === 'A'); }   // Tickets zählen nicht mehr (Ticket #3)
 function uebRang(x, y){
   const r = a => [auftragDringend(a) ? 0 : 1, montage(a) || '9999-99-99', hatStern(a) ? 0 : 1];
   const rx = r(x), ry = r(y);
@@ -393,8 +395,7 @@ function seiteUebersicht(){
   const aufg = recht('aufgaben') >= 1 ? aufgabenOffen().filter(t => wer === 'alle' || (!!ich && (t.zust || plName(t.nr)) === ich)) : [];   // «Meine»: nur eigene Aufgaben (Wunsch Mathias 07.12.)
   const heuteA = aufg.filter(t => t.wp === 'A'), woche = aufg.filter(t => t.wp === 'A' || t.wp === 'B')
     .sort((x, y) => x.wp.localeCompare(y.wp) || String(x.faellig || '9999').localeCompare(String(y.faellig || '9999')));
-  const tick = recht('tickets') >= 1 ? alleTickets().filter(t => AKTIV.includes(t.status) && (wer === 'alle' || (ich && t.zust === ich) || [...meineNr].some(n => ticketsZu(n).includes(t))))
-    .sort((x, y) => PRIO_RANG[x.prio] - PRIO_RANG[y.prio] || y.nr - x.nr) : [];
+  const tick = [];   // Tickets nicht mehr in der Übersicht (Ticket #3)
   const ohnePl = alleAkt.filter(a => !pl(a)).length, q = SUCHE.uebersicht.toLowerCase(), h = new Date().getHours();
   const gruss = (h < 11 ? 'Guten Morgen' : h < 17 ? 'Guten Tag' : 'Guten Abend') + (meinName() ? ', ' + meinName().split(' ')[0] : '');
   const fText = t => !t.faellig ? '' : t.faellig < heuteIso() ? '<span class="t-fehler">überfällig</span>' : t.faellig === heuteIso() ? '<span class="t-fehler">heute</span>' : esc(tagKurz(t.faellig));
@@ -408,14 +409,14 @@ function seiteUebersicht(){
     ${W.hatScanner() ? '<button class="knopf" type="button" data-a="scannen">Etikett scannen</button>' : ''}<button class="knopf leer" type="button" data-a="auftrag-neu">+ Auftrag</button></div>
   ${keinRepoHinweis()}
   ${ohnePl && istAdmin() ? `<div class="hilfebox warn">${esc(mz(ohnePl, 'Auftrag hat', 'Aufträge haben'))} noch keine Projektleitung – Auftrag öffnen → Angaben. Bei «Meine» erscheinen sie erst mit Projektleitung.</div>` : ''}
-  <div class="ub-zahlen">${recht('aufgaben') >= 1 ? zahl(heuteA.length, 'Aufgaben heute fällig', '#/aufgaben', true) : ''}${recht('tickets') >= 1 ? zahl(tick.length, mz(tick.length, 'Ticket offen', 'Tickets offen').replace(/^\d+ /, ''), '#/tickets') : ''}
+  <div class="ub-zahlen">${recht('aufgaben') >= 1 ? zahl(heuteA.length, 'Aufgaben heute fällig', '#/aufgaben', true) : ''}${false ? zahl(tick.length, mz(tick.length, 'Ticket offen', 'Tickets offen').replace(/^\d+ /, ''), '#/tickets') : ''}
     ${zahl(liste.length, wer === 'meine' ? 'meine Aufträge aktiv' : 'Aufträge aktiv', '#/auftraege')}${zahl(liste.filter(a => phase(a) === PRODUKTION).length, 'in Produktion', '#/auftraege')}</div>
   <div id="ub-brett" ${q ? 'hidden' : ''}>
   ${aufg.length || tick.length ? `<div class="ub-oben">
     ${recht('aufgaben') >= 1 ? `<div class="karte ub-box"><h2><span>Heute und diese Woche</span><a href="#/aufgaben">alle Aufgaben →</a></h2>
       ${woche.slice(0, 6).map(t => `<a class="ub-ze" href="#/aufgaben?nr=${esc(encodeURIComponent(t.nr))}"><span class="ub-p ${t.wp}">${t.wp}</span><span class="ub-nr">${esc(t.nr)}</span><span class="ub-t">${esc(t.titel)}</span><span class="ub-m">${fText(t)}</span></a>`).join('')
         || '<p class="klein matt" style="padding:10px 14px;margin:0">Nichts fällig diese Woche.</p>'}${woche.length > 6 ? `<a class="ub-ze matt" href="#/aufgaben">+ ${woche.length - 6} weitere</a>` : ''}</div>` : ''}
-    ${recht('tickets') >= 1 ? `<div class="karte ub-box"><h2><span>Tickets</span><a href="#/tickets">alle →</a></h2>
+    ${false ? `<div class="karte ub-box"><h2><span>Tickets</span><a href="#/tickets">alle →</a></h2>
       ${tick.slice(0, 5).map(t => `<a class="ub-ze" href="#/tickets/${t.nr}"><span class="prio ${t.prio}" style="min-width:0;flex-shrink:0">${PRIO[t.prio][0]}</span><span class="ub-t">#${t.nr} ${esc(t.titel)}</span></a>`).join('')
         || '<p class="klein matt" style="padding:10px 14px;margin:0">Keine offenen Tickets.</p>'}</div>` : ''}</div>` : ''}
   <div class="ub-brett">${UEB_SPALTEN.map(i => uebSpalte(i, liste)).join('')}</div>
@@ -524,7 +525,7 @@ function seiteAuftrag(args){
   if (args[1]) return seitePosition(a, args[1]);
   const pos = a.pos || [], p = phase(a), enr = esc(encodeURIComponent(nr));
   KONTEXT = a;
-  const tickets = ticketsZu(nr).sort(ticketSort), mitPos = pos.length > 0, eigen = mitPos && (hatInhalt(a.ohne) || (a.frei || []).length > 0);
+  const mitPos = pos.length > 0, eigen = mitPos && (hatInhalt(a.ohne) || (a.frei || []).length > 0);
   $('#b-app').innerHTML = `<div class="bw">
   ${seitenkopf('Auftrag ' + esc(nr), esc(a.titel || 'Ohne Objekt'),
     `${sternKnopf(a)}${a.job && !mitPos ? `<a class="knopf" href="${enr}/">3D öffnen ${PFEIL}</a>` : ''}<button class="knopf leer" type="button" data-a="archiv" data-nr="${esc(nr)}">${a.archiv ? 'Wieder aktiv machen' : 'Archivieren'}</button>${istAdmin() ? `<button class="knopf leer t-fehler" type="button" data-a="auftrag-weg" data-nr="${esc(nr)}">Löschen</button>` : ''}`,
@@ -532,6 +533,7 @@ function seiteAuftrag(args){
     `${a.kunde ? `<span>${esc(a.kunde)}</span>` : ''}${pl(a) ? `<span>Projektleitung ${esc(pl(a))}</span>` : ''}${a.archiv ? '<span class="bchip pruefen">Archiviert</span>' : ''}`)}
   ${stepper(p, 'phase', `data-nr="${esc(nr)}"`)}
   ${mitPos ? '<p class="klein matt" style="margin:-8px 0 16px">Phase des Auftrags = die am wenigsten weite Position. Antippen setzt alle Positionen; «Abgeschlossen» archiviert den Auftrag.</p>' : ''}
+  <div class="raster r2 b-oben">${ERW.auftragSeite.map(fn => fn(a)).join('')}${karteFotos(nr)}</div>
   <div class="karte abschnitt" style="margin-top:0"><div class="zwischen"><h3 style="margin:0">Positionen</h3><button class="knopf klein" type="button" data-a="pos-neu" data-nr="${esc(nr)}">+ Position</button></div>
     ${mitPos || eigen ? `<div class="tw" style="margin-top:12px"><table class="tabelle mkarten"><thead><tr><th>Pos.</th><th>Bezeichnung</th><th>Phase</th><th>Inhalt</th><th></th></tr></thead><tbody>
       ${pos.map(q => `<tr class="klickbar" data-href="#/auftrag/${enr}/${esc(encodeURIComponent(q.id))}"><td class="tnr">${esc(q.nr)}</td>
@@ -550,15 +552,58 @@ function seiteAuftrag(args){
         <label class="feld"><span>Montagetermin</span><input type="date" name="mt" value="${esc(montage(a))}"></label>
         <div class="kfuss"><button class="knopf klein" type="submit">Speichern</button></div>
       </form>${personenListe()}</div>
-    <div class="karte" data-modul="tickets"><div class="zwischen"><h3 style="margin:0">Tickets</h3><button class="knopf klein leer" type="button" data-a="ticket-neu" data-bezug="Auftrag ${esc(nr)}">+ Ticket</button></div>
-      ${tickets.length ? `<ul class="liste-einfach" style="margin-top:10px">${tickets.slice(0, 6).map(t => `<li><span class="prio ${t.prio}" style="min-width:0;flex-shrink:0">${PRIO[t.prio][0]}</span><a href="#/tickets/${t.nr}">#${t.nr} ${esc(t.titel)}</a><span class="klein matt" style="margin-left:auto">${TSTATUS[t.status][0]}</span></li>`).join('')}</ul>`
-        : '<p class="klein matt" style="margin-top:10px">Keine Tickets zu diesem Auftrag.</p>'}</div>
-    ${ERW.auftragSeite.map(fn => fn(a)).join('')}
   </div>
   ${mitPos ? '' : karteUpload(a)}
   </div>`;
+  fotosZeichnen(nr); fotosLaden(nr);
   if (!mitPos) { W.uploadEinbetten($('#b-upplatz'), nr, a.titel, a.kunde); plaeneLaden(nr); }
   else if (eigen) plaeneLaden(nr);
+}
+// ---------- Fotos je Auftrag (Ticket #4, 07.12.): Branch kontrolle fotos/<nr>.json {v, fotos:{id:{id,pfad,von,erstellt,zeit,weg}}}, Bilder fotos/<nr>/<id>.jpg ----------
+const FOTOS = {}, FOTOS_LAEDT = {};
+const fotosPfad = nr => `fotos/${nr}.json`;
+const fotoListe = nr => Object.values(((FOTOS[nr] || {}).fotos) || {}).filter(f => f && !f.weg).sort((x, y) => String(y.erstellt).localeCompare(String(x.erstellt)));
+function fotosMischen(fern, lokal){
+  const m = {}; for (const q of [fern, lokal]) for (const f of Object.values((q && q.fotos) || {})) if (f && f.id && (!m[f.id] || String(f.zeit || '') >= String(m[f.id].zeit || ''))) m[f.id] = f;
+  return {v:1, fotos:m};
+}
+async function fotosLaden(nr){
+  if (!repoBereit() || FOTOS_LAEDT[nr]) return; FOTOS_LAEDT[nr] = true;
+  try { const f = await W.holeKontrolle(fotosPfad(nr)); FOTOS[nr] = fotosMischen(f.d, FOTOS[nr]); } catch(e){ if (!FOTOS[nr]) FOTOS[nr] = {v:1, fotos:{}}; }
+  finally { FOTOS_LAEDT[nr] = false; }
+  fotosZeichnen(nr);
+}
+function karteFotos(nr){
+  return `<div class="karte" id="b-fotos" data-nr="${esc(nr)}"><div class="zwischen"><h3 style="margin:0">Fotos${fotoListe(nr).length ? ` <span class="matt klein">(${fotoListe(nr).length})</span>` : ''}</h3>
+    ${repoBereit() ? `<label class="knopf klein leer">+ Fotos<input type="file" accept="image/*" multiple hidden data-fotos-neu="${esc(nr)}"></label>` : ''}</div><div data-fotos-inhalt></div></div>`;
+}
+function fotosInhalt(nr){
+  if (!repoBereit()) return '<p class="klein matt" style="margin-top:10px">Fotos brauchen ein freigeschaltetes Gerät (Verwaltung → Gerät).</p>';
+  if (!FOTOS[nr]) return '<p class="klein matt" style="margin-top:10px">Fotos werden geladen …</p>';
+  const l = fotoListe(nr);
+  if (!l.length) return '<p class="klein matt" style="margin-top:10px">Noch keine Fotos – z. B. Baustelle, Muster, Details. «+ Fotos» nimmt auf oder lädt hoch.</p>';
+  return `<div class="fotos" style="margin-top:10px">${l.map(f => `<span class="b-fotobox"><button type="button" class="foto" data-foto="${esc(f.pfad)}" data-a="foto-gross" title="${esc((f.von ? f.von + ' · ' : '') + kurz(f.erstellt))}" aria-label="Foto ansehen">Foto</button><button type="button" class="b-fotoweg" data-a="foto-weg" data-nr="${esc(nr)}" data-id="${esc(f.id)}" aria-label="Foto löschen" title="Foto löschen">×</button></span>`).join('')}</div>`;
+}
+function fotosZeichnen(nr){
+  const k = document.querySelector('#b-fotos[data-nr="' + CSS.escape(nr) + '"]'); if (!k) return;
+  const n = fotoListe(nr).length, h = $('h3', k); if (h) h.innerHTML = 'Fotos' + (n ? ` <span class="matt klein">(${n})</span>` : '');
+  const i = $('[data-fotos-inhalt]', k); i.innerHTML = fotosInhalt(nr);
+  $$('[data-foto]', i).forEach(async b => { try { b.style.backgroundImage = `url("${await fotoUrl(b.dataset.foto)}")`; b.textContent = ''; } catch(e){ b.textContent = 'Foto'; } });
+  rechteAnwenden();
+}
+async function fotosHochladen(nr, dateien){
+  if (!repoBereit()) { toast('Zuerst das Gerät freischalten (Verwaltung → Gerät).'); return; }
+  const z = jetztIso(), neu = {}, von = meinName();
+  toast(`${mz(dateien.length, 'Foto wird', 'Fotos werden')} hochgeladen …`);
+  for (let i = 0; i < dateien.length; i++) {
+    try { const {blob} = await bildVerkleinern(dateien[i], 1600), id = neueId(), pfad = `fotos/${nr}/${id}.jpg`;
+      await dateiSchreiben(pfad, blob, `Auftrag ${nr}: Foto`); neu[id] = {id, pfad, von, erstellt:z, zeit:z}; }
+    catch(e){ toast('Foto ' + (i + 1) + ' nicht gespeichert: ' + e.message); }
+  }
+  if (!Object.keys(neu).length) return;
+  FOTOS[nr] = fotosMischen(FOTOS[nr], {fotos:neu}); fotosZeichnen(nr);
+  try { FOTOS[nr] = await kontrolleSchreiben(fotosPfad(nr), FOTOS[nr], fotosMischen, `Auftrag ${nr}: ${mz(Object.keys(neu).length, 'Foto', 'Fotos')}`); fotosZeichnen(nr); toast('Fotos gespeichert.'); }
+  catch(e){ toast('Fotoliste nicht gespeichert: ' + e.message); }
 }
 // Position: eigene Phase, 3D, Pläne, Aufmass, CNC, Upload – alles über den Schlüssel «<nr>-<pos>»; «_» = Inhalte ohne Position (Schlüssel = Auftrags-Nr.)
 function seitePosition(a, pid){
@@ -1012,7 +1057,7 @@ function recht(m){
 const SEITE_MODUL = {'':'uebersicht', auftraege:'auftraege', auftrag:'auftraege', aufmass:'aufmass', raum:'aufmass', cnc:'cnc', 'cnc-quitt':'cnc', aufgaben:'aufgaben', tickets:'tickets', verwaltung:'verwaltung'};
 // Aktionen/Formulare, die etwas ändern → brauchen «Bearbeiten» im jeweiligen Modul
 const SCHREIB = {
-  auftraege:['auftrag-neu','archiv','phase','pos-phase','pos-neu','pos-bearb','pos-weg','plan-weg'],
+  auftraege:['auftrag-neu','archiv','phase','foto-weg','pos-phase','pos-neu','pos-bearb','pos-weg','plan-weg'],
   aufmass:['r-auftrag-neu','r-neu','r-boden','r-fertig','r-glm','r-hoehe-plus','r-inst-plus','r-loeschen','r-oeff-plus','r-wand-minus','r-wand-plus','r-weg'],
   cnc:['cnc-neu','cnc-erneut','cnc-quitt','cnc-quitt-weg','cnc-lauf-weg'],
   aufgaben:['af-neu','af-weg'],
@@ -1486,6 +1531,11 @@ const AKTION = {
   'ticket-neu'(el){ ticketFormular({bezug:el.dataset.bezug}); },
   't-filter'(el){ T_FILTER[el.dataset.feld] = el.dataset.wert; render(false); },
   't-prio'(el){ T_FILTER.prio = T_FILTER.prio === el.dataset.wert ? 'alle' : el.dataset.wert; render(false); },
+  async 'foto-weg'(el){
+    const nr = el.dataset.nr, f = ((FOTOS[nr] || {}).fotos || {})[el.dataset.id]; if (!f || !confirm('Foto löschen?')) return;
+    const x = Object.assign({}, f, {weg:true, zeit:jetztIso()}); FOTOS[nr] = fotosMischen(FOTOS[nr], {fotos:{[x.id]:x}}); fotosZeichnen(nr);
+    try { FOTOS[nr] = await kontrolleSchreiben(fotosPfad(nr), FOTOS[nr], fotosMischen, `Auftrag ${nr}: Foto gelöscht`); toast('Foto gelöscht.'); } catch(e){ toast('Löschen nicht gespeichert: ' + e.message); }
+  },
   async 'foto-gross'(el){ try { window.open(await fotoUrl(el.dataset.foto), '_blank', 'noopener'); } catch(e){ toast('Foto nicht geladen.'); } },
   'firma-speichern'(){ firmaSpeichern(); },
   'firma-standard'(){ ENTWURF = Object.assign({}, FIRMA_STANDARD); $$('[data-entwurf]').forEach(i => { i.value = i.type === 'color' ? ENTWURF[i.dataset.entwurf].toLowerCase() : ENTWURF[i.dataset.entwurf]; }); vorschau(); $$('[data-logo-info]').forEach(i => { i.textContent = 'Standard geladen – noch nicht gespeichert.'; }); },
@@ -1549,6 +1599,7 @@ function eingabe(ev){
 function aenderung(ev){
   const t = ev.target;
   if (t.dataset.logoDatei && t.files[0]) { logoLaden(t.files[0], t.dataset.logoDatei); t.value = ''; }
+  if (t.dataset.fotosNeu !== undefined) { if (darf(t) && t.files && t.files.length) fotosHochladen(t.dataset.fotosNeu, [...t.files]); t.value = ''; return; }
   if (t.dataset.planDatei !== undefined && !darf(t)) { t.value = ''; return; }
   if (t.dataset.planDatei && t.files && t.files.length) { planHochladen(t.dataset.planDatei, [...t.files]); t.value = ''; }
   if (t.dataset.fotozahlQuelle !== undefined) { const z = $('[data-fotozahl]', t.form || root); if (z) z.textContent = t.files.length ? (t.files.length === 1 ? t.files[0].name : t.files.length + ' Fotos') : 'keine'; }

@@ -460,3 +460,8 @@ html.beta[data-bthema="dunkel"] #beta h3{color:var(--b-akzent)}
 @media (max-width:700px){#beta .ub-zahlen{grid-template-columns:repeat(2,minmax(0,1fr))}#beta .ub-oben{grid-template-columns:1fr}
   #beta .ub-brett{grid-template-columns:1fr}#beta .ub-sp h3{background:var(--b-f3);padding:8px 10px;margin:6px 0}
   #beta .ub-kopf h1{width:100%;font-size:26px}#beta .ub-kopf .suche{max-width:none}}
+
+/* Fotos je Auftrag (Ticket #4) */
+#beta .b-fotobox{position:relative;display:inline-block}
+#beta .b-fotoweg{position:absolute;top:-8px;right:-8px;width:26px;height:26px;border-radius:50%;border:1px solid var(--b-linie2);background:var(--b-f1, #fff);color:var(--b-matt);font-size:16px;line-height:1;cursor:pointer;padding:0}
+#beta .b-oben{margin-bottom:20px}

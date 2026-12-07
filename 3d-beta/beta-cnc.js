@@ -294,7 +294,7 @@ B.erweitern({
   seiten:{cnc:seiteCnc, 'cnc-quitt':seiteQuitt},
   inhalt:[d => !!(INDEX.auftraege || {})[(d.keys && d.keys.cnc) || d.nr]],
   hat:{cnc:k => !!(INDEX.auftraege || {})[k]},
-  nav:[['cnc', 'CNC-Check', 'aufmass']],
+  nav:[],   // Ticket #5 (07.12.): kein Menüpunkt mehr, nur noch im Auftrag
   laden:[async () => { await indexHolen(); Object.keys(laeuft()).forEach(nr => { if (!laeuft()[nr].fehler) warten(nr); }); }],
   chips:[a => { const k = (a.keys && a.keys.cnc) || a.nr, e = (INDEX.auftraege || {})[k]; if (!e || e.status !== 'ok') return ''; const z = zahlen(offeneAnzahl(e, k));
     return z.F ? `<span class="bchip fehler" title="CNC-Check">CNC: ${mz(z.F, 'Fehler', 'Fehler')}</span>` : z.P ? `<span class="bchip pruefen" title="CNC-Check">CNC: ${z.P} zu prüfen</span>` : '<span class="bchip gut" title="CNC-Check ohne Fehler">CNC ✓</span>'; }],
