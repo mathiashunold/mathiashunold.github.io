@@ -3,7 +3,7 @@
 // Schriften/three.js von CDNs: gespeicherte Kopie sofort, im Hintergrund auffrischen. api.github.com wird nie angefasst (Speichern/Upload läuft wie bisher).
 // Produktion (…/3d/) und Beta-Testumgebung (…/3d-beta/) teilen sich den Speicher der Herkunft → getrennte Namen, jede löscht nur ihre alten Versionen
 const BETA_BEREICH = /\/3d-beta\/$/.test(self.registration.scope);
-const CACHE = (BETA_BEREICH ? 'werkstatt-beta-' : 'werkstatt-') + 'v34';
+const CACHE = (BETA_BEREICH ? 'werkstatt-beta-' : 'werkstatt-') + 'v35';
 const EIGENER = k => BETA_BEREICH ? k.startsWith('werkstatt-beta-') : (k.startsWith('werkstatt-') && !k.startsWith('werkstatt-beta-'));
 const KERN = ['./', 'index.html', 'planaufmass.html', 'tueren.html', 'glm.js', 'scanner.js', 'kontrolle.js', 'ar.js', 'beta.js', 'beta.css', 'beta-raum.js', 'beta-cnc.js', 'beta-aufgaben.js', 'beta-look.js', 'beta-look.css', 'logo-hell.png', 'logo-dunkel.png', 'manifest.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'lib/pdf.min.js', 'lib/pdf.worker.min.js', 'lib/pdf-lib.min.js',

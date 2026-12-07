@@ -527,7 +527,7 @@ function zeichne(){
   zeichneListe();
 }
 function zeichneListe(){
-  const liste = index.auftraege.map(a => `<button class="tuer" type="button" data-auftrag="${esc(a.nr)}">
+  const liste = index.auftraege.filter(a => !a.weg).map(a => `<button class="tuer" type="button" data-auftrag="${esc(a.nr)}">
       <span class="n"><b>${esc(a.nr)} · ${esc(a.titel || 'Aufmass')}</b><span class="s">${esc([a.kunde, a.objekt].filter(Boolean).join(' · '))}${a.anzahl != null ? ' · ' + a.anzahl + ' Türen' : ''}</span></span>
       <span aria-hidden="true">›</span></button>`).join('') || '<p class="hint">Noch kein Türaufmass. Lege unten einen Aufmass-Auftrag an oder öffne einen Auftrag aus der Übersicht.</p>';
   $('#app').innerHTML = `<div class="top"><a class="btn icon" href="./" aria-label="Zur Übersicht">‹</a><h1>Türaufmass<small>Beta · Aufmass ohne Plan</small></h1></div>

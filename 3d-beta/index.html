@@ -486,6 +486,8 @@ function alleAuftraege(){
   const raum = aufmassSichtbar() ? aufmassMischen(aufmassFern.raum, aufmassLokal('raum-index')) : {};   // Raumaufmass (nur Beta-Oberfläche)
   const meta = S.rolle === 'planung' ? ueb.auftraege : {};
   const nrs = new Set([...S.jobs.map(j => String(j.nr)), ...Object.keys(plan), ...Object.keys(tuer), ...Object.keys(raum), ...Object.keys(meta), ...(S.rolle === 'planung' ? S.runs.map(r => String(r.nr)) : [])]);
+  // gelöschte Aufträge (Eintrag mit weg:true, neueste Zeit gewinnt beim Zusammenführen – sonst brächten Geräte-Kopien sie zurück)
+  [meta, plan, tuer, raum].forEach(q => Object.entries(q).forEach(([nr, x]) => { if (x && x.weg) nrs.delete(nr); }));
   return [...nrs].map(nr => { const job = S.jobs.find(j => String(j.nr) === nr), m = meta[nr], pa = plan[nr], tu = tuer[nr], ra = raum[nr], run = S.rolle === 'planung' ? S.runs.find(r => String(r.nr) === nr && (r.status !== 'completed' || r.conclusion !== 'success')) : null;
     return {nr, job, m, pa, tu, ra, run, titel: (m && m.titel) || (job && job.titel) || (pa && pa.titel) || (tu && tu.titel) || (ra && ra.titel) || (run && run.titel) || '', kunde: (m && m.kunde) || (job && job.kunde) || (tu && tu.kunde) || (ra && ra.kunde) || '',
       archiv: archiviert(nr, m, meta)}; })
