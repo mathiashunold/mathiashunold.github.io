@@ -320,7 +320,9 @@ let SUCHE = {uebersicht:'', auftraege:'', tickets:''};
 // je Spalte die wichtigsten als Karte (rot → Montagetermin → ★ → zuletzt geändert), Rest einzeilig, ab 3 Zeilen zugeklappt.
 // Phase per Ziehen (PC). Sterne je Person (m.stern[id]). Werkstatt: nur Liste «in Produktion mit 3D».
 const UEB_KARTEN = 4, UEB_ZEILEN = 3, UEB_SPALTEN = [0, 1, 2, 3];
-let UEB_OFFEN = {}, UEB_WER = ls.get('beta-ueb-wer') || '';
+let UEB_OFFEN = {};
+// Meine/Alle je Person merken (07.12.: vorher je Gerät → Projektleiter-Login übernahm «Alle» vom Admin); nur Admin kann umschalten
+const uebWerKey = () => 'beta-ueb-wer-' + sternId();
 const heuteIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const tagKurz = f => { if (!f) return ''; const [j, m, t] = f.split('-'); return `${+t}.${+m}.${j !== String(new Date().getFullYear()) ? j.slice(2) : ''}`; };
 const ichNamen = () => { const i = ICH(); return [i && !i.not && i.kuerzel, i && !i.not && i.name, ls.get('kuerzel'), ls.get('beta-name')].filter(Boolean).map(x => String(x).toLowerCase()); };
@@ -331,7 +333,9 @@ const sternKnopf = a => { const s = hatStern(a); return `<button class="knopf le
 const hatStern = a => { const x = a.m && a.m.stern && a.m.stern[sternId()]; return !!x && x.an !== false; };
 const montage = a => (a.m && a.m.mt) || '';
 const istAdmin = () => { const i = ICH(); return !i || i.not || recht('verwaltung') >= 2; };
-const uebWer = () => UEB_WER || (istAdmin() ? 'alle' : 'meine');
+const uebWer = () => !istAdmin() ? 'meine' : (ls.get(uebWerKey()) || 'alle');
+// Projektleitung sieht nur eigene Aufträge; fremde nur über die Suche (Wunsch Mathias 04.12./07.12.), bearbeiten darf sie sie trotzdem
+const nurEigene = () => !istAdmin() && !nurProduktion();
 const aufgabenOffen = () => (ERW.daten.aufgaben ? ERW.daten.aufgaben() : []);
 const meinName = () => { const i = ICH(); return (i && !i.not && i.name) || ls.get('beta-name') || ''; };
 function auftragDringend(a){
@@ -399,7 +403,7 @@ function seiteUebersicht(){
   const zahl = (n, text, href, rot) => `<a class="ub-kz${rot && n ? ' rot' : ''}" href="${href}"><b>${n}</b><span>${text}</span></a>`;
   $('#b-app').innerHTML = `<div class="bw ub">
   <div class="ub-kopf"><h1>${esc(gruss)}</h1>
-    <div class="ub-wer" role="group" aria-label="Aufträge zeigen">${[['meine', 'Meine'], ['alle', 'Alle']].map(([k, t]) => `<button type="button" data-a="ub-wer" data-wert="${k}" aria-pressed="${wer === k}" class="${wer === k ? 'an' : ''}">${t}</button>`).join('')}</div>
+    ${istAdmin() ? `<div class="ub-wer" role="group" aria-label="Aufträge zeigen">${[['meine', 'Meine'], ['alle', 'Alle']].map(([k, t]) => `<button type="button" data-a="ub-wer" data-wert="${k}" aria-pressed="${wer === k}" class="${wer === k ? 'an' : ''}">${t}</button>`).join('')}</div>` : ''}
     <input class="eingabe suche" type="search" placeholder="Suchen: Nr., Objekt, Kunde – auch Archiv" data-suche="uebersicht" value="${esc(SUCHE.uebersicht)}" aria-label="Aufträge suchen">
     ${W.hatScanner() ? '<button class="knopf" type="button" data-a="scannen">Etikett scannen</button>' : ''}<button class="knopf leer" type="button" data-a="auftrag-neu">+ Auftrag</button></div>
   ${keinRepoHinweis()}
@@ -453,15 +457,15 @@ function seiteAuftraege(){
   // Suche findet bei «Aktiv» auch archivierte Aufträge (Wunsch Mathias 04.12.): sie stehen ausgeblendet (data-aus) in der Liste
   // und erscheinen nur bei einem Suchbegriff; archivierte immer nach den aktiven, mit Trennzeile «Archiv».
   const alle = auftrSortieren(sichtbar(auftraege()).filter(a => AUFTR_FILTER !== 'archiv' || a.archiv));
-  const liste = [...alle.filter(a => !a.archiv), ...alle.filter(a => a.archiv)], aus = a => AUFTR_FILTER === 'aktiv' && a.archiv;
+  const liste = [...alle.filter(a => !a.archiv), ...alle.filter(a => a.archiv)], aus = a => (AUFTR_FILTER === 'aktiv' && a.archiv) || (nurEigene() && !istMein(a));
   const q = SUCHE.auftraege.toLowerCase(), trenner = AUFTR_FILTER !== 'archiv' && liste.some(a => a.archiv) && liste.some(a => !a.archiv);
   const txtVon = a => (a.nr + ' ' + a.titel + ' ' + a.kunde + ' ' + pl(a)).toLowerCase();
   const zeigt = (a, txt) => q ? txt.includes(q) : !aus(a);
   $('#b-app').innerHTML = `<div class="bw">
-  ${seitenkopf('Aufträge', 'Alle Aufträge', '<button class="knopf" type="button" data-a="auftrag-neu">+ Auftrag</button>')}
+  ${seitenkopf('Aufträge', nurEigene() ? 'Meine Aufträge' : 'Alle Aufträge', '<button class="knopf" type="button" data-a="auftrag-neu">+ Auftrag</button>')}
   <div class="zwischen" style="margin-bottom:16px">
     <div class="filter">${[['aktiv','Aktiv'],['archiv','Archiv'],['alle','Alle']].map(f => `<button type="button" class="${AUFTR_FILTER === f[0] ? 'an' : ''}" data-a="auftr-filter" data-wert="${f[0]}">${f[1]}</button>`).join('')}</div>
-    <input class="eingabe suche" type="search" placeholder="Suchen: Nr., Objekt, Kunde" data-suche="auftraege" value="${esc(SUCHE.auftraege)}" aria-label="Aufträge suchen">
+    <input class="eingabe suche" type="search" placeholder="${nurEigene() ? 'Alle Aufträge durchsuchen' : 'Suchen: Nr., Objekt, Kunde'}" data-suche="auftraege" value="${esc(SUCHE.auftraege)}" aria-label="Aufträge suchen">
   </div>
   <label class="sortwahl klein">Sortieren <select class="eingabe" data-auftr-sort aria-label="Aufträge sortieren">${Object.entries(AUFTR_SPALTEN).flatMap(([k, t]) => [1, -1].map(r =>
     `<option value="${k}|${r}" ${AUFTR_SORT.k === k && AUFTR_SORT.r === r ? 'selected' : ''}>${t} ${k === 'phase' ? (r > 0 ? '(Planung zuerst)' : '(Abgeschlossen zuerst)') : k === 'nr' ? (r > 0 ? '(aufsteigend)' : '(absteigend)') : (r > 0 ? 'A–Z' : 'Z–A')}</option>`)).join('')}</select></label>
@@ -1406,7 +1410,7 @@ const AKTION = {
       <div class="modal-fuss"><button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">Anlegen und öffnen</button></div></form>`);
   },
   'auftr-filter'(el){ AUFTR_FILTER = el.dataset.wert; render(false); },
-  'ub-wer'(el){ UEB_WER = el.dataset.wert; ls.set('beta-ueb-wer', UEB_WER); render(false); },
+  'ub-wer'(el){ ls.set(uebWerKey(), el.dataset.wert); render(false); },
   'ub-mehr'(el){ UEB_OFFEN[el.dataset.sp] = !UEB_OFFEN[el.dataset.sp]; render(false); },
   stern(el){   // je Person anheften (Wunsch Mathias 07.12.): m.stern[benutzer-id]
     const a = auftrag(el.dataset.nr), id = sternId(), st = Object.assign({}, (a.m && a.m.stern) || {});
