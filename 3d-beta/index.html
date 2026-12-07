@@ -432,7 +432,9 @@ function uebMischen(a, b){
     const y = m[k]; if (!y) { m[k] = x; continue; }
     const neu = String(x.zeit || '') > String(y.zeit || '') ? x : y, pos = Object.assign({}, y.pos || {});
     for (const [id, q] of Object.entries(x.pos || {})) if (!pos[id] || String(q.zeit || '') > String(pos[id].zeit || '')) pos[id] = q;
-    m[k] = Object.keys(pos).length ? Object.assign({}, neu, {pos}) : neu;
+    const stern = Object.assign({}, y.stern || {});   // Sterne je Person (Beta-Übersicht) einzeln nach zeit
+    for (const [id, q] of Object.entries(x.stern || {})) if (!stern[id] || String((q && q.zeit) || '') > String((stern[id] && stern[id].zeit) || '')) stern[id] = q;
+    m[k] = Object.assign({}, neu, Object.keys(pos).length ? {pos} : {}, Object.keys(stern).length ? {stern} : {});
   }
   return {v: 1, auftraege: m};
 }
