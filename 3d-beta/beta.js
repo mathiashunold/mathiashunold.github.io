@@ -521,7 +521,7 @@ function seiteAuftrag(args){
   const tickets = ticketsZu(nr).sort(ticketSort), mitPos = pos.length > 0, eigen = mitPos && (hatInhalt(a.ohne) || (a.frei || []).length > 0);
   $('#b-app').innerHTML = `<div class="bw">
   ${seitenkopf('Auftrag ' + esc(nr), esc(a.titel || 'Ohne Objekt'),
-    `${a.job && !mitPos ? `<a class="knopf" href="${enr}/">3D öffnen ${PFEIL}</a>` : ''}<button class="knopf leer" type="button" data-a="archiv" data-nr="${esc(nr)}">${a.archiv ? 'Wieder aktiv machen' : 'Archivieren'}</button>`,
+    `${a.job && !mitPos ? `<a class="knopf" href="${enr}/">3D öffnen ${PFEIL}</a>` : ''}<button class="knopf leer" type="button" data-a="archiv" data-nr="${esc(nr)}">${a.archiv ? 'Wieder aktiv machen' : 'Archivieren'}</button>${istAdmin() ? `<button class="knopf leer t-fehler" type="button" data-a="auftrag-weg" data-nr="${esc(nr)}">Löschen</button>` : ''}`,
     `<a href="#/auftraege">Aufträge</a> / ${esc(nr)}`,
     `${a.kunde ? `<span>${esc(a.kunde)}</span>` : ''}${pl(a) ? `<span>Projektleitung ${esc(pl(a))}</span>` : ''}${a.archiv ? '<span class="bchip pruefen">Archiviert</span>' : ''}`)}
   ${stepper(p, 'phase', `data-nr="${esc(nr)}"`)}
@@ -1418,6 +1418,19 @@ const AKTION = {
     W.speichereUeb(a.nr, aend, true); toast('Wieder aktiv.');
   },
   'pos-neu'(el){ posFenster(auftrag(el.dataset.nr), null); },
+  // Auftrag löschen (07.12., nur Admin): Grabstein weg:true in der Übersicht (+ in den Aufmass-Listen) – neueste Zeit gewinnt, Geräte-Kopien bringen ihn nicht zurück
+  async 'auftrag-weg'(el){
+    if (!istAdmin()) { toast('Löschen dürfen nur Admins.'); return; }
+    const a = auftrag(el.dataset.nr), nr = a.nr;
+    if (!confirm(`Auftrag ${nr}${a.titel ? ' «' + a.titel + '»' : ''} löschen?\n\nEr verschwindet überall (Übersicht, Archiv, Aufmass-Listen, Werkstatt). 3D-Ansichten, Pläne und Aufmass-Daten bleiben gespeichert, sind aber nicht mehr verlinkt.`)) return;
+    W.speichereUeb(nr, Object.assign({weg:true, archiv:true, titel:'', kunde:''}, phSetzen(4)), true);
+    if (repoBereit()) for (const pfad of ['tueren/index.json', 'planaufmass/index.json', 'raum/index.json']) {
+      try { const f = await W.holeKontrolle(pfad); if (!f.d || !(f.d.auftraege || []).some(x => x.nr === nr && !x.weg)) continue;
+        await kontrolleSchreiben(pfad, null, d => Object.assign({}, d, {auftraege:(d.auftraege || []).filter(x => x.nr !== nr).concat([{nr, weg:true, titel:'', zeit:jetztIso()}])}), `Auftrag ${nr} gelöscht: Liste`);
+      } catch(e){}
+    }
+    toast(`Auftrag ${nr} gelöscht.`); location.hash = '#/auftraege';
+  },
   'zu-start'(el){ zuFenster(el.dataset.typ, el.dataset.key, el.dataset.plan || ''); },
   'pos-bearb'(el){ const a = auftrag(el.dataset.nr); posFenster(a, (a.pos || []).find(q => q.id === el.dataset.id)); },
   'pos-phase'(el){

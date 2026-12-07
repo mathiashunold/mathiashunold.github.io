@@ -253,6 +253,7 @@ h2{font-size:20px;margin:0 0 10px;font-weight:700}
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="scanner.js"></script>
+<script src="gemeinsam.js"></script>
 
 <script>
 (function(){
@@ -454,26 +455,34 @@ function uebMischen(a, b){
 function uebLokal(){ try { localStorage.setItem('uebersicht-auftraege', JSON.stringify(ueb)); } catch(e){} }
 const b64utf8 = t => { const u = new TextEncoder().encode(t); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 const utf8b64 = c => new TextDecoder().decode(Uint8Array.from(atob(String(c).replace(/\s/g, '')), ch => ch.charCodeAt(0)));
-// Nur Geändertes laden (07.12.): letzte Antwort je Datei mit ETag im Cache Storage; GitHub antwortet 304 = unverändert (schneller, zählt nicht ans Limit)
+// Nur Geändertes laden (07.12., Optimierung 3) – Abruf mit ETag liegt in gemeinsam.js (Optimierung 8)
 const ETAG_CACHE = 'gh-etag-v1';
-async function holeKontrolle(p){
-  const url = API + '/repos/' + S.repo + '/contents/' + p + '?ref=kontrolle';
-  let alt = null; try { alt = await (await caches.open(ETAG_CACHE)).match(url); } catch(e){}
-  const h = {'Authorization': 'Bearer ' + S.token, 'Accept': 'application/vnd.github+json'}, et = alt && alt.headers.get('x-etag');
-  if (et) h['If-None-Match'] = et;
-  const r = await fetch(url, {headers: h, cache: 'no-store'});
-  let j;
-  if (r.status === 304 && alt) j = await alt.json();
-  else {
-    if (r.status === 404) return {sha: null, d: null}; if (!r.ok) throw new Error('GitHub ' + r.status);
-    const txt = await r.text(), e = r.headers.get('ETag'); j = JSON.parse(txt);
-    if (e) try { await (await caches.open(ETAG_CACHE)).put(url, new Response(txt, {headers: {'x-etag': e, 'content-type': 'application/json'}})); } catch(x){}
-  }
-  return {sha: j.sha, d: JSON.parse(utf8b64(j.content))};
+const holeKontrolle = p => GEMEINSAM.holeJson(p, {token: S.token, repo: S.repo});
+// Optimierung 7 (07.12., vorbereitet – Entscheid Mathias: erst beim Wechsel in die Produktion einschalten): je Auftrag eine Datei
+// uebersicht/a/<nr>.json statt einer Datei für alle → gleichzeitiges Speichern verschiedener Aufträge stört sich nicht mehr.
+// Lesen: Ordnerliste (1 Abruf, mit sha je Datei) + nur geänderte Dateien; Schreiben: nur die Datei des Auftrags.
+// Einschalten: tools/uebersicht_aufteilen.py einmal laufen lassen, UEB_PRO_AUFTRAG = true, Workflows lesen über tools/uebersicht_zusammen.py.
+const UEB_PRO_AUFTRAG = false, UEB_ORDNER = 'uebersicht/a';
+const uebDatei = nr => UEB_ORDNER + '/' + encodeURIComponent(nr) + '.json';
+async function uebOrdnerLaden(){
+  const liste = await GEMEINSAM.gh('GET', '/repos/' + S.repo + '/contents/' + UEB_ORDNER + '?ref=kontrolle&_=' + Date.now(), null, S.token);
+  if (!Array.isArray(liste)) return;
+  let shas = {}; try { shas = JSON.parse(load('uebersicht-sha') || '{}'); } catch(e){}
+  const neu = liste.filter(x => x.type === 'file' && x.name.endsWith('.json') && shas[x.name] !== x.sha);
+  const geholt = await Promise.all(neu.map(x => holeKontrolle(UEB_ORDNER + '/' + x.name).then(f => [x, f.d]).catch(() => [x, null])));
+  const fern = {v: 1, auftraege: {}};
+  for (const [x, d] of geholt) if (d && d.nr != null) { fern.auftraege[d.nr] = d; shas[x.name] = x.sha; }
+  ueb = uebMischen(ueb, fern); uebLokal(); store('uebersicht-sha', JSON.stringify(shas));
+}
+async function uebAuftragSpeichern(nr){
+  const p = uebDatei(nr), f = await holeKontrolle(p);
+  const m = uebMischen({v: 1, auftraege: f.d ? {[nr]: f.d} : {}}, {v: 1, auftraege: {[nr]: ueb.auftraege[nr]}}).auftraege[nr];
+  ueb.auftraege[nr] = m; uebLokal();
+  await gh('PUT', '/repos/' + S.repo + '/contents/' + p, {message: 'Übersicht: Auftrag ' + nr, content: b64utf8(JSON.stringify(m, null, 1)), branch: 'kontrolle', ...(f.sha ? {sha: f.sha} : {})});
 }
 async function ladeUeb(){
   try { const enc = await fetchJSON('archiv.json'), j = enc ? JSON.parse(await decrypt(enc, S.ansichtPw)) : {}; archivPages = (j.archiv || []).map(String); produktionPages = Array.isArray(j.produktion) ? j.produktion.map(String) : null; } catch(e){ archivPages = []; produktionPages = null; }
-  if (S.rolle === 'planung' && S.token && navigator.onLine) { try { const f = await holeKontrolle(UEB); if (f.d) { ueb = uebMischen(ueb, f.d); uebLokal(); } } catch(e){} }
+  if (S.rolle === 'planung' && S.token && navigator.onLine) { try { if (UEB_PRO_AUFTRAG) await uebOrdnerLaden(); else { const f = await holeKontrolle(UEB); if (f.d) { ueb = uebMischen(ueb, f.d); uebLokal(); } } } catch(e){} }
   zeichne();
 }
 async function ladeAufmass(){
@@ -487,6 +496,7 @@ async function speichereUeb(nr, aend, archivNeu){
   if (!S.token) { toast('Nur auf diesem Gerät gespeichert – für alle Geräte den Upload-Schlüssel einfügen (beim Auftrag unter «Planstand hochladen»).'); return; }
   for (let v = 0; v < 4; v++) {
     try {
+      if (UEB_PRO_AUFTRAG) { await uebAuftragSpeichern(nr); break; }
       const f = await holeKontrolle(UEB); ueb = uebMischen(f.d, ueb); uebLokal();
       await gh('PUT', '/repos/' + S.repo + '/contents/' + UEB, {message: 'Übersicht: Auftrag ' + nr, content: b64utf8(JSON.stringify(ueb, null, 1)), branch: 'kontrolle', ...(f.sha ? {sha: f.sha} : {})});
       break;
@@ -512,7 +522,8 @@ function alleAuftraege(){
   const meta = S.rolle === 'planung' ? ueb.auftraege : {};
   const nrs = new Set([...S.jobs.map(j => String(j.nr)), ...Object.keys(plan), ...Object.keys(tuer), ...Object.keys(raum), ...Object.keys(meta), ...(S.rolle === 'planung' ? S.runs.map(r => String(r.nr)) : [])]);
   // gelöschte Aufträge (Eintrag mit weg:true, neueste Zeit gewinnt beim Zusammenführen – sonst brächten Geräte-Kopien sie zurück)
-  [meta, plan, tuer, raum].forEach(q => Object.entries(q).forEach(([nr, x]) => { if (x && x.weg) nrs.delete(nr); }));
+  const weg = new Set(); [meta, plan, tuer, raum].forEach(q => Object.entries(q).forEach(([nr, x]) => { if (x && x.weg) weg.add(nr); }));
+  [...nrs].forEach(nr => { if (weg.has(nr) || weg.has(nr.replace(/-[^-]+$/, ''))) nrs.delete(nr); });   // auch Positionen «<nr>-<pos>» des gelöschten Auftrags
   return [...nrs].map(nr => { const job = S.jobs.find(j => String(j.nr) === nr), m = meta[nr], pa = plan[nr], tu = tuer[nr], ra = raum[nr], run = S.rolle === 'planung' ? S.runs.find(r => String(r.nr) === nr && (r.status !== 'completed' || r.conclusion !== 'success')) : null;
     return {nr, job, m, pa, tu, ra, run, titel: (m && m.titel) || (job && job.titel) || (pa && pa.titel) || (tu && tu.titel) || (ra && ra.titel) || (run && run.titel) || '', kunde: (m && m.kunde) || (job && job.kunde) || (tu && tu.kunde) || (ra && ra.kunde) || '',
       archiv: archiviert(nr, m, meta)}; })
