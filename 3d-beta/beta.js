@@ -726,6 +726,13 @@ function personen(){
   if (!n.size) { auftraege().forEach(a => pl(a) && n.add(pl(a))); alleTickets().forEach(t => { if (t.zust) n.add(t.zust); }); if (ls.get('beta-name')) n.add(ls.get('beta-name')); }
   return [...n].sort((x, y) => x.localeCompare(y, 'de'));
 }
+// Name der Projektleitung eines Auftrags (pl = Kürzel → Name aus den Benutzern; sonst das Kürzel) – Standard für «Zuständig» bei Aufgaben (07.12.)
+function plName(nr){
+  const a = auftraege().find(x => x.nr === nr), k = a ? pl(a).trim() : ''; if (!k) return '';
+  const b = Object.assign({}, B_INFO, (BENUTZER && BENUTZER.benutzer) || {});
+  const u = Object.values(b).find(x => x && !x.weg && x.name && ((x.kuerzel || '').toLowerCase() === k.toLowerCase() || x.name.toLowerCase() === k.toLowerCase()));
+  return u ? u.name : k;
+}
 // Projektleitung als Auswahl aus den Benutzern (Gruppe Admin/Projektleitung, Wert = Kürzel); ohne Benutzerliste Freitext – immer Pflicht (Wunsch Mathias 07.12.)
 function plFeld(wert){
   const b = Object.assign({}, B_INFO, (BENUTZER && BENUTZER.benutzer) || {}), leute = [];
@@ -1637,7 +1644,7 @@ window.BETA = {
   erweitern(e){ for (const k of Object.keys(e)) { if (Array.isArray(ERW[k])) ERW[k].push(...[].concat(e[k])); else Object.assign(ERW[k], e[k]); } },
   h: {$, $$, esc, ls, mz, zuKnopf:(t, k) => zuKnopf(t, k), toast, modal, modalZu, modalOffen, kurz, jetztIso, neueId, PFEIL, W:() => W, repoBereit, render:() => render(false), aktuell, auftrag, auftraege, seitenkopf,
     kontrolleSchreiben, dateiSchreiben, fotoUrl, bildVerkleinern, keinRepoHinweis, personenListe, firma:() => FIRMA, logoVon, BETA_SEITE, ticketFormular,
-    recht, ich:ICH, personen, posTitel},
+    recht, ich:ICH, personen, plName, istAdmin, posTitel},
   stop(){
     uploadParken();
     removeEventListener('hashchange', route);

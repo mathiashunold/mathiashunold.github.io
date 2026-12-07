@@ -12,7 +12,7 @@ const W = () => H.W();
 const PFAD = 'aufgaben/aufgaben.json';
 const PRIO = {A:'heute fällig', B:'diese Woche / 96 h', C:'später', D:'ohne Termin'};
 let AUFG = ls.json('beta-aufgaben', {v:1, aufgaben:{}});
-const F = {wer:'alle', status:'offen', nr:'', prio:'', q:''};
+const F = {wer:null, status:'offen', nr:'', prio:'', q:''};   // wer null = Standard (Admin: Meine bzw. ohne Namen Alle; sonst immer Meine)
 
 const heute = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const faelligJetzt = t => !t.erledigt && !!t.faellig && t.faellig <= heute();
@@ -30,7 +30,13 @@ const alle = () => Object.values(AUFG.aufgaben || {}).filter(t => t && !t.weg);
 const offen = () => alle().filter(t => !t.erledigt);
 const ichName = () => { const i = H.ich(); return (i && !i.not && i.name) || ls.get('beta-name') || ''; };
 const darfAlles = () => H.recht('aufgaben') >= 2;
-const darfHaken = t => darfAlles() || (H.recht('aufgaben') >= 1 && !!t.zust && t.zust === ichName());
+// Zuständig (07.12., Wunsch Mathias): Standard = Projektleitung des Auftrags; ältere Aufgaben ohne Zuständigen zählen für die Projektleitung
+const zustVon = t => t.zust || H.plName(t.nr) || '';
+const istMeine = (t, ich) => !!ich && zustVon(t) === ich;
+// Tab «Aufgaben»: nur eigene; nur der Admin kann auf andere/alle umschalten
+const darfWaehlen = () => !!H.istAdmin();
+const werWahl = () => { if (!darfWaehlen()) return 'meine'; if (F.wer) return F.wer; return ichName() ? 'meine' : 'alle'; };
+const darfHaken = t => darfAlles() || (H.recht('aufgaben') >= 1 && istMeine(t, ichName()));
 const sortiere = (x, y) => 'ABCD'.indexOf(wirkPrio(x)) - 'ABCD'.indexOf(wirkPrio(y)) || String(x.faellig || '9999').localeCompare(String(y.faellig || '9999')) || String(x.erstellt).localeCompare(String(y.erstellt));
 function datum(f){ if (!f) return ''; const [j, m, t] = f.split('-'); return `${t}.${m}.${j.slice(2)}`; }
 function faelligText(t){
@@ -76,41 +82,41 @@ function nachschlagen(){
 }
 const prioHtml = t => `<span class="afprio ${wirkPrio(t)}" title="${esc(PRIO[wirkPrio(t)])} (automatisch aus dem Fälligkeitsdatum)">${wirkPrio(t)}</span>`;
 function zeile(t, info, mitAuftrag){
-  const i = info(t), txt = `${t.titel} ${t.notiz || ''} ${i.text} ${i.pos} ${t.zust || ''}`.toLowerCase();
+  const i = info(t), txt = `${t.titel} ${t.notiz || ''} ${i.text} ${i.pos} ${zustVon(t)}`.toLowerCase();
   return `<div class="af-zeile${t.erledigt ? ' erledigt' : ''}" data-af-text="${esc(txt)}">
     <button type="button" class="af-haken" data-a="af-haken" data-id="${esc(t.id)}" aria-pressed="${!!t.erledigt}" aria-label="${t.erledigt ? 'Wieder offen' : 'Erledigt'}: ${esc(t.titel)}" ${darfHaken(t) ? '' : 'disabled title="Nur die zuständige Person oder Bearbeiten-Recht"'}>✓</button>
     <button type="button" class="af-inhalt" data-a="af-zeigen" data-id="${esc(t.id)}">
       ${prioHtml(t)}<span class="af-titel">${esc(t.titel)}${(t.fotos || []).length ? ' <small>📷</small>' : ''}${t.notiz ? ' <small title="Notiz">📝</small>' : ''}</span>
       <span class="af-sub sehrklein matt">${mitAuftrag ? esc(i.text) + (i.pos ? ' · ' : '') : ''}${esc(i.pos)}</span></button>
-    <span class="af-meta klein">${t.zust ? esc(t.zust) : '<span class="matt">niemand</span>'}<br><span class="sehrklein">${t.erledigt ? `<span class="t-gut">erledigt ${esc(kurz(t.erledigt.zeit))}${t.erledigt.von ? ' · ' + esc(t.erledigt.von) : ''}</span>` : faelligText(t)}</span></span>
+    <span class="af-meta klein">${zustVon(t) ? esc(zustVon(t)) : '<span class="matt">niemand</span>'}<br><span class="sehrklein">${t.erledigt ? `<span class="t-gut">erledigt ${esc(kurz(t.erledigt.zeit))}${t.erledigt.von ? ' · ' + esc(t.erledigt.von) : ''}</span>` : faelligText(t)}</span></span>
   </div>`;
 }
 function seiteAufgaben(args, q){
   if (q && q.get('nr') != null) { F.nr = q.get('nr'); history.replaceState(null, '', '#/aufgaben'); }
-  const info = nachschlagen(), ich = ichName(), liste = alle();
+  const info = nachschlagen(), ich = ichName(), liste = alle(), wer = werWahl();
   const passt = t => (F.status === 'alle' || (F.status === 'offen' ? !t.erledigt : !!t.erledigt))
-    && (F.wer === 'alle' || (F.wer === 'meine' ? t.zust === ich : F.wer === '_' ? !t.zust : t.zust === F.wer))
+    && (wer === 'alle' || (wer === 'meine' ? istMeine(t, ich) : zustVon(t) === wer))
     && (!F.nr || t.nr === F.nr) && (!F.prio || wirkPrio(t) === F.prio);
   const sicht = liste.filter(passt).sort(sortiere), off = offen();
-  const leute = [...new Set([...H.personen(), ...liste.map(t => t.zust).filter(Boolean)])].sort((x, y) => x.localeCompare(y, 'de'));
+  const leute = [...new Set([...H.personen(), ...liste.map(zustVon).filter(Boolean)])].sort((x, y) => x.localeCompare(y, 'de'));
   const nrn = [...new Set(liste.map(t => t.nr))].sort((x, y) => String(y).localeCompare(String(x), 'de', {numeric:true}));
   const qq = F.q.toLowerCase();
   $('#b-app').innerHTML = `<div class="bw">
   ${H.seitenkopf('To-do je Auftrag', 'Aufgaben', darfAlles() ? `<button class="knopf" type="button" data-a="af-neu" data-nr="${esc(F.nr)}">+ Aufgabe</button>` : '')}
   ${H.keinRepoHinweis()}
   <div class="raster r4" style="margin-bottom:20px">${'ABCD'.split('').map(p => `<button type="button" class="kz ${F.prio === p ? 'an' : ''}" data-a="af-prio" data-wert="${p}">
-    <div class="zahl"><span class="afprio gross ${p}">${p}</span> ${off.filter(t => wirkPrio(t) === p && (F.wer !== 'meine' || t.zust === ich)).length}</div><div class="was">${PRIO[p]}</div>
-    <div class="wo">${p === 'A' ? `${off.filter(faelligJetzt).length} davon fällig` : 'offen'}${F.wer === 'meine' ? ' · meine' : ''}</div></button>`).join('')}</div>
+    <div class="zahl"><span class="afprio gross ${p}">${p}</span> ${off.filter(t => wirkPrio(t) === p && (wer === 'alle' || (wer === 'meine' ? istMeine(t, ich) : zustVon(t) === wer))).length}</div><div class="was">${PRIO[p]}</div>
+    <div class="wo">${p === 'A' ? `${off.filter(faelligJetzt).length} davon fällig` : 'offen'}${wer === 'meine' ? ' · meine' : wer !== 'alle' ? ' · ' + esc(wer) : ''}</div></button>`).join('')}</div>
   <div class="zwischen" style="margin-bottom:14px;gap:10px;flex-wrap:wrap"><div class="zeile" style="flex-wrap:wrap">
     <div class="filter">${[['offen', 'Offen'], ['erledigt', 'Erledigt'], ['alle', 'Alle']].map(x => `<button type="button" class="${F.status === x[0] ? 'an' : ''}" data-a="af-filter" data-feld="status" data-wert="${x[0]}">${x[1]}</button>`).join('')}</div>
-    <select class="eingabe" data-af="wer" aria-label="Zuständig"><option value="alle">Alle Personen</option><option value="meine" ${F.wer === 'meine' ? 'selected' : ''}>Meine${ich ? ' (' + esc(ich) + ')' : ''}</option>
-      <option value="_" ${F.wer === '_' ? 'selected' : ''}>Niemand zugewiesen</option>${leute.map(n => `<option ${F.wer === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+    ${darfWaehlen() ? `<select class="eingabe" data-af="wer" aria-label="Zuständig"><option value="alle">Alle Personen</option><option value="meine" ${wer === 'meine' ? 'selected' : ''}>Meine${ich ? ' (' + esc(ich) + ')' : ''}</option>
+      ${leute.filter(n => n !== ich).map(n => `<option ${wer === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : `<span class="klein matt" data-af-nurmeine>Meine Aufgaben${ich ? ' (' + esc(ich) + ')' : ''}</span>`}
     <select class="eingabe" data-af="nr" aria-label="Auftrag"><option value="">Alle Aufträge</option>${nrn.map(n => `<option value="${esc(n)}" ${F.nr === n ? 'selected' : ''}>${esc(info({nr:n}).text)}</option>`).join('')}</select>
     ${F.prio ? `<button class="textknopf" type="button" data-a="af-prio" data-wert="${F.prio}">Priorität ${F.prio} aufheben</button>` : ''}</div>
     <input class="eingabe suche" type="search" placeholder="Suchen" data-af="q" value="${esc(F.q)}" aria-label="Aufgaben suchen"></div>
   <div id="af-liste">${'ABCD'.split('').map(p => { const g = sicht.filter(t => wirkPrio(t) === p); if (!g.length) return '';
     return `<section class="af-gruppe" data-af-gruppe><h3><span class="afprio ${p}">${p}</span> ${PRIO[p]} <span class="matt klein">(${g.length})</span></h3>
-      ${g.map(t => zeile(t, info, true)).join('')}</section>`; }).join('') || `<div class="leerhinweis">${liste.length ? 'Keine Aufgaben mit diesem Filter.' : 'Noch keine Aufgaben. Oben «+ Aufgabe» oder auf der Auftragsseite.'}</div>`}</div>
+      ${g.map(t => zeile(t, info, true)).join('')}</section>`; }).join('') || `<div class="leerhinweis">${liste.length ? (wer === 'meine' ? 'Keine eigenen Aufgaben mit diesem Filter. Alle Aufgaben eines Auftrags stehen auf der Auftragsseite.' : 'Keine Aufgaben mit diesem Filter.') : 'Noch keine Aufgaben. Oben «+ Aufgabe» oder auf der Auftragsseite.'}</div>`}</div>
   <p class="klein matt" style="margin-top:14px">Priorität A = sofort. Eine Aufgabe wird automatisch A, sobald ihr Fälligkeitsdatum erreicht ist. Abhaken: die zuständige Person oder wer «Bearbeiten» hat.</p></div>`;
   if (qq) filtern();
 }
@@ -136,7 +142,7 @@ function posOptionen(nr, wahl){
 }
 function fenster(t, vor){
   vor = vor || {};
-  const neu = !t, x = t || {nr:vor.nr || '', pos:vor.pos || '', prio:'B', titel:'', notiz:'', faellig:'', zust:'', fotos:[]};
+  const neu = !t, x = t ? Object.assign({}, t, {zust:zustVon(t)}) : {nr:vor.nr || '', pos:vor.pos || '', prio:'B', titel:'', notiz:'', faellig:'', zust:H.plName(vor.nr || ''), fotos:[]};
   const auftr = H.auftraege().filter(a => !a.archiv || a.nr === x.nr).sort((p, q) => String(q.nr).localeCompare(String(p.nr), 'de', {numeric:true}));
   const leute = H.personen(); if (x.zust && !leute.includes(x.zust)) leute.push(x.zust);
   modal(`<h3>${neu ? 'Neue Aufgabe' : 'Aufgabe'}</h3>
@@ -147,7 +153,7 @@ function fenster(t, vor){
       <label class="feld"><span>Position</span><select name="pos" data-af-pos>${posOptionen(x.nr, x.pos)}</select></label></div>
     <div class="raster r2"><label class="feld"><span>Fällig bis</span><input type="date" name="faellig" value="${esc(x.faellig || '')}" data-af-faellig>
       <span class="sehrklein matt" data-af-priohinweis>Priorität: ${prioAus(x.faellig)} – ${PRIO[prioAus(x.faellig)]} (automatisch)</span></label>
-      <label class="feld"><span>Zuständig</span><select name="zust"><option value="">– niemand –</option>${leute.map(n => `<option ${n === x.zust ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>
+      <label class="feld"><span>Zuständig</span><select name="zust" required data-af-zust ${neu ? 'data-auto="1"' : ''}><option value="">– wählen –</option>${leute.map(n => `<option ${n === x.zust ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>
     <label class="feld"><span>Notiz</span><textarea name="notiz" placeholder="Details, Masse, Ansprechperson …">${esc(x.notiz || '')}</textarea></label>
     ${(x.fotos || []).length ? `<div class="fotos" style="margin-bottom:10px">${x.fotos.map(p => `<button type="button" class="foto" data-foto="${esc(p)}" data-a="foto-gross" aria-label="Foto ansehen">…</button>`).join('')}</div>` : ''}
     <div class="feld"><span>Fotos ${(x.fotos || []).length ? 'dazu' : '(optional)'}</span><div class="zeile"><label class="knopf klein leer">Fotos wählen<input name="fotos" type="file" accept="image/*" multiple hidden data-fotozahl-quelle></label><span class="klein matt" data-fotozahl>keine</span></div></div>
@@ -161,6 +167,7 @@ function fenster(t, vor){
 async function absenden(f){
   const d = Object.fromEntries([...new FormData(f).entries()].filter(([, v]) => typeof v === 'string'));
   if (!d.nr) { toast('Bitte einen Auftrag wählen.'); return; }
+  if (!d.zust) { toast('Bitte wählen, wer zuständig ist.'); return; }
   const z = jetztIso(), alt = f.dataset.id && AUFG.aufgaben[f.dataset.id], id = alt ? alt.id : neueId();
   const t = Object.assign(alt ? JSON.parse(JSON.stringify(alt)) : {id, erstellt:z, von:ichName(), erledigt:null, fotos:[]},
     {nr:d.nr, pos:d.pos || '', titel:(d.titel || '').trim(), notiz:(d.notiz || '').trim(), prio:prioAus(d.faellig || ''), faellig:d.faellig || '', zust:d.zust || '', zeit:z});
@@ -182,7 +189,7 @@ async function absenden(f){
 
 B.erweitern({
   seiten:{aufgaben:seiteAufgaben},
-  nav:[['aufgaben', 'Aufgaben', 'auftraege', () => { const ich = ichName(); return offen().filter(t => faelligJetzt(t) && (!ich || t.zust === ich || !t.zust)).length; }]],
+  nav:[['aufgaben', 'Aufgaben', 'auftraege', () => { const ich = ichName(); return offen().filter(t => faelligJetzt(t) && (!ich || istMeine(t, ich))).length; }]],
   laden:[laden],
   inhalt:[],
   daten:{aufgaben:() => offen().map(t => Object.assign({}, t, {wp:wirkPrio(t)}))},   // für die Übersicht
@@ -214,6 +221,9 @@ B.erweitern({
     if (t.dataset && 'afFaellig' in t.dataset) { const h = document.querySelector('[data-af-priohinweis]'), p = prioAus(t.value); if (h) h.textContent = `Priorität: ${p} – ${PRIO[p]} (automatisch)`; } }],
   aenderungen:[ev => { const t = ev.target; if (!t.dataset) return;
     if (t.dataset.af && t.dataset.af !== 'q') { F[t.dataset.af] = t.value; H.render(); }
-    if (t.dataset.afNr !== undefined) { const p = $('[data-af-pos]', t.form); if (p) p.innerHTML = posOptionen(t.value, ''); } }],
+    if (t.dataset.afNr !== undefined) { const p = $('[data-af-pos]', t.form); if (p) p.innerHTML = posOptionen(t.value, '');
+      const z = $('[data-af-zust]', t.form), n = H.plName(t.value);       // Zuständig folgt der Projektleitung, solange nicht von Hand gewählt
+      if (z && z.dataset.auto && n) { if (![...z.options].some(o => o.value === n)) z.add(new Option(n, n)); z.value = n; } }
+    if (t.dataset.afZust !== undefined) delete t.dataset.auto; }],
 });
 })();
