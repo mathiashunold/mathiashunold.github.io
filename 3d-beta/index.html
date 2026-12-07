@@ -188,6 +188,8 @@ h2{font-size:20px;margin:0 0 10px;font-weight:700}
           Er bleibt nur auf diesem Gerät gespeichert.</p>
         <label for="keyIn">Upload-Schlüssel</label>
         <input class="field" id="keyIn" type="password" spellcheck="false" autocomplete="off" required>
+        <label for="keyAblauf">Gültig bis (steht bei GitHub beim Schlüssel, für die Warnung vor dem Ablauf)</label>
+        <input class="field" id="keyAblauf" type="date">
         <button class="btn primary block" id="keyBtn" type="submit">Freischalten</button>
         <div class="msg err" id="keyMsg" role="alert"></div>
       </form>
@@ -287,6 +289,15 @@ async function fetchJSON(path){
 
 // ---------- Zustand ----------
 const K_KEY = 'upload-schluessel';
+// Ablauf des Upload-Schlüssels (07.12.): GitHub gibt das Datum dem Browser nicht heraus (Header nicht freigegeben) → beim Freischalten eintragen
+const K_ABLAUF = 'upload-schluessel-ablauf';
+function ablaufTage(){ const a = load(K_ABLAUF); if (!a || !S.token) return null; const d = new Date(), h = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()), [j, m, t] = a.split('-').map(Number); return Math.round((Date.UTC(j, m - 1, t) - h) / 864e5); }
+function ablaufWarnen(){
+  const t = ablaufTage(); if (t == null || t > 14) return;
+  const heute = new Date().toISOString().slice(0, 10); if (load('ablauf-gewarnt') === heute) return; store('ablauf-gewarnt', heute);
+  toast(t < 0 ? 'Der Upload-Schlüssel ist abgelaufen – bei GitHub verlängern («Regenerate») und neu einfügen.'
+    : `Der Upload-Schlüssel läuft in ${t} Tag${t === 1 ? '' : 'en'} ab – bei GitHub verlängern («Regenerate») und neu einfügen.`);
+}
 let S = {rolle:null, ansichtPw:null, token:null, repo:null, jobs:[], runs:[]};
 // Beta-Oberfläche (beta.js/beta.css, Wunsch Mathias 29.11.): nur nach Anmeldung mit dem Beta-Passwort; nutzt die Funktionen dieser Seite (WERKSTATT)
 let BETA_AKTIV = false;
@@ -338,6 +349,7 @@ $('#loginForm').addEventListener('submit', async ev => {
 });
 function abmelden(){
   if (BETA_AKTIV) { BETA_AKTIV = false; window.BETA && BETA.stop(); }
+  try { caches.delete(ETAG_CACHE); } catch(e){}   // zwischengespeicherte Repo-Daten nicht auf dem Gerät lassen
   store(K_APP, null); store(K_VIEW, null); store('planung-repo', null); store('beta', null); store('beta-bearb', null); store('protokoll-wer', null); S = {rolle:null, jobs:[], runs:[]}; clearInterval(runTimer);
   $('#app').hidden = true; $('#login').hidden = false; $('#pw').focus();
 }
@@ -361,6 +373,7 @@ async function zeigeApp(){
   BETA_AKTIV = !!(S.beta && await betaLaden());
   $('#app').hidden = BETA_AKTIV;
   if (BETA_AKTIV) BETA.start(WERKSTATT);
+  setTimeout(ablaufWarnen, 1500);
   $('#roleBadge').textContent = S.rolle === 'planung' ? (S.beta ? 'Beta' : 'Planung') : 'Werkstatt';
   $('#neuBtn').hidden = S.rolle !== 'planung';
   zeigeUploadBereich();
@@ -441,10 +454,22 @@ function uebMischen(a, b){
 function uebLokal(){ try { localStorage.setItem('uebersicht-auftraege', JSON.stringify(ueb)); } catch(e){} }
 const b64utf8 = t => { const u = new TextEncoder().encode(t); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 const utf8b64 = c => new TextDecoder().decode(Uint8Array.from(atob(String(c).replace(/\s/g, '')), ch => ch.charCodeAt(0)));
+// Nur Geändertes laden (07.12.): letzte Antwort je Datei mit ETag im Cache Storage; GitHub antwortet 304 = unverändert (schneller, zählt nicht ans Limit)
+const ETAG_CACHE = 'gh-etag-v1';
 async function holeKontrolle(p){
-  const r = await fetch(API + '/repos/' + S.repo + '/contents/' + p + '?ref=kontrolle&_=' + Date.now(), {headers: {'Authorization': 'Bearer ' + S.token, 'Accept': 'application/vnd.github+json'}});
-  if (r.status === 404) return {sha: null, d: null}; if (!r.ok) throw new Error('GitHub ' + r.status);
-  const j = await r.json(); return {sha: j.sha, d: JSON.parse(utf8b64(j.content))};
+  const url = API + '/repos/' + S.repo + '/contents/' + p + '?ref=kontrolle';
+  let alt = null; try { alt = await (await caches.open(ETAG_CACHE)).match(url); } catch(e){}
+  const h = {'Authorization': 'Bearer ' + S.token, 'Accept': 'application/vnd.github+json'}, et = alt && alt.headers.get('x-etag');
+  if (et) h['If-None-Match'] = et;
+  const r = await fetch(url, {headers: h, cache: 'no-store'});
+  let j;
+  if (r.status === 304 && alt) j = await alt.json();
+  else {
+    if (r.status === 404) return {sha: null, d: null}; if (!r.ok) throw new Error('GitHub ' + r.status);
+    const txt = await r.text(), e = r.headers.get('ETag'); j = JSON.parse(txt);
+    if (e) try { await (await caches.open(ETAG_CACHE)).put(url, new Response(txt, {headers: {'x-etag': e, 'content-type': 'application/json'}})); } catch(x){}
+  }
+  return {sha: j.sha, d: JSON.parse(utf8b64(j.content))};
 }
 async function ladeUeb(){
   try { const enc = await fetchJSON('archiv.json'), j = enc ? JSON.parse(await decrypt(enc, S.ansichtPw)) : {}; archivPages = (j.archiv || []).map(String); produktionPages = Array.isArray(j.produktion) ? j.produktion.map(String) : null; } catch(e){ archivPages = []; produktionPages = null; }
@@ -621,13 +646,13 @@ $('#keyCard').addEventListener('submit', async ev => {
     if (!r.ok) throw new Error('Der Schlüssel hat keinen Zugriff auf ' + S.repo + '.');
     const info = await r.json();
     if (info.permissions && !info.permissions.push) throw new Error('Der Schlüssel darf in ' + S.repo + ' nicht schreiben (Contents: Read and write).');
-    store(K_KEY, k); S.token = k; $('#keyIn').value = ''; zeigeUploadBereich(); ladeRuns(); startRunTimer(); ladeUeb(); ladeAufmass(); toast('Gerät freigeschaltet.');
+    store(K_KEY, k); S.token = k; $('#keyIn').value = ''; store(K_ABLAUF, $('#keyAblauf').value || null); zeigeUploadBereich(); ladeRuns(); startRunTimer(); ladeUeb(); ladeAufmass(); toast('Gerät freigeschaltet.');
   } catch(e){ $('#keyMsg').textContent = e.message; }
   finally { b.disabled = false; b.textContent = 'Freischalten'; }
 });
 $('#keyDel').addEventListener('click', () => {
   if (!confirm('Upload-Schlüssel von diesem Gerät entfernen?')) return;
-  store(K_KEY, null); S.token = null; clearInterval(runTimer); S.runs = []; zeigeUploadBereich(); zeichneListe();
+  store(K_KEY, null); store(K_ABLAUF, null); S.token = null; clearInterval(runTimer); S.runs = []; zeigeUploadBereich(); zeichneListe();
 });
 
 // ---------- Dateien wählen ----------
@@ -803,7 +828,7 @@ addEventListener('appinstalled', () => { $('#tipp').hidden = true; });
 
 // ---------- Schnittstelle für die Beta-Oberfläche (beta.js) ----------
 const WERKSTATT = {
-  S: () => S, alleAuftraege, speichereUeb, produktion: () => produktionPages, holeKontrolle, gh, fetchJSON, decrypt, b64utf8, utf8b64, sleep, fmtDate,
+  S: () => S, alleAuftraege, speichereUeb, ablaufTage, ablaufSetzen: d => store(K_ABLAUF, d || null), ablauf: () => load(K_ABLAUF), produktion: () => produktionPages, holeKontrolle, gh, fetchJSON, decrypt, b64utf8, utf8b64, sleep, fmtDate,
   ladeJobs, ladeUeb, ladeAufmass, ladeRuns, uploadEinbetten, csvLaden, abmelden,
   scannen: () => window.Scanner && Scanner.open(scanErgebnis), hatScanner: () => !!window.Scanner,
   uploadLaeuft: () => laeuft,

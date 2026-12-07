@@ -220,7 +220,12 @@ function chipsAuftrag(a, mitLink){
 function seitenkopf(ueber, titel, rechts, brot, meta){
   return `<div class="seitenkopf"><div>${brot ? `<div class="brot">${brot}</div>` : ''}<div class="ueber">${ueber}</div><h1>${titel}</h1>${meta ? `<div class="meta">${meta}</div>` : ''}</div>${rechts ? `<div class="rechts">${rechts}</div>` : ''}</div>`;
 }
-const keinRepoHinweis = () => repoBereit() ? '' : '<div class="hilfebox warn">Dieses Gerät ist noch nicht freigeschaltet – Speichern im Repo geht erst mit dem Upload-Schlüssel (Verwaltung → Gerät).</div>';
+const keinRepoHinweis = () => repoBereit() ? ablaufHinweis() : '<div class="hilfebox warn">Dieses Gerät ist noch nicht freigeschaltet – Speichern im Repo geht erst mit dem Upload-Schlüssel (Verwaltung → Gerät).</div>';
+// Warnung vor Ablauf des Upload-Schlüssels (07.12.): Datum wird beim Freischalten bzw. unter Verwaltung → Gerät eingetragen
+function ablaufHinweis(){
+  const t = W.ablaufTage ? W.ablaufTage() : null; if (t == null || t > 14) return '';
+  return `<div class="hilfebox warn">${t < 0 ? 'Der Freischalt-Schlüssel ist <b>abgelaufen</b>' : `Der Freischalt-Schlüssel läuft in <b>${t} Tag${t === 1 ? '' : 'en'}</b> ab`} – bei GitHub verlängern («Regenerate»), neu einfügen und das neue Datum unter <a href="#/verwaltung/geraet">Verwaltung → Gerät</a> eintragen.</div>`;
+}
 
 // ---------- Aufbau, Navigation, Router ----------
 const NAV = [['', 'Übersicht'], ['auftraege', 'Aufträge'], ['aufmass', 'Aufmass'], ['tickets', 'Tickets'], ['verwaltung', 'Verwaltung']];
@@ -1317,6 +1322,8 @@ function vGeraet(){
     return;
   }
   $('#b-v').innerHTML = `<div class="karte"><h3>Gerät</h3><p><span class="t-gut">✓</span> Dieses Gerät ist freigeschaltet: Pläne hochladen, Aufmasse, Tickets und Angaben werden zentral gespeichert und sind auf allen freigeschalteten Geräten gleich.</p>
+    ${ablaufHinweis()}<form data-form="ablauf" class="zeile" style="align-items:end;margin:10px 0"><label class="feld" style="margin:0"><span>Schlüssel gültig bis</span><input type="date" name="ablauf" value="${esc((W.ablauf && W.ablauf()) || '')}"></label><button class="knopf klein leer" type="submit">Speichern</button></form>
+    <p class="klein matt" style="margin-top:0">Das Datum steht bei GitHub beim Schlüssel. 14 Tage vorher erscheint eine Warnung.</p>
     <details class="klein matt"><summary>Technische Angaben</summary>Speicherort: privates GitHub-Repo <code>${esc(s.repo)}</code>, Branch «kontrolle». Der Schlüssel liegt nur im Browser dieses Geräts.</details>
     <div class="kfuss"><button class="knopf klein leer" type="button" data-a="schluessel-weg">Freischaltung aufheben</button></div></div>
     ${BETA_SEITE ? `<div class="karte abschnitt"><h3>Testumgebung</h3><p>Hier werden neue Funktionen mit den echten Daten getestet, bevor sie in die normale 3D-Werkstatt kommen. Was hier gespeichert wird (Aufmass, Tickets, Uploads), gilt auch dort.</p>
@@ -1564,6 +1571,7 @@ async function absenden(ev){
       if (alt) render(false);
       return;
     }
+    if (f.dataset.form === 'ablauf') { W.ablaufSetzen(d.ablauf || ''); toast(d.ablauf ? 'Ablaufdatum gespeichert.' : 'Ablaufdatum entfernt.'); render(false); return; }
     if (f.dataset.form === 'angaben') {
       if (!(d.pl || '').trim()) { toast('Bitte eine Projektleitung wählen.'); return; }
       W.speichereUeb(f.dataset.nr, {titel:(d.titel || '').trim(), kunde:(d.kunde || '').trim(), pl:(d.pl || '').trim(), mt:d.mt || ''}); toast('Angaben gespeichert.');
