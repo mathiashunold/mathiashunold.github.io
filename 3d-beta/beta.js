@@ -390,7 +390,7 @@ function seiteUebersicht(){
   const wer = uebWer(), alleAkt = sichtbar(auftraege().filter(a => !a.archiv && phase(a) < 4));
   const liste = wer === 'meine' ? alleAkt.filter(istMein) : alleAkt;
   const meineNr = new Set(liste.map(a => a.nr)), ich = meinName();
-  const aufg = recht('aufgaben') >= 1 ? aufgabenOffen().filter(t => wer === 'alle' || meineNr.has(t.nr) || (ich && t.zust === ich)) : [];
+  const aufg = recht('aufgaben') >= 1 ? aufgabenOffen().filter(t => wer === 'alle' || (!!ich && (t.zust || plName(t.nr)) === ich)) : [];   // «Meine»: nur eigene Aufgaben (Wunsch Mathias 07.12.)
   const heuteA = aufg.filter(t => t.wp === 'A'), woche = aufg.filter(t => t.wp === 'A' || t.wp === 'B')
     .sort((x, y) => x.wp.localeCompare(y.wp) || String(x.faellig || '9999').localeCompare(String(y.faellig || '9999')));
   const tick = recht('tickets') >= 1 ? alleTickets().filter(t => AKTIV.includes(t.status) && (wer === 'alle' || (ich && t.zust === ich) || [...meineNr].some(n => ticketsZu(n).includes(t))))
