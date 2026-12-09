@@ -332,6 +332,13 @@ const tagKurz = f => { if (!f) return ''; const [j, m, t] = f.split('-'); return
 const ichNamen = () => { const i = ICH(); return [i && !i.not && i.kuerzel, i && !i.not && i.name, ls.get('kuerzel'), ls.get('beta-name')].filter(Boolean).map(x => String(x).toLowerCase()); };
 const istMein = a => { const p = pl(a).toLowerCase(); return !!p && ichNamen().includes(p); };
 const sternId = () => { const i = ICH(); return (i && i.id) || 'ich'; };
+// Ordner auf dem Server (09.12., Beispiel Mathias: …\\Daten\\822\\26561\\26561.01\\U_1): Pfad aus der Vorlage in Verwaltung → Firma,
+// Browser dürfen UNC-Pfade nicht öffnen → Knopf kopiert den Pfad (im Explorer in die Adresszeile einfügen)
+const nasPfad = (nr, pos) => { const v = String(FIRMA.nasPfad || '').trim(); if (!v || !nr) return '';
+  let p = v.replace(/\{nr\}/g, nr); if (pos != null) { const pp = /^\d+$/.test(String(pos)) ? String(pos).padStart(2, '0') : String(pos);
+    p = /\{pos\}/.test(v) ? p.replace(/\{pos\}/g, pp) : p.replace(/[\\/]+$/, '') + '\\' + nr + '.' + pp; } else p = p.replace(/[\\/]*\{pos\}.*$/, '');
+  return p; };
+const nasKnopf = (nr, pos, text) => { const p = nasPfad(nr, pos); return p ? `<button class="knopf leer" type="button" data-a="nas-kopieren" data-wert="${esc(p)}" title="${esc(p)}">📁 ${text}</button>` : ''; };
 // Stern auch im Kopf der Auftragsseite (Wunsch Mathias 07.12.)
 const sternKnopf = a => { const s = hatStern(a); return `<button class="knopf leer ub-sternknopf${s ? ' an' : ''}" type="button" data-a="stern" data-nr="${esc(a.nr)}" aria-pressed="${s}" title="${s ? 'Nicht mehr anheften' : 'Für mich anheften – erscheint in der Übersicht weiter oben'}"><span aria-hidden="true">${s ? '★' : '☆'}</span> ${s ? 'Angeheftet' : 'Anheften'}</button>`; };
 const hatStern = a => { const x = a.m && a.m.stern && a.m.stern[sternId()]; return !!x && x.an !== false; };
@@ -528,7 +535,7 @@ function seiteAuftrag(args){
   const mitPos = pos.length > 0, eigen = mitPos && (hatInhalt(a.ohne) || (a.frei || []).length > 0);
   $('#b-app').innerHTML = `<div class="bw">
   ${seitenkopf('Auftrag ' + esc(nr), esc(a.titel || 'Ohne Objekt'),
-    `${sternKnopf(a)}${a.job && !mitPos ? `<a class="knopf" href="${enr}/">3D öffnen ${PFEIL}</a>` : ''}<button class="knopf leer" type="button" data-a="archiv" data-nr="${esc(nr)}">${a.archiv ? 'Wieder aktiv machen' : 'Archivieren'}</button>${istAdmin() ? `<button class="knopf leer t-fehler" type="button" data-a="auftrag-weg" data-nr="${esc(nr)}">Löschen</button>` : ''}`,
+    `${sternKnopf(a)}${nasKnopf(nr, null, 'Auftragsordner')}${a.job && !mitPos ? `<a class="knopf" href="${enr}/">3D öffnen ${PFEIL}</a>` : ''}<button class="knopf leer" type="button" data-a="archiv" data-nr="${esc(nr)}">${a.archiv ? 'Wieder aktiv machen' : 'Archivieren'}</button>${istAdmin() ? `<button class="knopf leer t-fehler" type="button" data-a="auftrag-weg" data-nr="${esc(nr)}">Löschen</button>` : ''}`,
     `<a href="#/auftraege">Aufträge</a> / ${esc(nr)}`,
     `${a.kunde ? `<span>${esc(a.kunde)}</span>` : ''}${pl(a) ? `<span>Projektleitung ${esc(pl(a))}</span>` : ''}${a.archiv ? '<span class="bchip pruefen">Archiviert</span>' : ''}`)}
   ${stepper(p, 'phase', `data-nr="${esc(nr)}"`)}
@@ -614,7 +621,7 @@ function seitePosition(a, pid){
   const d = q.daten, ekey = esc(encodeURIComponent(q.key)), pp = ohne ? phase(Object.assign({}, a, {pos:[]})) : posPhase(q);
   $('#b-app').innerHTML = `<div class="bw">
   ${seitenkopf(`Auftrag ${esc(nr)} · ${ohne ? 'ohne Position' : 'Position ' + esc(q.nr)}`, esc(ohne ? (a.titel || 'Auftrag ' + nr) : (q.titel || 'Position ' + q.nr)),
-    `${d.job ? `<a class="knopf" href="${ekey}/">3D öffnen ${PFEIL}</a>` : ''}${ohne ? '' : `<button class="knopf leer" type="button" data-a="pos-bearb" data-nr="${esc(nr)}" data-id="${esc(q.id)}">Nummer / Bezeichnung</button>`}`,
+    `${d.job ? `<a class="knopf" href="${ekey}/">3D öffnen ${PFEIL}</a>` : ''}${ohne ? nasKnopf(nr, null, 'Auftragsordner') : nasKnopf(nr, q.nr, 'Positionsordner')}${ohne ? '' : `<button class="knopf leer" type="button" data-a="pos-bearb" data-nr="${esc(nr)}" data-id="${esc(q.id)}">Nummer / Bezeichnung</button>`}`,
     `<a href="#/auftraege">Aufträge</a> / <a href="#/auftrag/${enr}">${esc(nr)}</a> / ${ohne ? 'ohne Position' : 'Pos. ' + esc(q.nr)}`,
     `<span>${esc(a.titel || '')}</span>${a.kunde ? `<span>${esc(a.kunde)}</span>` : ''}${ohne ? '' : `<span class="matt">Schlüssel ${esc(q.key)}</span>`}`)}
   ${ohne ? '' : stepper(pp, 'pos-phase', `data-nr="${esc(nr)}" data-id="${esc(q.id)}"`)}
@@ -1279,7 +1286,9 @@ function vFirma(){
       <label class="feld"><span>Firmenname</span><input data-entwurf="name" value="${esc(ENTWURF.name)}"></label>
       <label class="feld"><span>Adresse</span><input data-entwurf="adresse" value="${esc(ENTWURF.adresse)}"></label>
       <div class="feld"><span>Akzentfarbe</span><div class="farbwahl"><input type="color" data-entwurf="akzent" value="${esc((ENTWURF.akzent || '#8E7861').toLowerCase())}" aria-label="Akzentfarbe"><code id="b-farbcode">${esc((ENTWURF.akzent || '').toUpperCase())}</code><button class="textknopf" type="button" data-a="farbe-standard">Standard</button></div></div>
-      <p class="klein matt">Gilt für die ganze Beta-Oberfläche, auf allen Geräten. PDFs und Etiketten folgen.</p></div>
+      <p class="klein matt">Gilt für die ganze Beta-Oberfläche, auf allen Geräten. PDFs und Etiketten folgen.</p>
+      <label class="feld" style="margin-top:14px"><span>Auftragsordner auf dem Server (Vorlage)</span><input data-entwurf="nasPfad" value="${esc(ENTWURF.nasPfad || '')}" placeholder="\\\\server\\freigabe\\…\\{nr}" spellcheck="false"></label>
+      <p class="klein matt">{nr} = Auftragsnummer, {pos} = Position zweistellig (01, 02 …). Ergibt die Knöpfe «Auftragsordner» und «Positionsordner» zum Kopieren des Pfads. Steht nur im privaten Datenbereich, nicht auf der öffentlichen Seite.</p></div>
     <div class="karte"><h3>Logo</h3>
       ${logoSlot('hell', 'Logo für hellen Grund', 'Kopfzeile in der hellen Ansicht, später PDF und Druck')}
       ${logoSlot('dunkel', 'Logo für dunklen Grund', 'Kopfzeile in der dunklen Ansicht')}</div></div>
@@ -1445,6 +1454,9 @@ const AKTION = {
   'prot-mehr'(){ protLaden(true); vProtokoll(); },
   'benutzer-bearb'(el){ benutzerFenster(el.dataset.id); },
   'benutzer-weg'(el){ if (recht('verwaltung') >= 2) benutzerLoeschen(el.dataset.id); },
+  'nas-kopieren'(el){ const p = el.dataset.wert;
+    const ok = () => toast('Pfad kopiert – im Explorer (Windows-Taste + E) oben in die Adresszeile einfügen und Enter.');
+    (navigator.clipboard ? navigator.clipboard.writeText(p) : Promise.reject()).then(ok, () => prompt('Pfad kopieren (Ctrl+C):', p)); },
   kopieren(el){ navigator.clipboard.writeText(el.dataset.wert).then(() => toast('Link kopiert.'), () => prompt('Link:', el.dataset.wert)); },
   csv(el){ W.csvLaden(el.dataset.nr); },
   'auftrag-neu'(){
