@@ -6,7 +6,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<meta name="theme-color" content="#1C5FD1">
+<meta name="theme-color" content="#8E7861">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -15,7 +15,8 @@
 <title>3D-Werkstatt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600;700&family=Khand:wght@500;600&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<script>try{if(localStorage.getItem('beta-thema')==='dunkel')document.documentElement.dataset.lthema='dunkel'}catch(e){}</script>
 <style>
 :root{
   --bg:#E6EAEC; --surface:#FFFFFF; --surface-2:#F1F3F4; --ink:#1A2024; --muted:#5A656C;
@@ -150,6 +151,32 @@ h2{font-size:20px;margin:0 0 10px;font-weight:700}
 .tipp .x{border:0;background:none;color:var(--muted);font-size:24px;width:40px;height:40px;cursor:pointer;border-radius:8px;flex:none}
 .toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--surface);
   padding:10px 16px;border-radius:10px;font-size:15px;z-index:20;max-width:calc(100% - 32px)}
+
+/* Anmeldung im neuen Design (10.12., Wunsch Mathias): wie die Oberfläche nach dem Login – Khand/Roboto, Bronze, eckig, Logo; hell/dunkel nach beta-thema */
+#login{--l-grund:#f5f3ef;--l-f1:#fff;--l-f2:#f3f0ea;--l-linie:#e3ded5;--l-linie2:#cfc4b4;--l-text:#3b3631;--l-stark:#1c1916;--l-matt:#6b645a;
+  --l-akzent:#8E7861;--l-akzent-text:#665646;--l-knopf:#79664f;--l-fehler:#c2412f;
+  background:var(--l-grund);color:var(--l-text);font-family:Roboto,system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.6;
+  flex-direction:column;gap:18px;padding:24px 16px}
+html[data-lthema="dunkel"] #login{--l-grund:#000;--l-f1:#0b0a09;--l-f2:#131110;--l-linie:#2a2725;--l-linie2:#483f30;--l-text:#ccc;--l-stark:#fff;--l-matt:#8d877d;
+  --l-akzent-text:#b9a68f;--l-fehler:#e0604f;color-scheme:dark}
+html:has(#login:not([hidden])){background:var(--l-grund-html,#f5f3ef)} html[data-lthema="dunkel"]:has(#login:not([hidden])){--l-grund-html:#000}
+#login .card{background:var(--l-f1);border:1px solid var(--l-linie);border-top:3px solid var(--l-akzent);border-radius:0;box-shadow:0 2px 18px rgba(0,0,0,.05);max-width:420px;padding:34px 30px 28px}
+#login .l-logo{display:block;height:46px;width:auto;max-width:240px;object-fit:contain;margin:0 0 22px}
+#login .brand{font-family:Khand,'Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.4em;font-size:13px;font-weight:500;color:var(--l-matt);margin:0 0 4px}
+#login h1{font-family:Khand,'Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.06em;font-weight:500;font-size:40px;line-height:1.05;color:var(--l-akzent-text)}
+#login .lead{color:var(--l-matt);font-size:15px;margin:8px 0 22px}
+#login label{font-family:Khand,'Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.12em;font-size:14px;font-weight:600;color:var(--l-stark)}
+#login .field{border-radius:0;border:1px solid var(--l-linie2);background:var(--l-f2);color:var(--l-stark);font-size:17px}
+#login .field:focus{outline:none;border-color:var(--l-akzent);box-shadow:0 0 0 1px var(--l-akzent)}
+#login .btn.primary{border-radius:0;border:0;background:var(--l-knopf);color:#fff;font-family:Khand,'Arial Narrow',sans-serif;text-transform:uppercase;
+  letter-spacing:.14em;font-size:17px;font-weight:600;min-height:48px;margin-top:14px}
+#login .btn.primary:hover{background:var(--l-akzent)}
+#login .msg.err{color:var(--l-fehler)}
+#login .hint{color:var(--l-matt);font-size:13px;border-top:1px solid var(--l-linie);padding-top:14px;margin-top:18px}
+#login :focus-visible{outline:2px solid var(--l-akzent);outline-offset:2px}
+#login .l-fuss{font-size:12px;color:var(--l-matt);letter-spacing:.04em}
+#login .l-thema{background:none;border:1px solid var(--l-linie2);color:var(--l-stark);width:38px;height:36px;cursor:pointer;font-size:16px}
+@media (max-width:480px){ #login .card{padding:26px 20px 22px} #login h1{font-size:32px} }
 </style>
 </head>
 <body>
@@ -157,15 +184,17 @@ h2{font-size:20px;margin:0 0 10px;font-weight:700}
 <!-- Anmeldung -->
 <main id="login" hidden>
   <form class="card" id="loginForm" autocomplete="on">
+    <img class="l-logo" id="lLogo" src="logo-hell.png" alt="Schönmann">
     <p class="brand">Schönmann · Innenausbau</p>
     <h1>3D-Werkstatt</h1>
-    <p class="lead">Möbel in 3D ansehen – auf dem Handy, Tablet oder PC.</p>
+    <p class="lead">Aufträge, 3D, Aufmass und Aufgaben – auf dem Handy, Tablet oder PC.</p>
     <label for="pw">Passwort</label>
     <input class="field" id="pw" type="password" autocomplete="current-password" required>
     <button class="btn primary block" id="loginBtn" type="submit">Anmelden</button>
     <div class="msg err" id="loginMsg" role="alert"></div>
-    <p class="hint">Planung und Werkstatt haben je ein eigenes Passwort. Das Gerät bleibt angemeldet, bis du dich abmeldest.</p>
+    <p class="hint">Mit deinem eigenen Passwort anmelden – oder mit dem Passwort für Planung bzw. Werkstatt. Das Gerät bleibt angemeldet, bis du dich abmeldest.</p>
   </form>
+  <div class="l-fuss">© Schönmann · 3D-Werkstatt <button class="l-thema" id="lThema" type="button" aria-label="Hell/Dunkel umschalten" title="Hell/Dunkel">◐</button></div>
 </main>
 
 <!-- Übersicht -->
@@ -328,7 +357,7 @@ async function anmelden(pw, still){
       store('planung-repo', p.repo);
     } catch(e1) {
       // Werkstatt-Passwort = neue Oberfläche als Gruppe «Werkstatt» (nur Produktion ansehen, Rechte wie die Gruppe)
-      try { await decrypt(z.ansicht, pw); S.rolle = 'planung'; S.beta = true; S.ansichtPw = pw; S.repo = load('planung-repo'); S.token = load(K_KEY);
+      try { const q = JSON.parse(await decrypt(z.ansicht, pw)); S.rolle = 'planung'; S.beta = true; S.ansichtPw = pw; S.repo = q.repo || load('planung-repo') || null; S.token = S.repo ? load(K_KEY) : null;
         S.benutzer = {id:'_werkstatt', gruppe:'werkstatt', name:'Werkstatt', kuerzel:'W', gemeinsam:true}; }
       catch(e2) {
         // persönliche Logins (nur Beta-Seite, zugang.json.benutzer – je Person mit dem eigenen Passwort verschlüsselt)
@@ -851,6 +880,12 @@ const WERKSTATT = {
   uploadLaeuft: () => laeuft,
 };
 // Beta-Testumgebung (…/3d-beta/, Branch «beta»): im Login kennzeichnen
+(function(){ const logo = () => { const d = document.documentElement.dataset.lthema === 'dunkel'; $('#lLogo').src = d ? 'logo-dunkel.png' : 'logo-hell.png'; };
+  try { const f = JSON.parse(localStorage.getItem('beta-firma') || 'null'); if (f && f.logoHell) $('#lLogo').dataset.hell = f.logoHell; if (f && f.logoDunkel) $('#lLogo').dataset.dunkel = f.logoDunkel; } catch(e){}
+  const setz = () => { const d = document.documentElement.dataset.lthema === 'dunkel', l = $('#lLogo'); l.src = (d ? l.dataset.dunkel : l.dataset.hell) || (d ? 'logo-dunkel.png' : 'logo-hell.png'); };
+  $('#lLogo').onerror = function(){ this.hidden = true; }; setz();
+  $('#lThema').onclick = () => { const d = document.documentElement.dataset.lthema !== 'dunkel'; if (d) document.documentElement.dataset.lthema = 'dunkel'; else delete document.documentElement.dataset.lthema; try { localStorage.setItem('beta-thema', d ? 'dunkel' : 'hell'); } catch(e){} setz(); };
+})();
 if (/\/3d-beta\//.test(location.pathname)) { const b = document.querySelector('#login .brand'); if (b) b.textContent += ' · Testumgebung (Beta)'; document.title = '3D-Werkstatt Beta'; }
 zeichneDateien();
 start();
