@@ -2,10 +2,11 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#1C5FD1">
 <link rel="manifest" href="manifest.webmanifest">
+<script src="beta-look.js"></script>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <title>Türaufmass</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -52,7 +53,8 @@ textarea.field{min-height:72px;resize:vertical}
 .seg{display:flex;flex-wrap:wrap;gap:6px}
 .seg button{flex:1 1 auto;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);font-weight:600;padding:0 10px;cursor:pointer}
 .seg button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
-.kacheln{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.kacheln{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.kacheln button span{overflow-wrap:break-word;text-align:center;line-height:1.2}
 .kacheln.zwei{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media (max-width:560px){.kacheln{grid-template-columns:repeat(3,minmax(0,1fr))}.kacheln button{font-size:14px}}
 .kacheln button{display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:12px;border:1px solid var(--line);background:var(--surface-2);
@@ -67,6 +69,7 @@ textarea.field{min-height:72px;resize:vertical}
 .messbild .mass input{padding-left:6px}
 .mbild{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px;align-items:center;margin-top:8px}
 .mbild svg,svg.sbild{width:100%;height:auto;display:block}
+.mbild.breit{grid-template-columns:1fr}
 svg.sbild{max-width:420px;margin:8px auto 0}
 .mbild label{margin-top:4px}
 .mk{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--accent);color:var(--on-accent);font-size:13px;font-style:normal;font-weight:700;margin-right:6px;vertical-align:1px}
@@ -103,6 +106,7 @@ svg.skizze{width:100%;max-width:320px;height:auto;display:block;margin:8px auto 
 </head>
 <body>
 <main id="app"></main>
+<script src="gemeinsam.js"></script>
 <script src="glm.js"></script>
 <script>
 (function(){
@@ -117,8 +121,29 @@ const zahl = s => { const v = parseFloat(String(s).replace(/[\s’']/g, '').repl
 const neueId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const TOL = 5;   // mm: Unterschied oben/unten bzw. links/rechts ab dem gewarnt wird
 
-const TYPEN = ['Blockrahmen', 'Futter', 'Stahlzarge', 'Rahmentüre', 'Blendrahmen'];
+const SCHIEBE_VOR = 'Schiebetüre vor Wand', KASTEN = 'Schiebetürkasten', AUSSEN = 'Haus-/Aussentüre';   // 04.12. (Wunsch Mathias, Schiebetüre nach OPK-Beschlag)
+const TYPEN = ['Blockrahmen', 'Futter', 'Stahlzarge', 'Rahmentüre', 'Blendrahmen', SCHIEBE_VOR, KASTEN, AUSSEN];
 const insTyp = typ => typ === 'Rahmentüre' || typ === 'Blendrahmen';   // Rahmen steht ins Licht (Rahmentüre: in der Leibung, Blendrahmen: vor der Wand)
+const schiebeTyp = typ => typ === SCHIEBE_VOR || typ === KASTEN;
+const rahmenTyp = typ => !!typ && !schiebeTyp(typ);   // Typen mit Rahmen/Zarge (Luft bzw. ins Licht)
+const LAUF = ['schiebt nach links', 'schiebt nach rechts'];   // von innen gesehen (wie Wand links/rechts)
+const FUEHRUNG = ['Bodenführung', 'Wandführung'], BEFEST = ['Wand', 'Decke'], UNTERGRUND = ['Beton/Mauerwerk', 'Gips/Leichtbau', 'Holz'];
+const KASTEN_STAND = ['Rohbau', 'Kasten eingebaut'];
+const EINBAU = ['in der Leibung', 'Maueranschlag aussen', 'Maueranschlag innen'], SCHWELLE = ['Nullschwelle', 'mit Schwelle'], SEITENTEIL = ['links', 'rechts', 'beidseitig'];
+const KACHEL_TEXT = {[KASTEN]: 'Schiebe&shy;türkasten', [AUSSEN]: 'Haus-/<wbr>Aussentüre'};   // Umbruch an sinnvoller Stelle
+const ZAHL_F = ['meterriss', 'bodenaufbau', 'luft', 'luftH', 'insLicht', 'boden_i', 'versatz', 'boden_a', 'plusB'];
+// OPK Spaceship 80 W, Wandmontage (Katalog S. 103/104): Türbreite DW = Licht W + 80; Oberkante Laufschiene 71 über Öffnung (Blatt 10 über Sturz);
+// Türhöhe DH = Montagehöhe H − 68 (Bodenführung, 7 Luft) bzw. − 69 (Wandführung); DW ≥ 580 (Dämpfer), ≤ 80 kg, Blatt ≤ 40 dick;
+// Wandabstand Blatt je Profil: 33 → 5, 47 → 29, 53 → 35, 59 → 41 mm; Laufschienen 2050 / 2500 / 3500.
+const OPK = {plusB: 80, ueberSturz: 71, minusH: {'Bodenführung': 68, 'Wandführung': 69}, minB: 580, profile: [[33, 5], [47, 29], [53, 35], [59, 41]], schienen: [2050, 2500, 3500],
+  // Deckenmontage (S. 79): DH = H − 68, H = Fertigboden bis Decke, 7 Luft unten, Profil 33/34; Überdeckung wie Wandmontage angenommen (+80)
+  decke: 68,
+  // Standard Pocket (S. 91): DW = W + 40, Tasche W1 = W + ≥ 60, G = W + W1, Laufschiene L = G − 30, DH = H − 83 (Profil 55) / − 83,5 (Profil 38), 9 Luft unten;
+  // Türdicke A → Luft je Seite B, Schlitz C: 35 → 10/55, 40 → 7,5/55, 45 → 7,5/60
+  pocket: {plusB: 40, tasche: 60, schiene: 30, minusH: {'55': 83, '38': 83.5}, dicke: {'35': [10, 55], '40': [7.5, 55], '45': [7.5, 60]}}};
+const POCKET_PROFIL = ['55', '38'], TUERDICKE = ['35', '40', '45'];   // Zusatzfelder mit Zahl
+const artText = t => [t.typ, schiebeTyp(t.typ) ? '' : t.einschlag, schiebeTyp(t.typ) ? t.lauf : t.anschlag,
+  t.seite && t.typ !== KASTEN && (schiebeTyp(t.typ) ? 'montiert ' : 'Anschlag ') + t.seite].filter(Boolean).join(', ');
 const EINSCHLAG = ['stumpf', 'mit Überschlag'];
 const ANSCHLAG = ['DIN links', 'DIN rechts'], SEITE = ['innen', 'aussen'];
 const VERLAUF = ['gerade weiter', 'Ecke innen', 'Ecke aussen', 'Wandende'], VERSATZ = ['aussen tiefer', 'aussen höher'];
@@ -131,6 +156,9 @@ const MASSE = [
   {k:'w_l', t:'Wand links', g:'w'}, {k:'w_r', t:'Wand rechts', g:'w'},
   {k:'d_b', t:'Durchgang Breite', g:'opt'}, {k:'d_h', t:'Durchgang Höhe', g:'opt'}, 
   {k:'rb_l', t:'Rahmendicke links', g:'rb'}, {k:'rb_r', t:'Rahmendicke rechts', g:'rb'}, {k:'rb_o', t:'Rahmendicke oben', g:'rb'},
+  {k:'s_decke', t:'Höhe bis Decke', g:'s'}, {k:'s_oben', t:'Platz über Öffnung', g:'s'}, {k:'s_frei_l', t:'Freie Wand links', g:'s'}, {k:'s_frei_r', t:'Freie Wand rechts', g:'s'}, {k:'s_vor', t:'Vorsprung an der Wand', g:'s'},
+  {k:'k_wf', t:'Wandstärke fertig', g:'k'}, {k:'k_t', t:'Schlitzbreite Tasche', g:'k'}, {k:'k_b', t:'Taschenlänge', g:'k'},
+  {k:'a_anschlag', t:'Maueranschlag Tiefe', g:'a'}, {k:'a_schwelle', t:'Schwellenhöhe', g:'a'},
 ];
 
 const token = () => ls.get('upload-schluessel'), repo = () => ls.get('planung-repo');
@@ -143,30 +171,11 @@ let daten = null;   // aktueller Auftrag {v, auftrag:{nr,titel,kunde,objekt,adre
 function ladeLokal(k){ try { return JSON.parse(ls.get(k) || 'null'); } catch(e){ return null; } }
 
 // ---------- GitHub (privates Repo, Branch «kontrolle», Ordner tueren/) ----------
-const API = 'https://api.github.com', BRANCH = 'kontrolle';
-async function gh(method, pfad, body){
-  const r = await fetch(API + pfad, {method, headers: Object.assign({'Authorization': 'Bearer ' + token(), 'Accept': 'application/vnd.github+json',
-    'X-GitHub-Api-Version': '2022-11-28'}, body ? {'Content-Type': 'application/json'} : {}), body: body ? JSON.stringify(body) : undefined});
-  if (r.status === 404) return null;
-  if (!r.ok) { const e = new Error('GitHub ' + r.status); e.status = r.status; throw e; }
-  return r.status === 204 ? {} : r.json();
-}
-const b64enc = s => btoa(unescape(encodeURIComponent(s))), b64dec = s => decodeURIComponent(escape(atob(s.replace(/\s/g, ''))));
-const pfad = p => '/repos/' + repo() + '/contents/' + p.split('/').map(encodeURIComponent).join('/');
-async function branchSicher(){
-  if (await gh('GET', '/repos/' + repo() + '/git/ref/heads/' + BRANCH)) return;
-  const main = await gh('GET', '/repos/' + repo() + '/git/ref/heads/main');
-  await gh('POST', '/repos/' + repo() + '/git/refs', {ref: 'refs/heads/' + BRANCH, sha: main.object.sha});
-}
-async function holeJson(p){ const f = await gh('GET', pfad(p) + '?ref=' + BRANCH); return f ? {sha: f.sha, d: JSON.parse(b64dec(f.content))} : {sha: null, d: null}; }
-async function schreibe(p, inhaltB64, sha, msg){ return gh('PUT', pfad(p), {message: msg, content: inhaltB64, branch: BRANCH, ...(sha ? {sha} : {})}); }
+// GitHub-Zugriff, Zusammenführen der Auftragsliste: gemeinsam.js (07.12., Optimierung 8)
+const {API, BRANCH, gh, b64enc, b64dec, pfad, holeJson, schreibe, branchSicher, mischeIndex} = GEMEINSAM;
 const online = () => !!(token() && repo() && navigator.onLine);
 
 // Zusammenführen: je Tür bzw. Auftrag gewinnt der neuere Zeitstempel
-function mischeIndex(a, b){
-  const m = {}; for (const q of [a, b]) for (const x of (q && q.auftraege) || []) if (!m[x.nr] || (x.zeit || '') > (m[x.nr].zeit || '')) m[x.nr] = x;
-  return {v: 1, auftraege: Object.values(m).sort((x, y) => String(y.zeit).localeCompare(String(x.zeit)))};
-}
 function mischeDaten(a, b){
   if (!a) return b; if (!b) return a;
   const t = {}; for (const q of [a, b]) for (const x of q.tueren || []) if (!t[x.id] || (x.zeit || '') > (t[x.id].zeit || '')) t[x.id] = x;
@@ -187,7 +196,7 @@ function speichern(){
   clearTimeout(syncT); syncT = setTimeout(hochladen, 2000);
 }
 async function hochladen(versuch){
-  if (!token() || !repo()) { S.sync = 'Nur auf diesem Gerät gespeichert (kein Upload-Schlüssel).'; return zeigeSync(); }
+  if (!token() || !repo()) { S.sync = 'Nur auf diesem Gerät gespeichert – Gerät noch nicht freigeschaltet (Upload-Schlüssel).'; return zeigeSync(); }
   if (!navigator.onLine) { S.sync = 'Offline – auf dem Gerät gespeichert, wird später hochgeladen.'; return zeigeSync(); }
   if (laeuft) { clearTimeout(syncT); syncT = setTimeout(hochladen, 1500); return; }
   laeuft = true; S.sync = 'Speichere …'; zeigeSync();
@@ -205,7 +214,7 @@ async function hochladen(versuch){
   } catch(e) {
     laeuft = false;
     if ((e.status === 409 || e.status === 422) && !versuch) return hochladen(1);
-    S.sync = e.status === 401 ? 'Upload-Schlüssel ungültig – in der Übersicht neu einfügen. Auf dem Gerät gespeichert.'
+    S.sync = e.status === 401 ? 'Freischaltung abgelaufen oder ungültig (Upload-Schlüssel) – neu einfügen. Auf dem Gerät gespeichert.'
            : 'Hochladen fehlgeschlagen (' + (e.status || e.message) + '). Auf dem Gerät gespeichert.';
   }
   laeuft = false; zeigeSync();
@@ -267,28 +276,73 @@ function auswerten(t){
   const M = t.masse, gesetzt = v => v != null && v !== '' && !isNaN(v);
   const rl = gesetzt(M.rb_l) ? +M.rb_l : (gesetzt(M.rb) ? +M.rb : null), rr = gesetzt(M.rb_r) ? +M.rb_r : (gesetzt(M.rb) ? +M.rb : null);
   r.rbl = rl; r.rbr = rr; r.RA = r.RL = r.RAH = r.RLH = null; r.rechnung = '';
+  const tr = x => r.rechnung += (r.rechnung ? ' · ' : '') + x;
   if (r.B != null && insTyp(t.typ) && gesetzt(t.insLicht)) {
     r.RL = r.B - 2 * t.insLicht; r.rechnung = `Rahmenlicht = ${mm(r.B)} − 2 × ${mm(t.insLicht)} = ${mm(r.RL)}`;
     if (rl != null && rr != null) { r.RA = r.RL + rl + rr; r.rechnung += ` · Rahmen aussen = ${mm(r.RL)} + ${mm(rl)} + ${mm(rr)} = ${mm(r.RA)}`; }
     if (r.RL <= 0) r.hinweise.push('Rahmen ins Licht: Mass prüfen');
-  } else if (r.B != null && t.typ && !insTyp(t.typ) && gesetzt(t.luft)) {
+  } else if (r.B != null && rahmenTyp(t.typ) && !insTyp(t.typ) && gesetzt(t.luft)) {
     r.RA = r.B - t.luft; r.rechnung = `Rahmen aussen = ${mm(r.B)} − ${mm(t.luft)} = ${mm(r.RA)} (je Seite ${mm(t.luft / 2)} Luft)`;
     if (rl != null && rr != null) { r.RL = r.RA - rl - rr; r.rechnung += ` · Rahmenlicht = ${mm(r.RA)} − ${mm(rl)} − ${mm(rr)} = ${mm(r.RL)}`; }
     if (t.luft < 0 || t.luft > 60) r.hinweise.push('Luft seitlich: Mass prüfen');
   }
   // Höhe: Luft oben + unten (gesamt) bzw. Rahmen ins Licht nur oben
-  const tr = x => r.rechnung += (r.rechnung ? ' · ' : '') + x;
   const ro = gesetzt(M.rb_o) ? +M.rb_o : null; r.rbo = ro;
   if (r.H != null && insTyp(t.typ) && gesetzt(t.insLicht)) { r.RLH = r.H - t.insLicht; tr(`Rahmenlicht Höhe = ${mm(r.H)} − ${mm(t.insLicht)} = ${mm(r.RLH)}`);
     if (ro != null) { r.RAH = r.RLH + ro; tr(`Rahmen aussen Höhe = ${mm(r.RLH)} + ${mm(ro)} = ${mm(r.RAH)}`); } }
-  else if (r.H != null && t.typ && !insTyp(t.typ) && gesetzt(t.luftH)) {
+  else if (r.H != null && rahmenTyp(t.typ) && !insTyp(t.typ) && gesetzt(t.luftH)) {
     r.RAH = r.H - t.luftH; tr(`Rahmen aussen Höhe = ${mm(r.H)} − ${mm(t.luftH)} = ${mm(r.RAH)} (oben und unten je ${mm(t.luftH / 2)} Luft)`);
     if (ro != null) { r.RLH = r.RAH - ro; tr(`Rahmenlicht Höhe = ${mm(r.RAH)} − ${mm(ro)} = ${mm(r.RLH)}`); }
     if (t.luftH < 0 || t.luftH > 60) r.hinweise.push('Luft Höhe: Mass prüfen');
   }
   if (t.keinBoden && !t.bodenaufbau && !t.boden_i) r.hinweise.push('Kein Fertigboden: Bodenaufbau fehlt');
-  if (!t.typ) r.fehlt.push('Typ'); if (!t.anschlag) r.fehlt.push('Anschlag');
-  if (!B.length) r.fehlt.push('Breite'); if (!Hm.length) r.fehlt.push('Höhe'); if (!W.length) r.fehlt.push('Wandstärke');
+  // Schiebetüre vor der Wand nach OPK Spaceship 80 W (Wandmontage): Masse für Bestellung und Montage
+  r.blattB = r.blattH = r.schiene = r.montH = r.profil = null;
+  if (t.typ === SCHIEBE_VOR) {
+    const links = t.lauf === LAUF[0], frei = M[links ? 's_frei_l' : 's_frei_r'], fu = t.fuehrung || FUEHRUNG[0], decke = t.befest === 'Decke';
+    const plus = decke && gesetzt(t.plusB) ? +t.plusB : OPK.plusB;   // Deckenmontage: Zuschlag einstellbar (Wunsch Mathias 04.12.), sonst wie Wandmontage
+    if (r.B != null) { r.blattB = r.B + plus; tr(`Türbreite DW = ${mm(r.B)} + ${mm(plus)} = ${mm(r.blattB)}`);
+      const n = 2 * r.blattB, std = OPK.schienen.find(x => x >= n); r.schiene = n;
+      tr(`Laufschiene mind. = 2 × ${mm(r.blattB)} = ${mm(n)}${std ? ' → OPK ' + std : ' → länger als 3500, verbinden'}`);
+      if (r.blattB < OPK.minB) r.hinweise.push(`Türbreite ${mm(r.blattB)} unter ${OPK.minB} – Dämpfer von OPK Spaceship 80 braucht mind. ${OPK.minB}`); }
+    if (decke) {   // Deckenmontage: Laufschiene an der Decke, Türhöhe ab Deckenhöhe
+      if (gesetzt(M.s_decke)) { r.montH = +M.s_decke; r.blattH = r.montH - OPK.decke; tr(`Türhöhe DH = ${mm(r.montH)} − ${OPK.decke} = ${mm(r.blattH)}`);
+        if (r.H != null && r.blattH + 7 < r.H + 10) r.hinweise.push(`Oberkante Türe ${mm(r.blattH + 7)} (Türhöhe + 7 Luft) liegt weniger als 10 mm über der Öffnung ${mm(r.H)} – Türe überdeckt oben zu wenig`); }
+      if (fu === 'Wandführung') r.hinweise.push('Deckenmontage: im OPK-Katalog nur mit Bodenführung (7 mm Luft)');
+    } else if (r.H != null) { r.montH = r.H + OPK.ueberSturz; r.blattH = r.montH - OPK.minusH[fu];
+      tr(`Oberkante Laufschiene = ${mm(r.H)} + ${OPK.ueberSturz} = ${mm(r.montH)}`); tr(`Türhöhe DH = ${mm(r.montH)} − ${OPK.minusH[fu]} = ${mm(r.blattH)}`); }
+    if (gesetzt(M.s_vor)) { const v = +M.s_vor;
+      if (decke) { r.profil = `Blatt mind. ${mm(v + 5)} ab Wand (Laufschiene entsprechend setzen)`; tr(`Wandabstand: Vorsprung ${mm(v)} + 5 = ${mm(v + 5)}`); }
+      else { const pr = OPK.profile.find(([, a]) => a >= v + 5);
+        r.profil = pr ? `Profil ${pr[0]} (Blatt ${pr[1]} mm ab Wand)` : 'grösser als Profil 59 – Distanzleiste nötig'; tr(`Wandabstand: Vorsprung ${mm(v)} → ${r.profil}`); } }
+    if (!decke && gesetzt(M.s_oben) && +M.s_oben < OPK.ueberSturz) r.hinweise.push(`Platz über Öffnung ${mm(M.s_oben)} – OPK Wandmontage braucht mind. ${OPK.ueberSturz} mm`);
+    if (t.lauf && r.blattB != null && gesetzt(frei) && +frei < r.blattB) r.hinweise.push(`Freie Wand ${links ? 'links' : 'rechts'} ${mm(frei)} kleiner als Türbreite ${mm(r.blattB)} – Türe öffnet nicht ganz`);
+    if (decke ? !gesetzt(M.s_decke) : !gesetzt(M.s_oben)) r.fehlt.push(decke ? 'Höhe bis Decke' : 'Platz über Öffnung');
+    if (t.lauf && !gesetzt(frei)) r.fehlt.push('Freie Wand ' + (links ? 'links' : 'rechts'));
+  }
+  r.tasche = r.gesamt = null;
+  if (t.typ === KASTEN) {   // OPK Spaceship 80 W Standard Pocket
+    const P = OPK.pocket, pr = t.pprofil || POCKET_PROFIL[0], [luft, schlitz] = P.dicke[t.tdicke || '40'], roh = t.kastenStand !== KASTEN_STAND[1];
+    if (r.B != null) {
+      if (roh) { r.gesamt = r.B; const w = (r.B - P.tasche) / 2; r.licht = w; tr(`Lichtbreite max. W = (${mm(r.B)} − ${P.tasche}) / 2 = ${mm(w)}`); }
+      const w = roh ? r.licht : r.B;
+      r.blattB = w + P.plusB; tr(`Türbreite DW = ${mm(w)} + ${P.plusB} = ${mm(r.blattB)}`);
+      if (!roh) { r.tasche = gesetzt(M.k_b) ? +M.k_b : w + P.tasche; r.gesamt = w + r.tasche;
+        tr(`${gesetzt(M.k_b) ? 'Tasche (gemessen)' : 'Tasche mind. W1 = ' + mm(w) + ' + ' + P.tasche} = ${mm(r.tasche)}`);
+        if (gesetzt(M.k_b) && +M.k_b < w + P.tasche) r.hinweise.push(`Tasche ${mm(M.k_b)} zu kurz – OPK braucht mind. Licht + ${P.tasche} = ${mm(w + P.tasche)}`); }
+      r.schiene = r.gesamt - P.schiene; tr(`Laufschiene L = ${mm(r.gesamt)} − ${P.schiene} = ${mm(r.schiene)}`);
+      if (r.blattB < OPK.minB) r.hinweise.push(`Türbreite ${mm(r.blattB)} unter ${OPK.minB} – Dämpfer von OPK Pocket braucht mind. ${OPK.minB}`); }
+    if (r.H != null) { r.montH = r.H; r.blattH = r.H - P.minusH[pr]; tr(`Türhöhe DH = ${mm(r.H)} − ${String(P.minusH[pr]).replace('.', ',')} = ${mm(r.blattH)}`); }
+    r.profil = `Profil ${pr}, Türdicke ${t.tdicke || '40'}: Luft je Seite ${String(luft).replace('.', ',')}, Schlitz ${schlitz}`; tr(`Schlitz in der Wand = ${schlitz}`);
+    if (!roh && gesetzt(M.k_t) && +M.k_t < schlitz) r.hinweise.push(`Schlitz ${mm(M.k_t)} schmaler als ${schlitz} (OPK bei Türdicke ${t.tdicke || '40'})`);
+    if (!t.kastenStand) r.fehlt.push('Rohbau/Tasche eingebaut');
+  }
+  if (t.typ === AUSSEN && t.schwelleArt === 'mit Schwelle') {
+    if (!gesetzt(M.a_schwelle)) r.fehlt.push('Schwellenhöhe'); else if (+M.a_schwelle > 25) r.hinweise.push(`Schwelle ${mm(M.a_schwelle)} mm – über 25 mm nicht hindernisfrei (SIA 500)`); }
+  if (t.typ === AUSSEN && t.einbau && t.einbau !== EINBAU[0] && !gesetzt(M.a_anschlag)) r.fehlt.push('Maueranschlag');
+  if (!t.typ) r.fehlt.push('Typ');
+  if (schiebeTyp(t.typ)) { if (!t.lauf) r.fehlt.push('Laufrichtung'); } else if (!t.anschlag) r.fehlt.push('Anschlag');
+  if (!B.length) r.fehlt.push('Breite'); if (!Hm.length) r.fehlt.push('Höhe'); if (!W.length && t.typ !== SCHIEBE_VOR) r.fehlt.push('Wandstärke');
   return r;
 }
 function chip(t){
@@ -300,6 +354,15 @@ function chip(t){
 // Detail: waagrechter Schnitt durch die linke Leibung – Wand (schraffiert), Rahmen/Zarge, Türblatt
 function detail(typ, einschlag){   // waagrechter Schnitt durch die Leibung; Rahmentüre/Blendrahmen nach Detail Mathias (10.11.): Rahmen und Blatt gleich dick, gefälzt, flächenbündig
   const ue = einschlag === 'mit Überschlag', holz = 'fill="#C58B3C" stroke="currentColor" stroke-width="1"';
+  const wand = '<rect x="0" y="15" width="50" height="50" fill="currentColor" opacity=".16"/><path d="M0 35 l20 -20 M0 55 l40 -40 M10 65 l40 -40 M30 65 l20 -20" stroke="currentColor" opacity=".35" fill="none"/>';
+  const svg = inhalt => `<svg viewBox="0 0 120 90" aria-hidden="true"><g transform="translate(0,14)">${inhalt}</g></svg>`;
+  if (typ === SCHIEBE_VOR) return svg(`${wand}<rect x="24" y="4" width="96" height="8" fill="currentColor" opacity=".6"/><rect x="38" y="12" width="5" height="3" fill="currentColor"/>
+    <path d="M70 -6 H100 M94 -10 L100 -6 L94 -2" stroke="currentColor" stroke-width="1.4" fill="none"/>`);
+  if (typ === KASTEN) return svg(`<rect x="0" y="15" width="50" height="20" fill="currentColor" opacity=".16"/><rect x="0" y="45" width="50" height="20" fill="currentColor" opacity=".16"/>
+    <path d="M0 35 H50 V45 H0" stroke="currentColor" stroke-dasharray="3 2" fill="none"/><rect x="6" y="37" width="114" height="6" fill="currentColor" opacity=".6"/>
+    <path d="M70 76 H40 M46 72 L40 76 L46 80" stroke="currentColor" stroke-width="1.4" fill="none"/>`);
+  if (typ === AUSSEN) return svg(`<path d="M0 15 H62 V30 H50 V65 H0 Z" fill="currentColor" opacity=".16"/><path d="M0 35 l20 -20 M0 55 l40 -40 M10 65 l40 -40 M30 65 l20 -20" stroke="currentColor" opacity=".35" fill="none"/>
+    <rect x="50" y="30" width="14" height="18" ${holz}/><rect x="${ue ? 58 : 64}" y="${ue ? 28 : 33}" width="${ue ? 62 : 56}" height="${ue ? 13 : 8}" fill="currentColor" opacity=".6"/>`);
   const falz = (x, y) => `<path d="M${x + 30} ${y} V${y + 13} H${x + 26} V${y + 15.6} H${x + 37.5} V${y + 20} H${x} V${y} Z" ${holz}/>`;   // Rahmen 30 × 20 mit Anschlag-Lippe und Dichtungsnut
   const falzBlatt = (x, y) => `<path d="M120 ${y} H${x + 32} V${y + 13.5} H${x + 39.4} V${y + 20} H120 Z" fill="currentColor" opacity=".6"/>`;
   const licht = (x1, x2, y) => `<path d="M${x1} ${y} H${x2} M${x1} ${y - 4} v8 M${x2} ${y - 4} v8" stroke="currentColor" stroke-width="1.2" fill="none"/><text x="${x1 + 3}" y="${y + 13}" font-size="9" fill="currentColor">ins Licht</text>`;
@@ -331,7 +394,12 @@ function bildWand(t){   // Grundriss von oben: aussen oben, innen unten; Wandver
       : v === 'Ecke aussen' ? `M${X(90)} ${y2} H${X(40)} V2 H${X(60)} V${y1} H${X(90)} Z`
       : `M${X(90)} ${y1} H${X(0)} V${y2} H${X(90)} Z`; };
   let blatt = `<path d="M90 ${(y1 + y2) / 2} H150" stroke="currentColor" stroke-dasharray="3 3" opacity=".5"/>`;
-  if (t.seite && t.anschlag) { const innen = t.seite === 'innen', bandL = (t.anschlag === 'DIN links') === innen, bx = bandL ? 90 : 150, zx = bandL ? 150 : 90, by = innen ? y2 : y1, ey = innen ? y2 + 60 : y1 - 60;
+  if (t.typ === SCHIEBE_VOR && t.lauf) { const y = t.seite === 'aussen' ? y1 - 7 : y2 + 7, l = t.lauf === LAUF[0];
+    blatt = `<path d="M82 ${y} H158" stroke="currentColor" stroke-width="4"/><path d="${l ? `M110 ${y + (t.seite === 'aussen' ? -12 : 12)} H70 m8 -5 l-8 5 l8 5` : `M130 ${y + (t.seite === 'aussen' ? -12 : 12)} H170 m-8 -5 l8 5 l-8 5`}" stroke="currentColor" stroke-width="1.4" fill="none"/>`; }
+  else if (t.typ === KASTEN && t.lauf) { const l = t.lauf === LAUF[0], m = (y1 + y2) / 2;
+    blatt = `<path d="M${l ? 30 : 150} ${y1 + 4} h60 v12 h-60 z" stroke="currentColor" stroke-dasharray="3 2" fill="none"/><path d="M90 ${m} H150" stroke="currentColor" stroke-width="4"/>
+      <path d="${l ? `M110 ${m + 22} H70 m8 -5 l-8 5 l8 5` : `M130 ${m + 22} H170 m-8 -5 l8 5 l-8 5`}" stroke="currentColor" stroke-width="1.4" fill="none"/>`; }
+  else if (t.seite && t.anschlag) { const innen = t.seite === 'innen', bandL = (t.anschlag === 'DIN links') === innen, bx = bandL ? 90 : 150, zx = bandL ? 150 : 90, by = innen ? y2 : y1, ey = innen ? y2 + 60 : y1 - 60;
     blatt = `<path d="M${bx} ${ey} A60 60 0 0 ${bandL === innen ? 0 : 1} ${zx} ${by}" stroke="currentColor" stroke-dasharray="4 3" fill="none" opacity=".6"/>
       <path d="M${bx} ${by} V${ey}" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="${bx}" cy="${by}" r="4.5" fill="currentColor"/>`; }
   return `<svg class="sbild" viewBox="0 0 240 184" aria-hidden="true">${WAND(seite(t.wand_l) + seite(t.wand_r, true))}
@@ -356,6 +424,36 @@ function bildRahmen(t){   // Ansicht: Rahmen in bzw. vor der Öffnung
     <path d="M29 92 V19 H91 V92 H84 V26 H36 V92 Z" ${HOLZ}/>
     ${PF(25, 42, 29, 42)}${MK(14, 42, 'a')}${PF(74, 15, 74, 19)}${MK(86, 8, 'b')}${PF(50, 19, 50, 26)}${MK(50, 38, 'e')}${PF(29, 72, 36, 72)}${MK(47, 72, 'c')}${PF(84, 72, 91, 72)}${MK(73, 72, 'd')}</svg>`;
 }
+function bildSchiebe(t){   // Ansicht von innen: Decke, Laufschiene, Blatt vor der Öffnung, freie Wand links/rechts
+  const links = t.lauf !== LAUF[1], pf = links ? 'M112 66 H86 M92 61 L86 66 L92 71' : 'M128 66 H154 M148 61 L154 66 L148 71';
+  return `<svg class="sbild" viewBox="0 0 240 128" aria-hidden="true">${WAND('M4 8 H236 V112 H150 V34 H90 V112 H4 Z')}
+    <path d="M2 6 H238 M2 112 H238" stroke="currentColor" stroke-width="1.5"/>${TXT(8, 18, 'Decke / Hindernis')}
+    <rect x="${links ? 6 : 82}" y="${t.befest === 'Decke' ? 7 : 19}" width="152" height="5" fill="currentColor" opacity=".75"/>
+    <rect x="82" y="27" width="76" height="81" fill="#C58B3C" opacity=".55" stroke="currentColor" stroke-width="1"/>
+    <path d="${pf}" stroke="currentColor" stroke-width="2" fill="none"/>
+    ${t.befest === 'Decke' ? PF(214, 6, 214, 112) + MK(226, 60, 'a') : PF(214, 6, 214, 34) + MK(226, 20, 'a')}${PF(4, 84, 90, 84)}${MK(30, 76, 'b')}${PF(150, 84, 236, 84)}${MK(200, 76, 'c')}
+    ${TXT(120, 124, t.befest === 'Decke' ? 'Deckenmontage: Türhöhe = Höhe bis Decke − 68' : 'Blatt: Licht + 80 · 10 über Sturz · 7 über Boden', 'middle')}</svg>`;
+}
+function bildKasten(t){   // Grundriss: Kasten in der Wand auf der Laufseite, Blatt im Schlitz
+  const links = t.lauf !== LAUF[1], X = x => links ? x : 240 - x, roh = t.kastenStand !== KASTEN_STAND[1];
+  const r = (x1, x2, y, h, a) => `<rect x="${Math.min(X(x1), X(x2))}" y="${y}" width="${Math.abs(x2 - x1)}" height="${h}" ${a}/>`;
+  return `<svg class="sbild" viewBox="0 0 240 120" aria-hidden="true">
+    ${r(0, 30, 40, 26, 'fill="currentColor" opacity=".18"')}${r(200, 240, 40, 26, 'fill="currentColor" opacity=".18"')}
+    ${r(30, 120, 40, 26, 'fill="currentColor" opacity=".07" stroke="currentColor" stroke-dasharray="3 2"')}
+    ${roh ? '' : r(34, 128, 50, 6, 'fill="#C58B3C" stroke="currentColor" stroke-width=".8"')}
+    ${TXT(120, 12, 'aussen', 'middle')}${TXT(120, 116, 'innen', 'middle')}${TXT(X(75), 32, 'Tasche W1', 'middle')}
+    ${PF(X(214), 40, X(214), 66)}${MK(X(228), 53, 'a')}
+    ${roh ? PF(X(30), 84, X(200), 84) + TXT(120, 100, 'Rohbauöffnung (Durchgang + Tasche) = Breite oben', 'middle')
+      : PF(X(100), 50, X(100), 56) + MK(X(146), 53, 'b') + PF(X(30), 84, X(120), 84) + MK(X(75), 96, 'c') + PF(X(120), 74, X(200), 74) + TXT(X(160), 70, 'Licht', 'middle')}</svg>`;
+}
+function bildAussen(t){   // waagrechter Schnitt durch die linke Leibung: Maueranschlag aussen/innen
+  const e = t.einbau || EINBAU[0], an = e !== EINBAU[0], innen = e === EINBAU[2];
+  const wand = !an ? 'M0 10 H50 V80 H0 Z' : innen ? 'M0 10 H50 V60 H62 V80 H0 Z' : 'M0 10 H62 V30 H50 V80 H0 Z';
+  const fy = !an ? 36 : innen ? 42 : 30;
+  return `<svg viewBox="0 0 120 92" aria-hidden="true">${WAND(wand)}<rect x="50" y="${fy}" width="14" height="18" ${HOLZ}/>
+    <rect x="64" y="${fy + 4}" width="56" height="8" fill="currentColor" opacity=".6"/>${TXT(118, 8, 'aussen', 'end')}${TXT(118, 90, 'innen', 'end')}
+    ${an ? PF(50, innen ? 70 : 20, 62, innen ? 70 : 20) + MK(80, innen ? 70 : 20, 'a') : ''}</svg>`;
+}
 function bildDurchgang(){   // Ansicht: freier Durchgang im fertigen Rahmen
   return `<svg viewBox="0 0 120 100" aria-hidden="true">${WAND(OEFFNUNG)}${BODEN}<path d="M25 92 V15 H95 V92 H88 V22 H32 V92 Z" ${HOLZ}/>
     ${PF(32, 40, 88, 40)}${MK(60, 40, 'a')}${PF(72, 22, 72, 92)}${MK(72, 64, 'b')}</svg>`;
@@ -374,15 +472,17 @@ function bildBoden(t){   // senkrechter Schnitt durch den Boden unter der Türe:
 }
 function kacheln(name, opts, wert, bild){
   return `<div class="kacheln${opts.length === 2 ? ' zwei' : ''}" role="group" data-seg="${name}">${opts.map(o =>
-    `<button type="button" data-v="${esc(o)}" aria-pressed="${wert === o}">${bild(o)}<span>${esc(o)}</span></button>`).join('')}</div>`;
+    `<button type="button" data-v="${esc(o)}" aria-pressed="${wert === o}">${bild(o)}<span>${KACHEL_TEXT[o] || esc(o)}</span></button>`).join('')}</div>`;
 }
 // Skizze: Ansicht von der Öffnungsseite mit Lichtmass, Anschlagseite (Bänder) und Wandstärke
 function skizze(t){
   const r = auswerten(t), B = r.B || 900, H = r.H || 2100, s = 190 / Math.max(B, H) ;
   const w = B * s, h = H * s, x0 = 70, y0 = 20, links = t.anschlag === 'DIN links';
   const bandX = links ? x0 : x0 + w;
-  const baender = [0.12, 0.88].map(f => `<rect x="${bandX - 3}" y="${y0 + h * f - 8}" width="6" height="16" fill="currentColor"/>`).join('');
-  const bogen = `M ${bandX} ${y0 + h} L ${links ? x0 + w : x0} ${y0 + h * 0.5} L ${bandX} ${y0}`;
+  const schiebe = schiebeTyp(t.typ), sl = t.lauf !== LAUF[1];
+  const baender = schiebe ? '' : [0.12, 0.88].map(f => `<rect x="${bandX - 3}" y="${y0 + h * f - 8}" width="6" height="16" fill="currentColor"/>`).join('');
+  const bogen = schiebe ? `M ${x0 + w * (sl ? 0.7 : 0.3)} ${y0 + h * 0.5} H ${x0 + w * (sl ? 0.3 : 0.7)} m ${sl ? 10 : -10} -8 l ${sl ? -10 : 10} 8 l ${sl ? 10 : -10} 8`
+    : `M ${bandX} ${y0 + h} L ${links ? x0 + w : x0} ${y0 + h * 0.5} L ${bandX} ${y0}`;
   return `<svg class="skizze" viewBox="0 0 ${x0 + w + 70} ${y0 + h + 60}" role="img" aria-label="Skizze Tür ${esc(t.nr)}: Breite ${mm(r.B)}, Höhe ${mm(r.H)}">
     <path d="M${x0 - 6} ${y0 + h} V${y0 - 6} H${x0 + w + 6} V${y0 + h}" fill="none" stroke="currentColor" stroke-width="10" opacity=".18"/>
     <line x1="${x0 - 24}" y1="${y0 + h}" x2="${x0 + w + 24}" y2="${y0 + h}" stroke="currentColor" stroke-width="1.5"/>
@@ -407,7 +507,7 @@ function zeichne(){
   zeichneListe();
 }
 function zeichneListe(){
-  const liste = index.auftraege.map(a => `<button class="tuer" type="button" data-auftrag="${esc(a.nr)}">
+  const liste = index.auftraege.filter(a => !a.weg).map(a => `<button class="tuer" type="button" data-auftrag="${esc(a.nr)}">
       <span class="n"><b>${esc(a.nr)} · ${esc(a.titel || 'Aufmass')}</b><span class="s">${esc([a.kunde, a.objekt].filter(Boolean).join(' · '))}${a.anzahl != null ? ' · ' + a.anzahl + ' Türen' : ''}</span></span>
       <span aria-hidden="true">›</span></button>`).join('') || '<p class="hint">Noch kein Türaufmass. Lege unten einen Aufmass-Auftrag an oder öffne einen Auftrag aus der Übersicht.</p>';
   $('#app').innerHTML = `<div class="top"><a class="btn icon" href="./" aria-label="Zur Übersicht">‹</a><h1>Türaufmass<small>Beta · Aufmass ohne Plan</small></h1></div>
@@ -439,7 +539,7 @@ function zeichneAuftrag(){
   const a = daten.auftrag, T = daten.tueren.filter(t => !t.geloescht);
   const liste = T.map(t => { const r = auswerten(t);
     return `<button class="tuer" type="button" data-tuer="${esc(t.id)}"><span class="n"><b>${esc(t.nr || 'ohne Nr.')}${t.raum ? ' · ' + esc(t.raum) : ''}</b>
-      <span class="s">${esc([t.typ, t.einschlag, t.anschlag, t.seite && 'Anschlag ' + t.seite].filter(Boolean).join(', ') || 'Typ fehlt')} · ${mm(r.B)} × ${mm(r.H)} · Wand ${mm(r.W)}</span></span>${chip(t)}</button>`; }).join('')
+      <span class="s">${esc(artText(t) || 'Typ fehlt')} · ${mm(r.B)} × ${mm(r.H)} · Wand ${mm(r.W)}</span></span>${chip(t)}</button>`; }).join('')
     || '<p class="hint">Noch keine Tür erfasst.</p>';
   $('#app').innerHTML = `<div class="top"><button class="btn icon" type="button" id="zurueck" aria-label="Zur Auftragsliste">‹</button>
       <h1>${esc(a.nr)} · ${esc(a.titel || 'Türaufmass')}<small>${esc([a.kunde, a.objekt].filter(Boolean).join(' · ') || 'Türaufmass')}</small></h1></div>
@@ -459,13 +559,15 @@ function neueTuer(){
   const t = {id: neueId(), nr: nrNeu, raum: '', typ: vorher ? vorher.typ : '', einschlag: vorher ? vorher.einschlag : '', anschlag: '',
     bezug: vorher ? vorher.bezug : 'Fertigboden', meterriss: vorher ? vorher.meterriss : 1000, keinBoden: vorher ? vorher.keinBoden : false,
     bodenaufbau: vorher ? vorher.bodenaufbau : '', boden_i: vorher && vorher.boden_i != null ? vorher.boden_i : '', boden_a: vorher && vorher.boden_a != null ? vorher.boden_a : '', versatz: '', versatzR: '', seite: '', wand_l: vorher ? vorher.wand_l || '' : '', wand_r: vorher ? vorher.wand_r || '' : '', luft: vorher && vorher.luft != null ? vorher.luft : '', luftH: vorher && vorher.luftH != null ? vorher.luftH : '', insLicht: vorher && vorher.insLicht != null ? vorher.insLicht : '',
+    lauf: '', fuehrung: vorher ? vorher.fuehrung || '' : '', befest: vorher ? vorher.befest || '' : '', untergrund: vorher ? vorher.untergrund || '' : '',
+    kastenStand: vorher ? vorher.kastenStand || '' : '', tdicke: vorher ? vorher.tdicke || '' : '', plusB: vorher && vorher.plusB != null ? vorher.plusB : '', pprofil: vorher ? vorher.pprofil || '' : '', kastenTyp: vorher ? vorher.kastenTyp || '' : '', einbau: vorher ? vorher.einbau || '' : '', schwelleArt: vorher ? vorher.schwelleArt || '' : '',
     masse: {}, anf: [], rc: '', schloss: '', baender: '', druecker: '', schliesser: false, bodendichtung: false,
     notiz: '', fotos: [], erstellt: jetzt(), zeit: jetzt(), von: ls.get('kuerzel') || ''};
   daten.tueren.push(t); S.offen = {}; S.tuerId = t.id; S.ansicht = 'tuer'; S.aktivFeld = 'b_o'; speichern(); zeichne(); scrollTo(0, 0);
 }
 const aktuelleTuer = () => daten.tueren.find(t => t.id === S.tuerId);
-function seg(name, opts, wert, multi){
-  return `<div class="seg" role="group" data-seg="${name}">${opts.map(o => `<button type="button" data-v="${esc(o)}" aria-pressed="${multi ? (wert || []).includes(o) : wert === o}">${esc(o)}</button>`).join('')}</div>`;
+function seg(name, opts, wert, multi, text){
+  return `<div class="seg" role="group" data-seg="${name}">${opts.map(o => `<button type="button" data-v="${esc(o)}" aria-pressed="${multi ? (wert || []).includes(o) : wert === o}">${esc((text && text[o]) || o)}</button>`).join('')}</div>`;
 }
 const mkb = b => b ? `<i class="mk">${b}</i>` : '';
 function massFeld(m, t, titel, b){
@@ -478,6 +580,47 @@ function zusatz(f, titel, t, b){
   return `<div class="mass"><label for="z_${f}">${mkb(b)}${esc(titel)}</label>
     <input class="field" id="z_${f}" data-f="${f}" enterkeyhint="next" inputmode="decimal" autocomplete="off" value="${v != null && v !== '' ? esc(mm(v)) : ''}" placeholder="–"><span>mm</span></div>`;
 }
+const rechnungHtml = r => r.rechnung ? `<div class="rechnung">${r.rechnung.split(' · ').map(x => { const i = x.lastIndexOf('= '); return esc(x.slice(0, i + 2)) + '<b>' + esc(x.slice(i + 2)) + '</b>'; }).join('<br>')}</div>` : '';
+const haken = (f, text, t) => `<label class="check"><input type="checkbox" data-f="${f}" ${t[f] ? 'checked' : ''}> ${esc(text)}</label>`;
+function schiebeBlock(t, r, F){   // Schiebetüre vor der Wand (OPK-Beschlag), Wand- oder Deckenmontage
+  const decke = t.befest === 'Decke';
+  return `<h2>Schiebetüre vor der Wand <span style="text-transform:none;letter-spacing:0">(OPK)</span></h2>
+    <label>Montage der Laufschiene</label>${seg('befest', BEFEST, t.befest || 'Wand', false, {Wand: 'Wandmontage', Decke: 'Deckenmontage'})}
+    <div class="mbild breit">${bildSchiebe(t)}<div>
+    ${decke ? massFeld(F('s_decke'), t, 'Höhe Fertigboden bis Decke (an der Laufschiene)', 'a') : massFeld(F('s_oben'), t, 'Platz über Öffnung (bis Decke/Hindernis)', 'a')}
+    ${decke ? zusatz('plusB', 'Zuschlag Türbreite (Licht + …, leer = 80)', t) : ''}
+    ${massFeld(F('s_frei_l'), t, 'Freie Wand links', 'b')}${massFeld(F('s_frei_r'), t, 'Freie Wand rechts', 'c')}
+    ${massFeld(F('s_vor'), t, 'Vorsprung an der Wand (Sockel, Bekleidung)')}</div></div>
+    <p class="hint">${decke ? 'Gerechnet nach <b>OPK Spaceship 80 W, Deckenmontage</b>: Türhöhe = Höhe bis Decke − 68 (7 Luft unten, Bodenführung), Türbreite = Licht + Zuschlag (einstellbar, Standard 80), Blatt höchstens 40 dick und 80 kg.'
+      : 'Gerechnet nach <b>OPK Spaceship 80 W, Wandmontage</b>: Türbreite = Licht + 80, Oberkante Laufschiene 71 über der Öffnung, Türhöhe = Montagehöhe − 68 (Bodenführung) bzw. − 69 (Wandführung), Blatt höchstens 40 dick und 80 kg.'}
+    Freie Wand = ab Öffnung bis zur nächsten Ecke oder zum nächsten Hindernis (Steckdose, Schalter). Vorsprung = wie weit Sockelleiste, Bekleidung oder Zarge vor der Wand stehen → ${decke ? 'Abstand der Laufschiene' : 'Wandabstandsprofil'}.</p>
+    <label>Führung unten</label>${seg('fuehrung', decke ? FUEHRUNG.slice(0, 1) : FUEHRUNG, t.fuehrung || FUEHRUNG[0])}
+    <label>Untergrund</label>${seg('untergrund', UNTERGRUND, t.untergrund)}
+    ${haken('daempfungZu', 'Dämpfung beim Schliessen', t)}${haken('daempfungAuf', 'Dämpfung beim Öffnen', t)}${rechnungHtml(r)}`;
+}
+function kastenBlock(t, r, F){   // Schiebetüre in der Wand: OPK Spaceship 80 W Standard Pocket
+  const roh = t.kastenStand !== KASTEN_STAND[1];
+  return `<h2>Schiebetürkasten <span style="text-transform:none;letter-spacing:0">(OPK Pocket)</span></h2>
+    ${seg('kastenStand', KASTEN_STAND, t.kastenStand, false, {Rohbau: 'Rohbau', 'Kasten eingebaut': 'Tasche fertig'})}
+    <label>Türdicke</label>${seg('tdicke', TUERDICKE, t.tdicke || '40', false, {'35': '35 mm', '40': '40 mm', '45': '45 mm'})}
+    <label>Laufschienen-Profil</label>${seg('pprofil', POCKET_PROFIL, t.pprofil || '55', false, {'55': '55 (Standard)', '38': '38 (schmal)'})}
+    <div class="mbild breit" style="margin-top:10px">${bildKasten(t)}<div>
+    ${massFeld(F('k_wf'), t, 'Wandstärke fertig', 'a')}${roh ? '' : massFeld(F('k_t'), t, 'Schlitzbreite in der Tasche', 'b') + massFeld(F('k_b'), t, 'Taschenlänge (W1)', 'c')}</div></div>
+    <label for="tKasten">Bemerkung Tasche (Ständerwand, Hersteller …)</label><input class="field" id="tKasten" data-f="kastenTyp" value="${esc(t.kastenTyp || '')}" placeholder="z. B. Ständerwand Gipser">
+    <p class="hint">Gerechnet nach <b>OPK Spaceship 80 W Standard Pocket</b>: Türbreite = Licht + 40, Tasche W1 mind. Licht + 60, Laufschiene = Licht + Tasche − 30,
+    Türhöhe = H − 83 (Profil 55) bzw. − 83,5 (Profil 38), 9 Luft unten; Türdicke 35/40/45 → Schlitz 55/55/60. Höhe = Fertigboden bis Montagefläche der Laufschiene.
+    ${roh ? 'Rohbau: Breite oben = ganze Rohbauöffnung (Durchgang + Tasche).' : 'Tasche fertig: Breite oben = Lichtbreite des Durchgangs.'}</p>
+    ${haken('daempfungZu', 'Dämpfung beim Schliessen', t)}${haken('daempfungAuf', 'Dämpfung beim Öffnen', t)}${rechnungHtml(r)}`;
+}
+function aussenBlock(t, F){   // Haus- und Aussentüre: Einbau, Schwelle, Seitenteil/Oberlicht
+  const an = t.einbau && t.einbau !== EINBAU[0];
+  return `<h2>Haus-/Aussentüre</h2><label>Einbau</label>${seg('einbau', EINBAU, t.einbau)}
+    <div class="mbild" style="margin-top:10px">${bildAussen(t)}<div>${an ? massFeld(F('a_anschlag'), t, 'Maueranschlag Tiefe', 'a') : '<p class="hint">In der Leibung: kein Maueranschlag.</p>'}</div></div>
+    <label>Schwelle</label>${seg('schwelleArt', SCHWELLE, t.schwelleArt)}
+    ${t.schwelleArt === SCHWELLE[1] ? massFeld(F('a_schwelle'), t, 'Schwellenhöhe über Fertigboden innen') : ''}
+    <label>Seitenteil</label>${seg('seitenteil', SEITENTEIL, t.seitenteil)}
+    ${haken('oberlicht', 'Oberlicht', t)}${haken('wetter', 'Wetterschenkel', t)}${haken('motorschloss', 'Motorschloss / Zutritt', t)}${haken('briefkasten', 'Briefeinwurf', t)}`;
+}
 function zeichneTuer(){
   const t = aktuelleTuer(); if (!t) { S.ansicht = 'auftrag'; return zeichne(); }
   const r = auswerten(t), M = g => MASSE.filter(m => m.g === g).map(m => massFeld(m, t)).join(''), F = k => MASSE.find(m => m.k === k);
@@ -489,35 +632,35 @@ function zeichneTuer(){
       <div class="grid2"><div><label for="tNr">Tür-Nr.</label><input class="field" id="tNr" data-f="nr" value="${esc(t.nr)}" placeholder="T1.04"></div>
       <div><label for="tRaum">Raum / Geschoss</label><input class="field" id="tRaum" data-f="raum" value="${esc(t.raum)}" placeholder="Büro 2.12"></div></div>
       <label>Typ (Detail antippen)</label>${kacheln('typ', TYPEN, t.typ, o => detail(o, t.einschlag))}
-      <label>Einschlag</label>${kacheln('einschlag', EINSCHLAG, t.einschlag, o => detail(t.typ || 'Blockrahmen', o))}
+      ${schiebeTyp(t.typ) ? '' : `<label>Einschlag</label>${kacheln('einschlag', EINSCHLAG, t.einschlag, o => detail(t.typ || 'Blockrahmen', o))}`}
     </div>
     <div class="card"><h2 style="margin-top:0">Masse</h2>
       <div class="acts" style="margin-top:0"><button class="btn${GLM.status === 'ok' ? ' primary' : ''}" type="button" id="glm" ${GLM.moeglich() ? '' : 'disabled'}>${esc(GLM.moeglich() ? GLM.text() : 'Bosch: nur Chrome auf Android')}</button></div>
       <div id="glmInfo"></div>
-      <p class="hint">Feld antippen und Mass eintippen (Enter = nächstes Feld) oder am Bosch messen – der Wert springt ins nächste leere Feld.</p>
+      <p class="hint">Feld antippen, dann am Bosch messen – der Wert kommt ins angewählte Feld, danach ist das nächste leere Feld angewählt. Ist der Bosch verbunden, öffnet «⌨ Tastatur» die Tastatur zum Eintippen (Enter = nächstes Feld).</p>
       <div class="fortschritt">${[['Breite', 'b'], ['Höhe', 'h'], ['Wandstärke', 'w']].map(([n, g]) => `<span class="chip ${werte(t, g).length ? 'ok' : 'offen'}">${n} ${werte(t, g).length}/${g === 'b' ? 3 : 2}</span>`).join('')}</div>
       <div class="messbild" role="group" aria-label="Lichtmasse der Öffnung">
         <div>${massFeld(F('h_l'), t, 'Höhe links')}</div>
         <div class="oeff">${massFeld(F('b_o'), t, 'Breite oben')}${massFeld(F('b_m'), t, 'Breite Mitte')}${massFeld(F('b_u'), t, 'Breite unten')}</div>
         <div>${massFeld(F('h_r'), t, 'Höhe rechts')}</div>
       </div>
-      <p class="hint">Lichtmass der Öffnung. Ein Mass je Richtung genügt, mit allen wird das kleinste genommen. Höhe: ${hBez}.</p>
+      <p class="hint">${t.typ === KASTEN && t.kastenStand !== KASTEN_STAND[1] ? 'Rohbauöffnung für den Kasten' : 'Lichtmass der Öffnung'}${t.typ === AUSSEN ? ' (ganze Öffnung inkl. Seitenteil/Oberlicht)' : ''}. Ein Mass je Richtung genügt, mit allen wird das kleinste genommen. Höhe: ${hBez}.</p>
       <h2>Höhe gemessen ab</h2>
       <div class="mbild">${bildBezug(t)}<div>${seg('bezug', ['Fertigboden', 'Meterriss'], t.bezug)}
         <div ${t.bezug === 'Meterriss' ? '' : 'hidden'}>${zusatz('meterriss', 'Meterriss über Fertigboden', Object.assign({}, t, {meterriss: t.meterriss || 1000}), 'a')}</div>
         <label class="check"><input type="checkbox" data-f="keinBoden" ${t.keinBoden ? 'checked' : ''}> Noch kein Fertigboden</label>
         <div ${t.keinBoden ? '' : 'hidden'}>${zusatz('bodenaufbau', 'Bodenaufbau (leer = Boden innen)', t, 'b')}</div></div></div>
-      <h2>Wand und Anschlag</h2>${bildWand(t)}
-      <label>Anschlag (Punkt = Band)</label>${seg('anschlag', ANSCHLAG, t.anschlag)}
-      <label>Türe geht auf nach</label>${seg('seite', SEITE, t.seite)}
+      <h2>Wand und ${schiebeTyp(t.typ) ? 'Laufrichtung' : 'Anschlag'}</h2>${bildWand(t)}
+      ${schiebeTyp(t.typ) ? `<label>Laufrichtung (von innen gesehen)</label>${seg('lauf', LAUF, t.lauf)}${t.typ === SCHIEBE_VOR ? `<label>Montiert auf Seite</label>${seg('seite', SEITE, t.seite)}` : ''}`
+        : `<label>Anschlag (Punkt = Band)</label>${seg('anschlag', ANSCHLAG, t.anschlag)}<label>Türe geht auf nach</label>${seg('seite', SEITE, t.seite)}`}
       <div class="grid2"><div>${massFeld(F('w_l'), t, 'Wand links', 'a')}<label>Wand links läuft</label>${seg('wand_l', VERLAUF, t.wand_l)}</div>
         <div>${massFeld(F('w_r'), t, 'Wand rechts', 'b')}<label>Wand rechts läuft</label>${seg('wand_r', VERLAUF, t.wand_r)}</div></div>
-      <p class="hint">Grundriss von oben: aussen oben, innen unten, links/rechts von innen gesehen. DIN links = Bänder links, von der Seite gesehen, auf die die Türe aufgeht. Ecke innen/aussen = Wand knickt nach dieser Seite ab.</p>
-      ${t.typ ? `<h2>Rahmen <span style="text-transform:none;letter-spacing:0">(${esc(t.typ)})</span></h2><div class="mbild">${bildRahmen(t)}<div>
+      <p class="hint">Grundriss von oben: aussen oben, innen unten, links/rechts von innen gesehen. ${schiebeTyp(t.typ) ? 'Laufrichtung = wohin das Blatt beim Öffnen schiebt.' : 'DIN links = Bänder links, von der Seite gesehen, auf die die Türe aufgeht.'} Ecke innen/aussen = Wand knickt nach dieser Seite ab.</p>
+      ${t.typ === SCHIEBE_VOR ? schiebeBlock(t, r, F) : t.typ === KASTEN ? kastenBlock(t, r, F) : t.typ ? `<h2>Rahmen <span style="text-transform:none;letter-spacing:0">(${esc(t.typ)})</span></h2><div class="mbild">${bildRahmen(t)}<div>
         ${insTyp(t.typ) ? zusatz('insLicht', 'ins Licht pro Seite', t, 'a') + massFeld(F('rb_l'), t, 'Rahmendicke links', 'b') + massFeld(F('rb_r'), t, 'Rahmendicke rechts', 'c') + massFeld(F('rb_o'), t, 'Rahmendicke oben', 'd')
           : zusatz('luft', 'Luft seitlich gesamt', t, 'a') + zusatz('luftH', 'Luft Höhe gesamt', t, 'b') + massFeld(F('rb_l'), t, 'Rahmendicke links', 'c') + massFeld(F('rb_r'), t, 'Rahmendicke rechts', 'd') + massFeld(F('rb_o'), t, 'Rahmendicke oben', 'e')}</div></div>
         <p class="hint">${insTyp(t.typ) ? 'Um dieses Mass steht der Rahmen links, rechts und oben ins Lichtmass.' : 'Um diese Masse ist der Rahmen kleiner als das gemessene Lichtmass (beide Seiten bzw. oben und unten zusammen).'}</p>
-        ${r.rechnung ? `<div class="rechnung">${r.rechnung.split(' · ').map(x => { const i = x.lastIndexOf('= '); return esc(x.slice(0, i + 2)) + '<b>' + esc(x.slice(i + 2)) + '</b>'; }).join('<br>')}</div>` : ''}`
+        ${rechnungHtml(r)}${t.typ === AUSSEN ? aussenBlock(t, F) : ''}`
         : '<p class="hint">Typ wählen – dann erscheinen die passenden Rahmen-Masse (Luft bzw. Rahmen ins Licht).</p>'}
       <h2>Boden innen / aussen</h2>${bildBoden(t)}
       <div class="grid3">${zusatz('boden_i', 'Boden innen', t, 'a')}${zusatz('versatz', 'Versatz', t, 'b')}${zusatz('boden_a', 'Boden aussen', t, 'c')}</div>
@@ -551,7 +694,7 @@ function zeichneTuer(){
   $('#app').querySelectorAll('[data-seg]').forEach(g => g.onclick = ev => {
     const b = ev.target.closest('button'); if (!b) return; const f = g.dataset.seg, v = b.dataset.v;
     if (f === 'anf') { const a = new Set(t.anf || []); a.has(v) ? a.delete(v) : a.add(v); aendern(t, {anf: [...a]}); }
-    else aendern(t, {[f]: t[f] === v && f !== 'bezug' ? '' : v});
+    else aendern(t, {[f]: t[f] === v && !['bezug', 'befest', 'fuehrung', 'tdicke', 'pprofil'].includes(f) ? '' : v});
     zeichneMitFokus();
   });
   $('#app').querySelectorAll('details[data-auf]').forEach(d => d.ontoggle = () => { S.offen[d.dataset.auf] = d.open; });
@@ -569,8 +712,8 @@ function zeichneTuer(){
   $('#app').querySelectorAll('[data-f]').forEach(i => {
     const ev = i.type === 'checkbox' ? 'change' : 'change';
     i.addEventListener(ev, () => { const f = i.dataset.f;
-      const v = i.type === 'checkbox' ? i.checked : (['meterriss', 'bodenaufbau', 'luft', 'luftH', 'insLicht', 'boden_i', 'versatz', 'boden_a'].includes(f) ? (i.value.trim() === '' ? '' : zahl(i.value)) : i.value);
-      aendern(t, {[f]: v}); if (['keinBoden', 'meterriss', 'bodenaufbau', 'nr', 'luft', 'luftH', 'insLicht', 'boden_i', 'versatz', 'boden_a'].includes(f)) zeichneMitFokus(); });
+      const v = i.type === 'checkbox' ? i.checked : (ZAHL_F.includes(f) ? (i.value.trim() === '' ? '' : zahl(i.value)) : i.value);
+      aendern(t, {[f]: v}); if (['keinBoden', 'nr'].concat(ZAHL_F).includes(f)) zeichneMitFokus(); });
   });
   $('#foto').onchange = async ev => { const f = ev.target.files[0]; if (!f) return; ev.target.value = '';
     const blob = await verkleinern(f), k = `tueren/${daten.auftrag.nr}/${t.id}-${(t.fotos || []).length + 1}-${Date.now().toString(36)}.jpg`;
@@ -620,7 +763,7 @@ async function alleFotos(){
   for (const t of aktiveTueren()) for (const k of t.fotos || []) { const b = await fotoBlob(k).catch(() => null);
     if (b) dateien.push({name: fotoName(t, k), daten: new Uint8Array(await b.arrayBuffer())}); else fehlt++; }
   if (kn) { kn.disabled = false; kn.textContent = 'Alle Fotos'; }
-  if (!dateien.length) return alert(fehlt ? 'Fotos konnten nicht geladen werden (offline oder kein Upload-Schlüssel).' : 'Noch keine Fotos in diesem Auftrag.');
+  if (!dateien.length) return alert(fehlt ? 'Fotos konnten nicht geladen werden (offline oder Gerät nicht freigeschaltet).' : 'Noch keine Fotos in diesem Auftrag.');
   herunterladen(zip(dateien), `Tueraufmass-${daten.auftrag.nr}-Fotos.zip`);
   if (fehlt) alert(fehlt + ' Foto(s) konnten nicht geladen werden.');
 }
@@ -641,27 +784,40 @@ function glmInfo(){   // Hinweis zum letzten Verbindungsfehler + Ausweg «Alle G
 }
 GLM.beiWert = v => {
   const t = S.ansicht === 'tuer' && aktuelleTuer(); if (!t) return;
-  const k = S.aktivFeld || (MASSE.find(m => m.g !== 'opt' && (t.masse[m.k] == null || t.masse[m.k] === '')) || {}).k; if (!k) return;
+  const k = S.aktivFeld && MASSE.some(m => m.k === S.aktivFeld) ? S.aktivFeld : null;   // nur ins angewählte Feld (Wunsch Mathias 01.12.)
+  if (!k) { GLM.melde('Zuerst ein Feld antippen – der Laser schreibt nur ins angewählte Feld.'); return; }
   aendern(t, {masse: Object.assign({}, t.masse, {[k]: v})});
-  const i = MASSE.findIndex(m => m.k === k), naechst = MASSE.slice(i + 1).find(m => t.masse[m.k] == null || t.masse[m.k] === '');
+  const i = MASSE.findIndex(m => m.k === k), da = new Set([...document.querySelectorAll('[data-mass]')].map(x => x.dataset.mass));   // nur Felder, die für diesen Typ angezeigt werden
+  const naechst = MASSE.slice(i + 1).find(m => (t.masse[m.k] == null || t.masse[m.k] === '') && da.has(m.k));
   S.aktivFeld = naechst ? naechst.k : null; if (navigator.vibrate) navigator.vibrate(60);
   const y = scrollY; zeichne(); scrollTo(0, y);
+  if (naechst) GLM.waehle(document.getElementById('m_' + naechst.k));   // automatisch zum nächsten Feld (ohne Tastatur)
 };
 
 // ---------- Ausgaben für den Türhersteller ----------
 const SPALTEN = ['Tür', 'Raum', 'Typ', 'Einschlag', 'Anschlag', 'Lichtmass Breite', 'Höhe ab FB', 'Wandstärke max', 'Breite o/m/u', 'Höhe l/r gemessen',
   'Höhenbezug', 'Bodenaufbau', 'Bodenversatz', 'Bodenaufbau innen', 'Bodenaufbau aussen', 'Wand l/r', 'Wandverlauf l/r', 'Durchgang B', 'Durchgang H', 'Luft seitlich gesamt', 'Luft Höhe gesamt', 'Rahmen ins Licht pro Seite',
   'Rahmendicke l/r/o', 'Rahmen aussen B', 'Rahmen aussen H', 'Rahmenlicht B', 'Rahmenlicht H', 'Anforderungen', 'Schloss', 'Bänder', 'Drücker',
-  'Türschliesser', 'Bodendichtung', 'Hinweise', 'Notiz'];
+  'Türschliesser', 'Bodendichtung', 'Platz über Öffnung', 'Freie Wand l/r', 'Vorsprung Wand', 'OPK Profil / Wandabstand', 'Türbreite DW', 'Türhöhe DH',
+  'Oberkante Laufschiene / Höhe bis Decke', 'Laufschiene', 'Führung', 'Befestigung', 'Dämpfung', 'Kasten', 'Wandstärke fertig', 'Schlitz / Tasche W1', 'Einbau', 'Maueranschlag', 'Schwelle', 'Seitenteil / Oberlicht', 'Aussentüre Zusätze', 'Hinweise', 'Notiz'];
 const leer = v => v == null || v === '' || isNaN(v) ? '' : mm(v);
 function zeile(t){
   const r = auswerten(t), M = t.masse, j = ks => ks.map(k => mm(M[k])).join(' / ');
-  return [t.nr, t.raum, t.typ, t.einschlag, [t.anschlag, t.seite].filter(Boolean).join(', '), mm(r.B), mm(r.H), mm(r.W), j(['b_o', 'b_m', 'b_u']), j(['h_l', 'h_r']),
+  const sv = t.typ === SCHIEBE_VOR, ka = t.typ === KASTEN, au = t.typ === AUSSEN, ja = (...a) => a.filter(Boolean).join(', ');
+  return [t.nr, t.raum, t.typ, schiebeTyp(t.typ) ? '' : t.einschlag, schiebeTyp(t.typ) ? ja(t.lauf, sv && t.seite && 'montiert ' + t.seite) : ja(t.anschlag, t.seite), mm(r.B), mm(r.H), mm(r.W), j(['b_o', 'b_m', 'b_u']), j(['h_l', 'h_r']),
     t.bezug === 'Meterriss' ? `Meterriss (${mm(t.meterriss || 1000)})` : 'Fertigboden', t.keinBoden ? leer(t.bodenaufbau === '' || t.bodenaufbau == null ? t.boden_i : t.bodenaufbau) : '', leer(t.versatz) && leer(t.versatz) + (+t.versatz && t.versatzR ? ' (' + t.versatzR + ')' : ''), leer(t.boden_i), leer(t.boden_a),
     M.w_l != null || M.w_r != null ? j(['w_l', 'w_r']) : j(['w_o', 'w_m', 'w_u']), t.wand_l || t.wand_r ? (t.wand_l || '–') + ' / ' + (t.wand_r || '–') : '',
-    leer(M.d_b), leer(M.d_h), t.typ && !insTyp(t.typ) ? leer(t.luft) : '', t.typ && !insTyp(t.typ) ? leer(t.luftH) : '', insTyp(t.typ) ? leer(t.insLicht) : '',
+    leer(M.d_b), leer(M.d_h), rahmenTyp(t.typ) && !insTyp(t.typ) ? leer(t.luft) : '', rahmenTyp(t.typ) && !insTyp(t.typ) ? leer(t.luftH) : '', insTyp(t.typ) ? leer(t.insLicht) : '',
     r.rbl != null || r.rbr != null || r.rbo != null ? mm(r.rbl) + ' / ' + mm(r.rbr) + ' / ' + mm(r.rbo) : '', leer(r.RA), leer(r.RAH), leer(r.RL), leer(r.RLH), (t.anf || []).concat(t.rc ? [t.rc] : []).join(', '), t.schloss, t.baender, t.druecker,
-    t.schliesser ? 'ja' : '', t.bodendichtung ? 'ja' : '', r.hinweise.concat(r.fehlt.length ? ['fehlt: ' + r.fehlt.join(', ')] : []).join('; '), t.notiz];
+    t.schliesser ? 'ja' : '', t.bodendichtung ? 'ja' : '',
+    sv ? leer(M.s_oben) : '', sv && (leer(M.s_frei_l) || leer(M.s_frei_r)) ? mm(M.s_frei_l) + ' / ' + mm(M.s_frei_r) : '', sv ? leer(M.s_vor) : '',
+    schiebeTyp(t.typ) ? r.profil || '' : '', leer(r.blattB), leer(r.blattH), leer(r.montH), leer(r.schiene),
+    sv ? t.fuehrung || '' : '', sv ? ja(t.befest, t.untergrund) : '', schiebeTyp(t.typ) ? ja(t.daempfungZu && 'schliessen', t.daempfungAuf && 'öffnen') : '',
+    ka ? ja('OPK Pocket', t.kastenStand === KASTEN_STAND[1] ? 'Tasche fertig' : t.kastenStand, t.kastenTyp) : '', ka ? leer(M.k_wf) : '',
+    ka ? mm(M.k_t) + ' / ' + mm(r.tasche != null ? r.tasche : M.k_b) + (r.gesamt != null ? ' (gesamt ' + mm(r.gesamt) + ')' : '') : '',
+    au ? t.einbau || '' : '', au ? leer(M.a_anschlag) : '', au ? (t.schwelleArt === SCHWELLE[1] ? 'Schwelle ' + mm(M.a_schwelle) : t.schwelleArt || '') : '',
+    au ? ja(t.seitenteil && 'Seitenteil ' + t.seitenteil, t.oberlicht && 'Oberlicht') : '', au ? ja(t.wetter && 'Wetterschenkel', t.motorschloss && 'Motorschloss', t.briefkasten && 'Briefeinwurf') : '',
+    r.hinweise.concat(r.fehlt.length ? ['fehlt: ' + r.fehlt.join(', ')] : []).join('; '), t.notiz];
 }
 const aktiveTueren = () => daten.tueren.filter(t => !t.geloescht);
 function csv(){
@@ -677,7 +833,7 @@ async function drucken(){
   w.document.open();
   const karten = aktiveTueren().map(t => { const z = zeile(t), r = auswerten(t);
     return `<section><div class="sk">${skizze(t)}${bildWand(t)}${t.typ ? detail(t.typ, t.einschlag) : ''}</div><div><h2>Tür ${esc(t.nr)} ${t.raum ? '· ' + esc(t.raum) : ''}</h2>
-      <p><b>${esc([t.typ, t.einschlag, t.anschlag, t.seite && 'Anschlag ' + t.seite].filter(Boolean).join(', '))}</b></p>
+      <p><b>${esc(artText(t))}</b></p>
       <p>Lichtmass <b>${mm(r.B)} × ${mm(r.H)}</b> (Höhe ab Fertigboden) · Wandstärke <b>${mm(r.W)}</b></p>
       <table>${SPALTEN.slice(8).map((s, i) => z[i + 8] ? `<tr><th>${esc(s)}</th><td>${esc(z[i + 8])}</td></tr>` : '').join('')}</table>${(t.fotos || []).some(k => bilder[k]) ? '<div class="fo">' + (t.fotos || []).map(k => bilder[k] ? `<img src="${bilder[k]}" alt="">` : '').join('') + '</div>' : ''}</div></section>`; }).join('');
   w.document.write(`<!doctype html><html lang="de"><meta charset="utf-8"><title>Türaufmass ${esc(a.nr)}</title>
@@ -690,7 +846,7 @@ async function drucken(){
 }
 function teilen(){
   const text = `Türaufmass ${daten.auftrag.nr} ${daten.auftrag.titel || ''}\n` + aktiveTueren().map(t => { const r = auswerten(t);
-    return `${t.nr || '–'} ${t.raum || ''}: ${[t.typ, t.einschlag, t.anschlag, t.seite && 'Anschlag ' + t.seite].filter(Boolean).join(', ')} · ${mm(r.B)} × ${mm(r.H)} · Wand ${mm(r.W)}`; }).join('\n');
+    return `${t.nr || '–'} ${t.raum || ''}: ${artText(t)} · ${mm(r.B)} × ${mm(r.H)} · Wand ${mm(r.W)}`; }).join('\n');
   if (navigator.share) navigator.share({title: 'Türaufmass ' + daten.auftrag.nr, text}).catch(() => {});
   else if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => alert('In die Zwischenablage kopiert.'));
 }
@@ -698,7 +854,7 @@ function teilen(){
 // ---------- Start ----------
 async function start(){
   if (online()) holeJson('tueren/index.json').then(f => { if (f.d) { index = mischeIndex(f.d, index); ls.set('tueren-index', JSON.stringify(index)); if (S.ansicht === 'liste') zeichne(); } }).catch(() => {});
-  S.sync = token() ? '' : 'Ohne Upload-Schlüssel wird nur auf diesem Gerät gespeichert.';
+  S.sync = token() ? '' : 'Gerät nicht freigeschaltet (Upload-Schlüssel): Eingaben bleiben nur auf diesem Gerät.';
   const nr = Q.get('nr');
   if (nr && BETA) return oeffneAuftrag(nr, {titel: Q.get('titel') || '', kunde: Q.get('kunde') || ''});
   zeichne();
@@ -708,5 +864,35 @@ start();
 })();
 </script>
 <script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));   // offline-fähig</script>
+<script>
+// Bildschirmtastatur (Wunsch Mathias 01.12.: «sehe das Feld nicht, in das ich tippe, muss immer nach unten scrollen»):
+// fokussiertes Feld über der Tastatur halten; feste Eingabefenster (.eingabe, Planaufmass) über die Tastatur schieben und kompakt machen.
+(function(){
+  const vv = window.visualViewport; if (!vv) return;
+  const lage = () => (screen.orientation && screen.orientation.type) || (screen.width > screen.height ? 'quer' : 'hoch'), HOCH = {[lage()]: vv.height};   // volle Höhe je Bildschirm-Ausrichtung
+  const istFeld = el => el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(checkbox|radio|file|button|submit)$/.test(el.type || '');
+  const tastaturOffen = () => vv.height < (HOCH[lage()] || vv.height) * 0.8;
+  function fest(){
+    const unten = Math.max(0, innerHeight - vv.height - vv.offsetTop), offen = tastaturOffen() && istFeld(document.activeElement);
+    document.querySelectorAll('.eingabe').forEach(d => {
+      d.style.bottom = unten > 40 ? (unten + 8) + 'px' : '';
+      d.classList.toggle('tastatur', offen);
+      d.style.maxHeight = offen ? Math.max(160, vv.height - 16) + 'px' : '';
+    });
+  }
+  function zeigen(){
+    const el = document.activeElement; if (!istFeld(el) || el.closest('.eingabe')) return;
+    const r = el.getBoundingClientRect(), kopf = document.querySelector('#b-kopf'), kh = kopf ? kopf.getBoundingClientRect().bottom : 0;
+    const oben = vv.offsetTop + Math.max(kh, 0) + 12, unten = vv.offsetTop + vv.height - 16;
+    if (r.bottom > unten) scrollBy({top: r.bottom - unten + 40, behavior: 'smooth'});
+    else if (r.top < oben) scrollBy({top: r.top - oben - 20, behavior: 'smooth'});
+  }
+  let t = null;
+  const spaeter = () => { clearTimeout(t); t = setTimeout(() => { if (!tastaturOffen() || !istFeld(document.activeElement)) HOCH[lage()] = Math.max(HOCH[lage()] || 0, vv.height); fest(); zeigen(); window.dispatchEvent(new Event('tastatur')); }, 150); };
+  vv.addEventListener('resize', spaeter); addEventListener('resize', spaeter);   // mit interactive-widget=resizes-content ändert sich auch das Fenster
+  vv.addEventListener('scroll', fest);
+  document.addEventListener('focusin', ev => { if (istFeld(ev.target)) setTimeout(spaeter, 300); });
+})();
+</script>
 </body>
 </html>

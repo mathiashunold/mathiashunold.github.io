@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -188,6 +188,8 @@ h2{font-size:20px;margin:0 0 10px;font-weight:700}
           Er bleibt nur auf diesem Gerät gespeichert.</p>
         <label for="keyIn">Upload-Schlüssel</label>
         <input class="field" id="keyIn" type="password" spellcheck="false" autocomplete="off" required>
+        <label for="keyAblauf">Gültig bis (steht bei GitHub beim Schlüssel, für die Warnung vor dem Ablauf)</label>
+        <input class="field" id="keyAblauf" type="date">
         <button class="btn primary block" id="keyBtn" type="submit">Freischalten</button>
         <div class="msg err" id="keyMsg" role="alert"></div>
       </form>
@@ -251,6 +253,7 @@ h2{font-size:20px;margin:0 0 10px;font-weight:700}
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="scanner.js"></script>
+<script src="gemeinsam.js"></script>
 
 <script>
 (function(){
@@ -287,7 +290,23 @@ async function fetchJSON(path){
 
 // ---------- Zustand ----------
 const K_KEY = 'upload-schluessel';
+// Ablauf des Upload-Schlüssels (07.12.): GitHub gibt das Datum dem Browser nicht heraus (Header nicht freigegeben) → beim Freischalten eintragen
+const K_ABLAUF = 'upload-schluessel-ablauf';
+function ablaufTage(){ const a = load(K_ABLAUF); if (!a || !S.token) return null; const d = new Date(), h = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()), [j, m, t] = a.split('-').map(Number); return Math.round((Date.UTC(j, m - 1, t) - h) / 864e5); }
+function ablaufWarnen(){
+  const t = ablaufTage(); if (t == null || t > 14) return;
+  const heute = new Date().toISOString().slice(0, 10); if (load('ablauf-gewarnt') === heute) return; store('ablauf-gewarnt', heute);
+  toast(t < 0 ? 'Der Upload-Schlüssel ist abgelaufen – bei GitHub verlängern («Regenerate») und neu einfügen.'
+    : `Der Upload-Schlüssel läuft in ${t} Tag${t === 1 ? '' : 'en'} ab – bei GitHub verlängern («Regenerate») und neu einfügen.`);
+}
 let S = {rolle:null, ansichtPw:null, token:null, repo:null, jobs:[], runs:[]};
+// Beta-Oberfläche (beta.js/beta.css, Wunsch Mathias 29.11.): nur nach Anmeldung mit dem Beta-Passwort; nutzt die Funktionen dieser Seite (WERKSTATT)
+let BETA_AKTIV = false;
+function ladeDatei(tag, attr){ return new Promise((ok, nein) => { const el = document.createElement(tag); Object.assign(el, attr); el.onload = () => ok(); el.onerror = () => nein(new Error('Laden: ' + (attr.src || attr.href))); document.head.appendChild(el); }); }
+async function betaLaden(){
+  try { if (!window.BETA) await Promise.all([ladeDatei('link', {rel:'stylesheet', href:'beta.css'}), ladeDatei('script', {src:'beta.js'})]); return !!window.BETA; }
+  catch(e){ toast('Beta-Oberfläche nicht geladen – alte Ansicht.'); return false; }
+}
 
 // ---------- Anmeldung ----------
 async function anmelden(pw, still){
@@ -298,16 +317,28 @@ async function anmelden(pw, still){
     const p = JSON.parse(await decrypt(z.planung, pw));
     S.rolle = 'planung'; S.ansichtPw = p.ansicht; S.repo = p.repo; S.token = load(K_KEY);
     store('planung-repo', p.repo);          // für die Baustellen-Kontrolle in der 3D-Seite (Speichern im privaten Repo)
-    S.beta = false;
+    // Produktion = neue Oberfläche für alle (10.12., Wunsch Mathias «alles in Prod umschalten»): Planungs-Passwort wie Admin
+    S.beta = true; S.benutzer = {id:'admin', not:true};
   } catch(e) {
     try {                                    // Beta = alles wie Planung + Aufmass-Hilfe + AR (Funktionen im Test)
       if (!z.beta) throw new Error('kein Beta');
       const p = JSON.parse(await decrypt(z.beta, pw));
       S.rolle = 'planung'; S.beta = true; S.ansichtPw = p.ansicht; S.repo = p.repo; S.token = load(K_KEY);
+      S.benutzer = {id:'admin', not:true};   // Beta-Passwort = Admin-Notzugang
       store('planung-repo', p.repo);
     } catch(e1) {
-      try { await decrypt(z.ansicht, pw); S.rolle = 'bank'; S.beta = false; S.ansichtPw = pw; }
-      catch(e2) { throw new Error(still ? '' : 'Passwort falsch.'); }
+      // Werkstatt-Passwort = neue Oberfläche als Gruppe «Werkstatt» (nur Produktion ansehen, Rechte wie die Gruppe)
+      try { await decrypt(z.ansicht, pw); S.rolle = 'planung'; S.beta = true; S.ansichtPw = pw; S.repo = load('planung-repo'); S.token = load(K_KEY);
+        S.benutzer = {id:'_werkstatt', gruppe:'werkstatt', name:'Werkstatt', kuerzel:'W', gemeinsam:true}; }
+      catch(e2) {
+        // persönliche Logins (nur Beta-Seite, zugang.json.benutzer – je Person mit dem eigenen Passwort verschlüsselt)
+        const liste = Array.isArray(z.benutzer) ? z.benutzer : [];
+        const p = liste.length ? await Promise.any(liste.map(async e => JSON.parse(await decrypt(e, pw)))).catch(() => null) : null;
+        if (!p || !p.id || !p.ansicht) throw new Error(still ? '' : 'Passwort falsch.');
+        S.rolle = 'planung'; S.beta = true; S.ansichtPw = p.ansicht; S.repo = p.repo; S.token = load(K_KEY);
+        S.benutzer = {id:p.id};
+        store('planung-repo', p.repo);
+      }
     }
   }
   store('beta', S.beta ? '1' : null);       // 3D-Seiten zeigen Aufmass-Hilfe und AR nur mit Beta
@@ -320,16 +351,21 @@ $('#loginForm').addEventListener('submit', async ev => {
   catch(e){ $('#loginMsg').textContent = e.message; }
   finally { b.disabled = false; b.textContent = 'Anmelden'; }
 });
-$('#logout').addEventListener('click', () => {
-  store(K_APP, null); store(K_VIEW, null); store('planung-repo', null); store('beta', null); S = {rolle:null, jobs:[], runs:[]}; clearInterval(runTimer);
+function abmelden(){
+  if (BETA_AKTIV) { BETA_AKTIV = false; window.BETA && BETA.stop(); }
+  try { caches.delete(ETAG_CACHE); } catch(e){}   // zwischengespeicherte Repo-Daten nicht auf dem Gerät lassen
+  store(K_APP, null); store(K_VIEW, null); store('planung-repo', null); store('beta', null); store('beta-bearb', null); store('protokoll-wer', null); S = {rolle:null, jobs:[], runs:[]}; clearInterval(runTimer);
   $('#app').hidden = true; $('#login').hidden = false; $('#pw').focus();
-});
+}
+$('#logout').addEventListener('click', abmelden);
 
 async function start(){
   // angemeldet bleiben; wer sich schon auf einer 3D-Seite (QR-Link) angemeldet hat, ist hier als Werkstatt angemeldet
-  for (const pw of [load(K_APP), load(K_VIEW)]) {
+  const app = load(K_APP);
+  for (const pw of [app, load(K_VIEW)]) {
     if (!pw) continue;
-    try { await anmelden(pw, true); await zeigeApp(); return; } catch(e){}
+    try { await anmelden(pw, true); await zeigeApp(); return; }
+    catch(e){ if (pw === app && e.message === '') { store(K_VIEW, null); break; } }   // Passwort gilt nicht mehr (z. B. Benutzer gesperrt): ganz abmelden, nicht still als Werkstatt weiter
   }
   store(K_APP, null);
   $('#login').hidden = false;
@@ -337,7 +373,11 @@ async function start(){
 
 // ---------- Übersicht ----------
 async function zeigeApp(){
-  $('#login').hidden = true; $('#app').hidden = false;
+  $('#login').hidden = true;
+  BETA_AKTIV = !!(S.beta && await betaLaden());
+  $('#app').hidden = BETA_AKTIV;
+  if (BETA_AKTIV) BETA.start(WERKSTATT);
+  setTimeout(ablaufWarnen, 1500);
   $('#roleBadge').textContent = S.rolle === 'planung' ? (S.beta ? 'Beta' : 'Planung') : 'Werkstatt';
   $('#neuBtn').hidden = S.rolle !== 'planung';
   zeigeUploadBereich();
@@ -393,26 +433,65 @@ const UEB = 'uebersicht/auftraege.json';
 const jetztIso = () => new Date().toISOString();
 function aufmassLokal(k){ try { return (JSON.parse(localStorage.getItem(k) || 'null') || {}).auftraege || []; } catch(e){ return []; } }
 function aufmassMischen(...listen){ const m = {}; for (const l of listen) for (const x of l || []) if (x && x.nr && (!m[x.nr] || String(x.zeit || '') > String(m[x.nr].zeit || ''))) m[x.nr] = x; return m; }
-let aufmassFern = {plan: [], tuer: []}, archivPages = [], produktionPages = null;
+let aufmassFern = {plan: [], tuer: [], raum: []}, archivPages = [], produktionPages = null;
+// archiviert? Übersicht (Planung) hat Vorrang, sonst 3d/archiv.json. «26431-7» = Position von 26431 → folgt dem Auftrag.
+function archiviert(nr, m, meta){
+  if (m && m.archiv != null) return !!m.archiv;
+  const o = nr.replace(/-[^-]+$/, '');
+  if (o !== nr && meta[o] && meta[o].archiv != null) return !!meta[o].archiv;
+  return archivPages.includes(nr) || (o !== nr && archivPages.includes(o));
+}
 let ueb = (() => { try { return JSON.parse(localStorage.getItem('uebersicht-auftraege') || 'null') || {v: 1, auftraege: {}}; } catch(e){ return {v: 1, auftraege: {}}; } })();
-function uebMischen(a, b){ const m = Object.assign({}, (a && a.auftraege) || {}); for (const [k, x] of Object.entries((b && b.auftraege) || {})) if (!m[k] || String(x.zeit || '') > String(m[k].zeit || '')) m[k] = x; return {v: 1, auftraege: m}; }
+// Zusammenführen je Auftrag nach «zeit»; Positionen (Beta, Feld pos) zusätzlich je Position nach «zeit», damit zwei Geräte sich nichts überschreiben
+function uebMischen(a, b){
+  const m = Object.assign({}, (a && a.auftraege) || {});
+  for (const [k, x] of Object.entries((b && b.auftraege) || {})) {
+    const y = m[k]; if (!y) { m[k] = x; continue; }
+    const neu = String(x.zeit || '') > String(y.zeit || '') ? x : y, pos = Object.assign({}, y.pos || {});
+    for (const [id, q] of Object.entries(x.pos || {})) if (!pos[id] || String(q.zeit || '') > String(pos[id].zeit || '')) pos[id] = q;
+    const stern = Object.assign({}, y.stern || {});   // Sterne je Person (Beta-Übersicht) einzeln nach zeit
+    for (const [id, q] of Object.entries(x.stern || {})) if (!stern[id] || String((q && q.zeit) || '') > String((stern[id] && stern[id].zeit) || '')) stern[id] = q;
+    m[k] = Object.assign({}, neu, Object.keys(pos).length ? {pos} : {}, Object.keys(stern).length ? {stern} : {});
+  }
+  return {v: 1, auftraege: m};
+}
 function uebLokal(){ try { localStorage.setItem('uebersicht-auftraege', JSON.stringify(ueb)); } catch(e){} }
 const b64utf8 = t => { const u = new TextEncoder().encode(t); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 const utf8b64 = c => new TextDecoder().decode(Uint8Array.from(atob(String(c).replace(/\s/g, '')), ch => ch.charCodeAt(0)));
-async function holeKontrolle(p){
-  const r = await fetch(API + '/repos/' + S.repo + '/contents/' + p + '?ref=kontrolle&_=' + Date.now(), {headers: {'Authorization': 'Bearer ' + S.token, 'Accept': 'application/vnd.github+json'}});
-  if (r.status === 404) return {sha: null, d: null}; if (!r.ok) throw new Error('GitHub ' + r.status);
-  const j = await r.json(); return {sha: j.sha, d: JSON.parse(utf8b64(j.content))};
+// Nur Geändertes laden (07.12., Optimierung 3) – Abruf mit ETag liegt in gemeinsam.js (Optimierung 8)
+const ETAG_CACHE = 'gh-etag-v1';
+const holeKontrolle = p => GEMEINSAM.holeJson(p, {token: S.token, repo: S.repo});
+// Optimierung 7 (07.12., vorbereitet – Entscheid Mathias: erst beim Wechsel in die Produktion einschalten): je Auftrag eine Datei
+// uebersicht/a/<nr>.json statt einer Datei für alle → gleichzeitiges Speichern verschiedener Aufträge stört sich nicht mehr.
+// Lesen: Ordnerliste (1 Abruf, mit sha je Datei) + nur geänderte Dateien; Schreiben: nur die Datei des Auftrags.
+// Einschalten: tools/uebersicht_aufteilen.py einmal laufen lassen, UEB_PRO_AUFTRAG = true, Workflows lesen über tools/uebersicht_zusammen.py.
+const UEB_PRO_AUFTRAG = true, UEB_ORDNER = 'uebersicht/a';
+const uebDatei = nr => UEB_ORDNER + '/' + encodeURIComponent(nr) + '.json';
+async function uebOrdnerLaden(){
+  const liste = await GEMEINSAM.gh('GET', '/repos/' + S.repo + '/contents/' + UEB_ORDNER + '?ref=kontrolle&_=' + Date.now(), null, S.token);
+  if (!Array.isArray(liste)) return;
+  let shas = {}; try { shas = JSON.parse(load('uebersicht-sha') || '{}'); } catch(e){}
+  const neu = liste.filter(x => x.type === 'file' && x.name.endsWith('.json') && shas[x.name] !== x.sha);
+  const geholt = await Promise.all(neu.map(x => holeKontrolle(UEB_ORDNER + '/' + x.name).then(f => [x, f.d]).catch(() => [x, null])));
+  const fern = {v: 1, auftraege: {}};
+  for (const [x, d] of geholt) if (d && d.nr != null) { fern.auftraege[d.nr] = d; shas[x.name] = x.sha; }
+  ueb = uebMischen(ueb, fern); uebLokal(); store('uebersicht-sha', JSON.stringify(shas));
+}
+async function uebAuftragSpeichern(nr){
+  const p = uebDatei(nr), f = await holeKontrolle(p);
+  const m = uebMischen({v: 1, auftraege: f.d ? {[nr]: f.d} : {}}, {v: 1, auftraege: {[nr]: ueb.auftraege[nr]}}).auftraege[nr];
+  ueb.auftraege[nr] = m; uebLokal();
+  await gh('PUT', '/repos/' + S.repo + '/contents/' + p, {message: 'Übersicht: Auftrag ' + nr, content: b64utf8(JSON.stringify(m, null, 1)), branch: 'kontrolle', ...(f.sha ? {sha: f.sha} : {})});
 }
 async function ladeUeb(){
   try { const enc = await fetchJSON('archiv.json'), j = enc ? JSON.parse(await decrypt(enc, S.ansichtPw)) : {}; archivPages = (j.archiv || []).map(String); produktionPages = Array.isArray(j.produktion) ? j.produktion.map(String) : null; } catch(e){ archivPages = []; produktionPages = null; }
-  if (S.rolle === 'planung' && S.token && navigator.onLine) { try { const f = await holeKontrolle(UEB); if (f.d) { ueb = uebMischen(ueb, f.d); uebLokal(); } } catch(e){} }
+  if (S.rolle === 'planung' && S.token && navigator.onLine) { try { if (UEB_PRO_AUFTRAG) await uebOrdnerLaden(); else { const f = await holeKontrolle(UEB); if (f.d) { ueb = uebMischen(ueb, f.d); uebLokal(); } } } catch(e){} }
   zeichne();
 }
 async function ladeAufmass(){
   if (!aufmassSichtbar() || !S.token || !S.repo || !navigator.onLine) return;
   const hole = async p => { try { return (await holeKontrolle(p)).d?.auftraege || []; } catch(e){ return []; } };
-  const [plan, tuer] = await Promise.all([hole('planaufmass/index.json'), hole('tueren/index.json')]); aufmassFern = {plan, tuer}; zeichne();
+  const [plan, tuer, raum] = await Promise.all([hole('planaufmass/index.json'), hole('tueren/index.json'), hole('raum/index.json')]); aufmassFern = {plan, tuer, raum}; zeichne();
 }
 // Angaben eines Auftrags speichern (lokal sofort, dann ins Repo; bei Archiv-Änderung zusätzlich die Werkstatt-Liste neu schreiben lassen)
 async function speichereUeb(nr, aend, archivNeu){
@@ -420,6 +499,7 @@ async function speichereUeb(nr, aend, archivNeu){
   if (!S.token) { toast('Nur auf diesem Gerät gespeichert – für alle Geräte den Upload-Schlüssel einfügen (beim Auftrag unter «Planstand hochladen»).'); return; }
   for (let v = 0; v < 4; v++) {
     try {
+      if (UEB_PRO_AUFTRAG) { await uebAuftragSpeichern(nr); break; }
       const f = await holeKontrolle(UEB); ueb = uebMischen(f.d, ueb); uebLokal();
       await gh('PUT', '/repos/' + S.repo + '/contents/' + UEB, {message: 'Übersicht: Auftrag ' + nr, content: b64utf8(JSON.stringify(ueb, null, 1)), branch: 'kontrolle', ...(f.sha ? {sha: f.sha} : {})});
       break;
@@ -441,11 +521,15 @@ const nrSort = (a, b) => String(b.nr).localeCompare(String(a.nr), 'de', {numeric
 function alleAuftraege(){
   const plan = aufmassSichtbar() ? aufmassMischen(aufmassFern.plan, aufmassLokal('planaufmass-index')) : {};
   const tuer = aufmassSichtbar() ? aufmassMischen(aufmassFern.tuer, aufmassLokal('tueren-index')) : {};
+  const raum = aufmassSichtbar() ? aufmassMischen(aufmassFern.raum, aufmassLokal('raum-index')) : {};   // Raumaufmass (nur Beta-Oberfläche)
   const meta = S.rolle === 'planung' ? ueb.auftraege : {};
-  const nrs = new Set([...S.jobs.map(j => String(j.nr)), ...Object.keys(plan), ...Object.keys(tuer), ...Object.keys(meta), ...(S.rolle === 'planung' ? S.runs.map(r => String(r.nr)) : [])]);
-  return [...nrs].map(nr => { const job = S.jobs.find(j => String(j.nr) === nr), m = meta[nr], pa = plan[nr], tu = tuer[nr], run = S.rolle === 'planung' ? S.runs.find(r => String(r.nr) === nr && (r.status !== 'completed' || r.conclusion !== 'success')) : null;
-    return {nr, job, m, pa, tu, run, titel: (m && m.titel) || (job && job.titel) || (pa && pa.titel) || (tu && tu.titel) || (run && run.titel) || '', kunde: (m && m.kunde) || (job && job.kunde) || (tu && tu.kunde) || '',
-      archiv: m && m.archiv != null ? !!m.archiv : archivPages.includes(nr)}; })
+  const nrs = new Set([...S.jobs.map(j => String(j.nr)), ...Object.keys(plan), ...Object.keys(tuer), ...Object.keys(raum), ...Object.keys(meta), ...(S.rolle === 'planung' ? S.runs.map(r => String(r.nr)) : [])]);
+  // gelöschte Aufträge (Eintrag mit weg:true, neueste Zeit gewinnt beim Zusammenführen – sonst brächten Geräte-Kopien sie zurück)
+  const weg = new Set(); [meta, plan, tuer, raum].forEach(q => Object.entries(q).forEach(([nr, x]) => { if (x && x.weg) weg.add(nr); }));
+  [...nrs].forEach(nr => { if (weg.has(nr) || weg.has(nr.replace(/-[^-]+$/, ''))) nrs.delete(nr); });   // auch Positionen «<nr>-<pos>» des gelöschten Auftrags
+  return [...nrs].map(nr => { const job = S.jobs.find(j => String(j.nr) === nr), m = meta[nr], pa = plan[nr], tu = tuer[nr], ra = raum[nr], run = S.rolle === 'planung' ? S.runs.find(r => String(r.nr) === nr && (r.status !== 'completed' || r.conclusion !== 'success')) : null;
+    return {nr, job, m, pa, tu, ra, run, titel: (m && m.titel) || (job && job.titel) || (pa && pa.titel) || (tu && tu.titel) || (ra && ra.titel) || (run && run.titel) || '', kunde: (m && m.kunde) || (job && job.kunde) || (tu && tu.kunde) || (ra && ra.kunde) || '',
+      archiv: archiviert(nr, m, meta)}; })
     .filter(a => S.rolle === 'planung' || a.job).filter(a => S.rolle !== 'bank' || inProduktionPages(a.nr)).sort(nrSort);
 }
 function chips(a){
@@ -457,6 +541,10 @@ function chips(a){
   return c.join('');
 }
 function zeichne(){
+  if (BETA_AKTIV) return window.BETA && BETA.zeichne();
+  // Zurück aus der 3D-Ansicht kommt als «#/auftrag/<schlüssel>» (Beta-Format) → alte Auftragsseite (Positionsschlüssel ohne eigene Karte → Auftrag)
+  const m3 = location.hash.match(/^#\/auftrag\/([^/?]+)/);
+  if (m3) { const k = decodeURIComponent(m3[1]), da = alleAuftraege().some(a => a.nr === k); history.replaceState(null, '', '#auftrag=' + encodeURIComponent(da ? k : k.split('-')[0])); }
   const h = location.hash, mA = h.match(/^#auftrag=(.+)$/), archiv = h === '#archiv';
   const nr = mA ? decodeURIComponent(mA[1]) : null;
   $('#ablage').appendChild($('#upload'));   // Upload-Bereich parken, bevor die Auftragsseite neu gezeichnet wird
@@ -475,6 +563,12 @@ function zeichneListe(archiv){
       <div class="nr">${esc(a.nr)}</div><div class="tt">${esc(a.titel || '–')}</div><div class="chips">${chips(a)}</div>
       ${a.kunde ? `<div class="meta">${esc(a.kunde)}</div>` : ''}</div>`).join('')
     || `<div class="card empty">${q ? 'Kein Auftrag gefunden.' : archiv ? 'Keine archivierten Aufträge.' : (S.rolle === 'planung' ? 'Noch keine Aufträge. Oben «+ Auftrag anlegen».' : (produktionPages ? 'Zurzeit keine Aufträge in Produktion.' : 'Noch keine Aufträge vorhanden.'))}</div>`;
+}
+// Upload-Bereich (DWG + STK) in einen Platz der Auftragsseite hängen – auch von der Beta-Seite benutzt
+function uploadEinbetten(platz, nr, titel, kunde){
+  platz.appendChild($('#upload'));
+  if (S.upNr !== nr) { S.upNr = nr; $('#fNr').value = nr; $('#fTitel').value = titel || ''; $('#fKunde').value = kunde || ''; $('#upMsg').textContent = ''; if (!laeuft) $('#steps').hidden = true; pruefeBereit(); }
+  $('#fNr').readOnly = true;
 }
 function zeichneAuftrag(nr){
   const a = alleAuftraege().find(x => x.nr === nr) || {nr, titel: '', kunde: ''}, j = a.job, pl = S.rolle === 'planung', enr = esc(encodeURIComponent(nr));
@@ -500,9 +594,7 @@ function zeichneAuftrag(nr){
         <button class="btn" type="button" id="dArchiv">${a.archiv ? 'Wieder aktiv machen' : 'Archivieren'}</button></div></div>` : ''}`;
   $('#zurueck').onclick = () => { location.hash = a.archiv ? '#archiv' : ''; };
   if (!pl) return;
-  $('#upPlatz').appendChild($('#upload'));
-  if (S.upNr !== nr) { S.upNr = nr; $('#fNr').value = nr; $('#fTitel').value = a.titel || ''; $('#fKunde').value = a.kunde || ''; $('#upMsg').textContent = ''; if (!laeuft) $('#steps').hidden = true; pruefeBereit(); }
-  $('#fNr').readOnly = true;
+  uploadEinbetten($('#upPlatz'), nr, a.titel, a.kunde);
   $('#dSpeichern').onclick = () => speichereUeb(nr, {titel: $('#dTitel').value.trim(), kunde: $('#dKunde').value.trim()});
   $('#dArchiv').onclick = () => { const neu = !a.archiv; if (neu && !confirm('Auftrag ' + nr + ' archivieren?')) return;
     speichereUeb(nr, {archiv: neu, titel: a.titel, kunde: a.kunde}, true); location.hash = neu ? '' : '#auftrag=' + encodeURIComponent(nr); };
@@ -527,19 +619,22 @@ $('#neuCard').addEventListener('submit', ev => {
 $('#app').addEventListener('click', async ev => {
   const c = ev.target.closest('[data-copy]'), v = ev.target.closest('[data-csv]');
   if (c) { try { await navigator.clipboard.writeText(c.dataset.copy); toast('Link kopiert.'); } catch(e){ prompt('Link:', c.dataset.copy); } }
-  if (v) {
-    try {
-      const enc = await fetchJSON(encodeURIComponent(v.dataset.csv) + '/positionen.json');
-      if (!enc) return toast('Keine Positionsliste vorhanden.');
-      const blob = new Blob([await decrypt(enc, S.ansichtPw)], {type:'text/csv;charset=utf-8'});
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Positionslinks_' + v.dataset.csv + '.csv';
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    } catch(e){ toast('Positionsliste konnte nicht geladen werden.'); }
-  }
+  if (v) csvLaden(v.dataset.csv);
 });
+async function csvLaden(nr){
+  try {
+    const enc = await fetchJSON(encodeURIComponent(nr) + '/positionen.json');
+    if (!enc) return toast('Keine Positionsliste vorhanden.');
+    const blob = new Blob([await decrypt(enc, S.ansichtPw)], {type:'text/csv;charset=utf-8'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Positionslinks_' + nr + '.csv';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  } catch(e){ toast('Positionsliste konnte nicht geladen werden.'); }
+}
 
 // ---------- GitHub-API (nur Planung) ----------
+const _mitWer = b => { try { const w = localStorage.getItem('protokoll-wer'); if (w && b && typeof b.message === 'string' && localStorage.getItem('beta') === '1' && !b.message.includes(' · von ')) return Object.assign({}, b, {message: b.message + ' · von ' + w.replace(/[\r\n]+/g, ' ').slice(0, 60)}); } catch(e){} return b; };   // Protokoll (Beta): wer hat gespeichert
 async function gh(method, path, body){
+  body = _mitWer(body);
   for (let versuch = 0; ; versuch++) {
     const r = await fetch(API + path, {method, headers:{'Authorization':'Bearer ' + S.token, 'Accept':'application/vnd.github+json',
       'X-GitHub-Api-Version':'2022-11-28', ...(body ? {'Content-Type':'application/json'} : {})}, body: body ? JSON.stringify(body) : undefined});
@@ -568,13 +663,13 @@ $('#keyCard').addEventListener('submit', async ev => {
     if (!r.ok) throw new Error('Der Schlüssel hat keinen Zugriff auf ' + S.repo + '.');
     const info = await r.json();
     if (info.permissions && !info.permissions.push) throw new Error('Der Schlüssel darf in ' + S.repo + ' nicht schreiben (Contents: Read and write).');
-    store(K_KEY, k); S.token = k; $('#keyIn').value = ''; zeigeUploadBereich(); ladeRuns(); startRunTimer(); ladeUeb(); ladeAufmass(); toast('Gerät freigeschaltet.');
+    store(K_KEY, k); S.token = k; $('#keyIn').value = ''; store(K_ABLAUF, $('#keyAblauf').value || null); zeigeUploadBereich(); ladeRuns(); startRunTimer(); ladeUeb(); ladeAufmass(); toast('Gerät freigeschaltet.');
   } catch(e){ $('#keyMsg').textContent = e.message; }
   finally { b.disabled = false; b.textContent = 'Freischalten'; }
 });
 $('#keyDel').addEventListener('click', () => {
   if (!confirm('Upload-Schlüssel von diesem Gerät entfernen?')) return;
-  store(K_KEY, null); S.token = null; clearInterval(runTimer); S.runs = []; zeigeUploadBereich(); zeichneListe();
+  store(K_KEY, null); store(K_ABLAUF, null); S.token = null; clearInterval(runTimer); S.runs = []; zeigeUploadBereich(); zeichneListe();
 });
 
 // ---------- Dateien wählen ----------
@@ -696,6 +791,8 @@ async function verfolge(branch, auftrag){
     }
     break;
   }
+  // Beta-Testumgebung (…/3d-beta/): erzeugt wird in der Produktion → Beta-Daten nachführen lassen, dann wie gewohnt warten
+  if (BETA_AKTIV && window.BETA && BETA.nachUpload) { try { zeigeSchritte('pub', 'Beta-Seite wird nachgeführt …'); await BETA.nachUpload(); } catch(e){} }
   // 4. Warten, bis GitHub Pages die neue Liste ausliefert
   zeigeSchritte('pub', 'GitHub Pages braucht meist unter 1 Minute');
   const seit = auftrag.hochgeladen;
@@ -746,10 +843,49 @@ $('#tippBtn').addEventListener('click', async () => { if (!installEvt) return; i
 $('#tippZu').addEventListener('click', () => { store('tipp-app-weg', '1'); $('#tipp').hidden = true; });
 addEventListener('appinstalled', () => { $('#tipp').hidden = true; });
 
+// ---------- Schnittstelle für die Beta-Oberfläche (beta.js) ----------
+const WERKSTATT = {
+  S: () => S, alleAuftraege, speichereUeb, ablaufTage, ablaufSetzen: d => store(K_ABLAUF, d || null), ablauf: () => load(K_ABLAUF), produktion: () => produktionPages, holeKontrolle, gh, fetchJSON, decrypt, b64utf8, utf8b64, sleep, fmtDate,
+  ladeJobs, ladeUeb, ladeAufmass, ladeRuns, uploadEinbetten, csvLaden, abmelden,
+  scannen: () => window.Scanner && Scanner.open(scanErgebnis), hatScanner: () => !!window.Scanner,
+  uploadLaeuft: () => laeuft,
+};
+// Beta-Testumgebung (…/3d-beta/, Branch «beta»): im Login kennzeichnen
+if (/\/3d-beta\//.test(location.pathname)) { const b = document.querySelector('#login .brand'); if (b) b.textContent += ' · Testumgebung (Beta)'; document.title = '3D-Werkstatt Beta'; }
 zeichneDateien();
 start();
 })();
 </script>
 <script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));   // offline-fähig</script>
+<script>
+// Bildschirmtastatur (Wunsch Mathias 01.12.: «sehe das Feld nicht, in das ich tippe, muss immer nach unten scrollen»):
+// fokussiertes Feld über der Tastatur halten; feste Eingabefenster (.eingabe, Planaufmass) über die Tastatur schieben und kompakt machen.
+(function(){
+  const vv = window.visualViewport; if (!vv) return;
+  const lage = () => (screen.orientation && screen.orientation.type) || (screen.width > screen.height ? 'quer' : 'hoch'), HOCH = {[lage()]: vv.height};   // volle Höhe je Bildschirm-Ausrichtung
+  const istFeld = el => el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(checkbox|radio|file|button|submit)$/.test(el.type || '');
+  const tastaturOffen = () => vv.height < (HOCH[lage()] || vv.height) * 0.8;
+  function fest(){
+    const unten = Math.max(0, innerHeight - vv.height - vv.offsetTop), offen = tastaturOffen() && istFeld(document.activeElement);
+    document.querySelectorAll('.eingabe').forEach(d => {
+      d.style.bottom = unten > 40 ? (unten + 8) + 'px' : '';
+      d.classList.toggle('tastatur', offen);
+      d.style.maxHeight = offen ? Math.max(160, vv.height - 16) + 'px' : '';
+    });
+  }
+  function zeigen(){
+    const el = document.activeElement; if (!istFeld(el) || el.closest('.eingabe')) return;
+    const r = el.getBoundingClientRect(), kopf = document.querySelector('#b-kopf'), kh = kopf ? kopf.getBoundingClientRect().bottom : 0;
+    const oben = vv.offsetTop + Math.max(kh, 0) + 12, unten = vv.offsetTop + vv.height - 16;
+    if (r.bottom > unten) scrollBy({top: r.bottom - unten + 40, behavior: 'smooth'});
+    else if (r.top < oben) scrollBy({top: r.top - oben - 20, behavior: 'smooth'});
+  }
+  let t = null;
+  const spaeter = () => { clearTimeout(t); t = setTimeout(() => { if (!tastaturOffen() || !istFeld(document.activeElement)) HOCH[lage()] = Math.max(HOCH[lage()] || 0, vv.height); fest(); zeigen(); window.dispatchEvent(new Event('tastatur')); }, 150); };
+  vv.addEventListener('resize', spaeter); addEventListener('resize', spaeter);   // mit interactive-widget=resizes-content ändert sich auch das Fenster
+  vv.addEventListener('scroll', fest);
+  document.addEventListener('focusin', ev => { if (istFeld(ev.target)) setTimeout(spaeter, 300); });
+})();
+</script>
 </body>
 </html>

@@ -57,7 +57,9 @@ function speichern(){ ls.set(KEY, JSON.stringify(st)); zeichneLinien(); clearTim
 
 // ---------- GitHub (privates Repo, Branch «kontrolle») ----------
 const token = () => ls.get('upload-schluessel'), repo = () => ls.get('planung-repo');
+const _mitWer = b => { try { const w = localStorage.getItem('protokoll-wer'); if (w && b && typeof b.message === 'string' && localStorage.getItem('beta') === '1' && !b.message.includes(' · von ')) return Object.assign({}, b, {message: b.message + ' · von ' + w.replace(/[\r\n]+/g, ' ').slice(0, 60)}); } catch(e){} return b; };   // Protokoll (Beta): wer hat gespeichert
 async function gh(method, pfad, body){
+  body = _mitWer(body);
   const r = await fetch(API + pfad, {method, headers:Object.assign({'Authorization':'Bearer ' + token(), 'Accept':'application/vnd.github+json',
     'X-GitHub-Api-Version':'2022-11-28'}, body ? {'Content-Type':'application/json'} : {}), body: body ? JSON.stringify(body) : undefined});
   if (r.status === 404) return null;
