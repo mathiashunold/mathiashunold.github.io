@@ -243,7 +243,7 @@ function aufbauen(){
     </div>
   </header>
   <main id="b-app"></main>
-  <footer id="b-fuss"><span>© ${new Date().getFullYear()} <span data-firma-name></span> · 3D-Werkstatt</span><span>${BETA_SEITE ? 'Testumgebung (Beta) – Daten wie Produktion · <button class="textknopf" type="button" data-a="beta-sync">Beta-Daten aktualisieren</button>' : 'Beta – neue Oberfläche, Etappe 1'} · <button class="textknopf" type="button" data-a="abmelden">Abmelden</button></span></footer>
+  <footer id="b-fuss"><span>© ${new Date().getFullYear()} <span data-firma-name></span> · 3D-Werkstatt</span><span>${BETA_SEITE ? 'Testumgebung (Beta) – Daten wie Produktion · <button class="textknopf" type="button" data-a="beta-sync">Beta-Daten aktualisieren</button> · ' : ''}<button class="textknopf" type="button" data-a="abmelden">Abmelden</button></span></footer>
   <button class="knopf ticket-knopf" type="button" data-a="ticket-neu" aria-label="Ticket melden" title="Fehler oder Wunsch melden"><b>!</b><span class="tk-t">Ticket melden</span></button>
   <div id="b-modal" role="dialog" aria-modal="true"></div>
   <div id="b-toast" role="status" aria-live="polite"></div>`;
@@ -1042,7 +1042,7 @@ const ICH = () => {
 };
 async function benutzerVeroeffentlichtLaden(){
   const s = W.S();
-  if (s.benutzer && !s.benutzer.not && BETA_SEITE) {
+  if (s.benutzer && !s.benutzer.not) {
     try { const enc = await W.fetchJSON('benutzer.json');
       if (enc) { const d = JSON.parse(await W.decrypt(enc, s.ansichtPw)); B_INFO = d.benutzer || {}; ls.set('beta-benutzer-info', JSON.stringify(B_INFO));
         if (d.rechte && String(d.rechte.zeit || '') > String(RECHTE.zeit || '')) { RECHTE = d.rechte; ls.set('beta-rechte', JSON.stringify(RECHTE)); } } } catch(e){}
@@ -1089,7 +1089,7 @@ let rechteBeob = null;
 function rechteAnwenden(){
   if (!root) return;
   const ich = ICH(), wer = $('#b-wer');
-  if (wer) wer.textContent = ich ? (ich.not ? 'Admin (Beta-Passwort)' : (ich.name || 'Angemeldet')) : '';
+  if (wer) wer.textContent = ich ? (ich.not ? 'Admin (Notzugang)' : (ich.name || 'Angemeldet')) : '';
   const tk = $('.ticket-knopf', root); if (tk) tk.hidden = recht('tickets') < 1;
   if (!ich || ich.not) return;
   $$('[data-a],[data-plan-datei]', root).forEach(el => { if (darf(el)) return;
@@ -1215,9 +1215,9 @@ function vBenutzer(){
     ${liste.map(b => `<tr><td class="m-haupt"><span style="color:var(--b-stark)">${esc(b.name)}</span></td><td>${esc(b.kuerzel || '')}</td><td>${esc(gruppeName(b.gruppe))}</td>
       <td>${b.aktiv === false ? '<span class="bchip fehler">gesperrt</span>' : '<span class="bchip ok">aktiv</span>'}<div class="sehrklein matt">Passwort ${esc(kurz(b.pwzeit))}</div></td>
       <td class="re"><button class="knopf klein leer" type="button" data-a="benutzer-bearb" data-id="${esc(b.id)}">Bearbeiten</button></td></tr>`).join('')}</tbody></table></div>`
-    : '<div class="leerhinweis">Noch keine Benutzer. «+ Benutzer» – jede Person bekommt ein eigenes Passwort für die Beta.</div>'}
-  <div class="hilfebox" style="margin-top:16px">Anmelden auf der Beta-Seite mit dem <b>eigenen Passwort</b> (gleiches Feld wie bisher). Neue Benutzer, Sperren und Passwörter gelten
-    nach etwa <b>1 Minute</b> (die Beta-Seite wird neu veröffentlicht). Das Beta-Passwort bleibt als Notzugang für dich.<br>
+    : '<div class="leerhinweis">Noch keine Benutzer. «+ Benutzer» – jede Person bekommt ein eigenes Passwort.</div>'}
+  <div class="hilfebox" style="margin-top:16px">Anmelden mit dem <b>eigenen Passwort</b> (gleiches Feld wie bisher). Neue Benutzer, Sperren und Passwörter gelten
+    nach etwa <b>1–2 Minuten</b> (Produktion und Beta werden neu veröffentlicht). Planungs- und Beta-Passwort bleiben als Notzugang (Admin), das Werkstatt-Passwort gilt als Gruppe Werkstatt.<br>
     Was jemand sehen und ändern darf, bestimmt die Gruppe (Reiter «Gruppen und Rechte»). Namen bei Tickets, Aufmass und Quittierungen werden automatisch eingetragen.</div>`;
 }
 function benutzerFenster(id){
@@ -1236,8 +1236,9 @@ function benutzerFenster(id){
 let syncTimer = null;
 // 07.12.: Benutzer-Änderung wurde nicht veröffentlicht, weil die Seite innert 4 s verlassen wurde (Abmelden zum Testen) →
 // offenes Veröffentlichen merken (localStorage beta-sync-offen), beim Abmelden sofort ausführen, beim nächsten Start nachholen.
-function spaeterVeroeffentlichen(){ if (!BETA_SEITE || !repoBereit()) return; ls.set('beta-sync-offen', jetztIso()); clearTimeout(syncTimer); syncTimer = setTimeout(syncJetzt, 4000); }
-function syncJetzt(){ clearTimeout(syncTimer); syncTimer = null; return betaSync().catch(e => toast('Veröffentlichen fehlgeschlagen: ' + e.message)); }
+function spaeterVeroeffentlichen(){ if (!repoBereit()) return; ls.set('beta-sync-offen', jetztIso()); clearTimeout(syncTimer); syncTimer = setTimeout(syncJetzt, 4000); }
+// Logins/Rechte gelten in Produktion und Beta (10.12.) → beide Seiten neu schreiben lassen
+function syncJetzt(){ clearTimeout(syncTimer); syncTimer = null; return Promise.all([betaSync(), prodSync()]).then(() => ls.set('beta-sync-offen', null)).catch(e => toast('Veröffentlichen fehlgeschlagen: ' + e.message)); }
 async function benutzerSpeichern(f){
   if (!repoBereit()) { toast('Zuerst das Gerät freischalten (Verwaltung → Gerät).'); return; }
   const s = W.S(), d = Object.fromEntries(new FormData(f).entries()), id = f.dataset.id || neueId(), alt = (BENUTZER.benutzer || {})[id];
@@ -1255,7 +1256,7 @@ async function benutzerSpeichern(f){
     ls.set('beta-benutzer', JSON.stringify(BENUTZER));
     modalZu(); spaeterVeroeffentlichen(); render(false);
     if (pw) modal(`<h3>Passwort für ${esc(name)}</h3><p>Bitte der Person mitteilen (es wird nirgends im Klartext gespeichert):</p>
-      <p style="font-size:22px;letter-spacing:.04em"><b data-pw>${esc(pw)}</b></p><p class="klein matt">Gilt in etwa 1 Minute auf …/3d-beta/.</p>
+      <p style="font-size:22px;letter-spacing:.04em"><b data-pw>${esc(pw)}</b></p><p class="klein matt">Gilt in etwa 1–2 Minuten.</p>
       <div class="modal-fuss"><button type="button" class="knopf leer" data-a="kopieren" data-wert="${esc(pw)}">Kopieren</button><button type="button" class="knopf" data-a="zu">Fertig</button></div>`);
     else toast('Gespeichert – gilt in etwa 1 Minute.');
   } catch(e){ toast('Speichern fehlgeschlagen: ' + e.message); if (knopf) { knopf.disabled = false; knopf.textContent = 'Speichern'; } }
@@ -1288,7 +1289,7 @@ function vFirma(){
       <label class="feld"><span>Firmenname</span><input data-entwurf="name" value="${esc(ENTWURF.name)}"></label>
       <label class="feld"><span>Adresse</span><input data-entwurf="adresse" value="${esc(ENTWURF.adresse)}"></label>
       <div class="feld"><span>Akzentfarbe</span><div class="farbwahl"><input type="color" data-entwurf="akzent" value="${esc((ENTWURF.akzent || '#8E7861').toLowerCase())}" aria-label="Akzentfarbe"><code id="b-farbcode">${esc((ENTWURF.akzent || '').toUpperCase())}</code><button class="textknopf" type="button" data-a="farbe-standard">Standard</button></div></div>
-      <p class="klein matt">Gilt für die ganze Beta-Oberfläche, auf allen Geräten. PDFs und Etiketten folgen.</p>
+      <p class="klein matt">Gilt für die ganze Oberfläche, auf allen Geräten. PDFs und Etiketten folgen.</p>
       <label class="feld" style="margin-top:14px"><span>Auftragsordner auf dem Server (Vorlage)</span><input data-entwurf="nasPfad" value="${esc(ENTWURF.nasPfad || '')}" placeholder="\\\\server\\freigabe\\…\\{nr}" spellcheck="false"></label>
       <p class="klein matt">{nr} = Auftragsnummer, {pos} = Position zweistellig (01, 02 …). Ergibt die Knöpfe «Auftragsordner» und «Positionsordner» zum Kopieren des Pfads. Steht nur im privaten Datenbereich, nicht auf der öffentlichen Seite.</p></div>
     <div class="karte"><h3>Logo</h3>
@@ -1357,7 +1358,7 @@ async function firmaSpeichern(){
   try {
     const neu = await kontrolleSchreiben('verwaltung/firma.json', FIRMA, (fern, lokal) => (!fern || String(lokal.zeit) >= String(fern.zeit || '')) ? lokal : fern, 'Verwaltung: Firma und Logo');
     FIRMA = Object.assign({}, FIRMA_STANDARD, neu); ls.set('beta-firma', JSON.stringify(FIRMA)); firmaAnwenden();
-    toast('Gespeichert – Logo und Farbe gelten jetzt auf allen Beta-Geräten.');
+    toast('Gespeichert – Logo und Farbe gelten jetzt auf allen Geräten.');
   } catch(e){ toast('Speichern im Repo fehlgeschlagen: ' + e.message); }
 }
 function vGruppen(){
@@ -1369,7 +1370,7 @@ function vGruppen(){
   };
   $('#b-v').innerHTML = `${keinRepoHinweis()}
   <div class="hilfebox">Die Rechte gelten für alle, die sich mit ihrem <b>persönlichen Passwort</b> anmelden (Reiter «Benutzer»). «Ansehen» blendet Knöpfe zum Ändern aus,
-    «Kein Zugriff» den ganzen Bereich. Hinweis: Das ist eine Sperre in der Oberfläche – echte Server-Rechte kommen mit dem eigenen Server. Wer mit dem Beta-Passwort anmeldet, ist Admin (Notzugang).</div>
+    «Kein Zugriff» den ganzen Bereich. Hinweis: Das ist eine Sperre in der Oberfläche – echte Server-Rechte kommen mit dem eigenen Server. Wer mit dem Planungs- oder Beta-Passwort anmeldet, ist Admin (Notzugang); das Werkstatt-Passwort hat die Rechte der Gruppe Werkstatt.</div>
   <div class="zwischen" style="margin-bottom:12px"><h3 style="margin:0">Gruppen und Rechte</h3><div class="zeile"><button class="knopf klein leer" type="button" data-a="rechte-standard">Standard</button><button class="knopf klein" type="button" data-a="gruppe-neu">+ Gruppe</button></div></div>
   <div class="tw rechte"><table class="tabelle"><thead><tr><th>Modul</th>${gk.map(k => `<th>${esc(g[k].name)}</th>`).join('')}</tr></thead><tbody>
     ${MODULE.map(m => `<tr><td><span style="color:var(--b-stark);font-weight:500">${m.t}</span><div class="sehrklein matt">${m.d}</div></td>${gk.map(k => `<td>${zelle(k, m)}</td>`).join('')}</tr>`).join('')}
@@ -1414,13 +1415,15 @@ const GTEST_KARTE = () => `<div class="karte abschnitt"><h3>Gerät prüfen</h3>
     <button class="knopf klein leer" type="button" data-a="geraet-ticket" ${GTEST ? '' : 'disabled'}>Ergebnis als Ticket senden</button></div>
   <div id="b-gtest" style="margin-top:12px"></div></div>`;
 // Beta-Testumgebung: leerer Commit (Baum von «beta») auf beta-sync/<zeit> → Workflow «Beta-Seite veröffentlichen» übernimmt die Produktionsdaten
-async function betaSync(){
+async function ausloesen(basis, praefix, text){
   const repo = '/repos/' + W.S().repo;
-  const b = await W.gh('GET', repo + '/git/ref/heads/beta'), c = await W.gh('GET', repo + '/git/commits/' + b.object.sha);
-  const n = await W.gh('POST', repo + '/git/commits', {message:'Beta-Seite: Daten aus der Produktion übernehmen', tree:c.tree.sha, parents:[b.object.sha]});
-  await W.gh('POST', repo + '/git/refs', {ref:'refs/heads/beta-sync/' + new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15), sha:n.sha});
-  ls.set('beta-sync-zeit', jetztIso()); ls.set('beta-sync-offen', null);
+  const b = await W.gh('GET', repo + '/git/ref/heads/' + basis), c = await W.gh('GET', repo + '/git/commits/' + b.object.sha);
+  const n = await W.gh('POST', repo + '/git/commits', {message:text, tree:c.tree.sha, parents:[b.object.sha]});
+  await W.gh('POST', repo + '/git/refs', {ref:'refs/heads/' + praefix + new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15) + '-' + Math.random().toString(36).slice(2, 6), sha:n.sha});
 }
+async function betaSync(){ await ausloesen('beta', 'beta-sync/', 'Beta-Seite: Daten aus der Produktion übernehmen'); ls.set('beta-sync-zeit', jetztIso()); }
+// Produktion (…/3d/): Branch sync/<zeit> (Baum von main) → Workflow «3D-Ansicht erzeugen», Job einrichten: Zugang, Logins, Rechte neu schreiben
+async function prodSync(){ await ausloesen('main', 'sync/', 'Produktion: Zugang und Benutzer veröffentlichen'); }
 
 // ====================================================================
 // Ereignisse
@@ -1726,6 +1729,6 @@ window.BETA = {
     if (location.hash.startsWith('#/')) history.replaceState(null, '', location.pathname + location.search);
   },
   zeichne,
-  async nachUpload(){ if (BETA_SEITE && repoBereit()) { await betaSync(); toast('Erzeugt – die Beta-Seite übernimmt den neuen Stand.'); } },
+  async nachUpload(){ if (!repoBereit()) return; if (BETA_SEITE) { await betaSync(); toast('Erzeugt – die Beta-Seite übernimmt den neuen Stand.'); } else betaSync().catch(() => {}); },
 };
 })();
