@@ -539,6 +539,9 @@ function chips(a){
 }
 function zeichne(){
   if (BETA_AKTIV) return window.BETA && BETA.zeichne();
+  // Zurück aus der 3D-Ansicht kommt als «#/auftrag/<schlüssel>» (Beta-Format) → alte Auftragsseite (Positionsschlüssel ohne eigene Karte → Auftrag)
+  const m3 = location.hash.match(/^#\/auftrag\/([^/?]+)/);
+  if (m3) { const k = decodeURIComponent(m3[1]), da = alleAuftraege().some(a => a.nr === k); history.replaceState(null, '', '#auftrag=' + encodeURIComponent(da ? k : k.split('-')[0])); }
   const h = location.hash, mA = h.match(/^#auftrag=(.+)$/), archiv = h === '#archiv';
   const nr = mA ? decodeURIComponent(mA[1]) : null;
   $('#ablage').appendChild($('#upload'));   // Upload-Bereich parken, bevor die Auftragsseite neu gezeichnet wird

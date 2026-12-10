@@ -530,6 +530,8 @@ function posChips(p){
 function seiteAuftrag(args){
   const nr = args[0] || '', a = auftrag(nr);
   if (args[1]) return seitePosition(a, args[1]);
+  // Positionsschlüssel «<nr>-<pos>» (z. B. Zurück aus der 3D-Ansicht) → Positionsseite bzw. Auftrag
+  if (a.auftrag && a.auftrag.nr !== nr) { location.replace('#/auftrag/' + encodeURIComponent(a.auftrag.nr) + (a.position ? '/' + encodeURIComponent(a.position.id) : '')); return; }
   const pos = a.pos || [], p = phase(a), enr = esc(encodeURIComponent(nr));
   KONTEXT = a;
   const mitPos = pos.length > 0, eigen = mitPos && (hatInhalt(a.ohne) || (a.frei || []).length > 0);
