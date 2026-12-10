@@ -192,7 +192,7 @@ html:has(#login:not([hidden])){background:var(--l-grund-html,#f5f3ef)} html[data
     <input class="field" id="pw" type="password" autocomplete="current-password" required>
     <button class="btn primary block" id="loginBtn" type="submit">Anmelden</button>
     <div class="msg err" id="loginMsg" role="alert"></div>
-    <p class="hint">Mit deinem eigenen Passwort anmelden – oder mit dem Passwort für Planung bzw. Werkstatt. Das Gerät bleibt angemeldet, bis du dich abmeldest.</p>
+    <p class="hint">Mit deinem eigenen Passwort anmelden (Zugang über Verwaltung → Benutzer). Das Gerät bleibt angemeldet, bis du dich abmeldest.</p>
   </form>
   <div class="l-fuss">© Schönmann · 3D-Werkstatt <button class="l-thema" id="lThema" type="button" aria-label="Hell/Dunkel umschalten" title="Hell/Dunkel">◐</button></div>
 </main>
@@ -356,9 +356,8 @@ async function anmelden(pw, still){
       S.benutzer = {id:'admin', not:true};   // Beta-Passwort = Admin-Notzugang
       store('planung-repo', p.repo);
     } catch(e1) {
-      // Werkstatt-Passwort = neue Oberfläche als Gruppe «Werkstatt» (nur Produktion ansehen, Rechte wie die Gruppe)
-      try { const q = JSON.parse(await decrypt(z.ansicht, pw)); S.rolle = 'planung'; S.beta = true; S.ansichtPw = pw; S.repo = q.repo || load('planung-repo') || null; S.token = S.repo ? load(K_KEY) : null;
-        S.benutzer = {id:'_werkstatt', gruppe:'werkstatt', name:'Werkstatt', kuerzel:'W', gemeinsam:true}; }
+      // Werkstatt-Passwort meldet NICHT mehr an (10.12., Wunsch Mathias «nur noch mit Nutzer über die Verwaltung»); es bleibt nur Schlüssel der 3D-Seiten
+      try { throw new Error('kein gemeinsamer Werkstatt-Zugang'); }
       catch(e2) {
         // persönliche Logins (nur Beta-Seite, zugang.json.benutzer – je Person mit dem eigenen Passwort verschlüsselt)
         const liste = Array.isArray(z.benutzer) ? z.benutzer : [];
@@ -376,7 +375,7 @@ async function anmelden(pw, still){
 $('#loginForm').addEventListener('submit', async ev => {
   ev.preventDefault();
   const b = $('#loginBtn'); b.disabled = true; $('#loginMsg').textContent = ''; b.textContent = 'Anmelden …';
-  try { await anmelden($('#pw').value, false); $('#pw').value = ''; await zeigeApp(); }
+  try { await anmelden($('#pw').value, false); $('#pw').value = ''; if (zurueckSprung()) return; await zeigeApp(); }
   catch(e){ $('#loginMsg').textContent = e.message; }
   finally { b.disabled = false; b.textContent = 'Anmelden'; }
 });
@@ -388,13 +387,19 @@ function abmelden(){
 }
 $('#logout').addEventListener('click', abmelden);
 
+// 3D-Seite ohne Anmeldung → «Anmelden» → hier → nach dem Login zurück (nur Unterordner dieser Seite, z. B. «26431/#p-2-15»)
+function zurueckSprung(){
+  const z = new URLSearchParams(location.search).get('zurueck');
+  if (z && /^[0-9A-Za-z_-]{1,40}\/(#[^<>"'\s]{0,80})?$/.test(z)) { location.replace('./' + z); return true; }
+  return false;
+}
 async function start(){
   // angemeldet bleiben; wer sich schon auf einer 3D-Seite (QR-Link) angemeldet hat, ist hier als Werkstatt angemeldet
   const app = load(K_APP);
-  for (const pw of [app, load(K_VIEW)]) {
+  for (const pw of [app]) {
     if (!pw) continue;
-    try { await anmelden(pw, true); await zeigeApp(); return; }
-    catch(e){ if (pw === app && e.message === '') { store(K_VIEW, null); break; } }   // Passwort gilt nicht mehr (z. B. Benutzer gesperrt): ganz abmelden, nicht still als Werkstatt weiter
+    try { await anmelden(pw, true); if (zurueckSprung()) return; await zeigeApp(); return; }
+    catch(e){ if (e.message === '') { store(K_VIEW, null); break; } }   // Passwort gilt nicht mehr (z. B. Benutzer gesperrt): ganz abmelden, nicht still als Werkstatt weiter
   }
   store(K_APP, null);
   $('#login').hidden = false;
