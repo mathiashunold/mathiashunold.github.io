@@ -647,3 +647,10 @@ html.beta[data-bthema="dunkel"] #beta,html.beta[data-bthema="dunkel"] #beta inpu
 #beta .pz-komm li.erl{border-left-color:#4e8a3a;opacity:.7}
 #beta .pz-kommform{display:flex;gap:6px;align-items:flex-end;flex-wrap:wrap}
 #beta .pz-kommform textarea{flex:1;min-width:200px;font:inherit}
+/* Planung: Auftragssuche – Haken, Neuer Auftrag, Ohne Auftrag (11.12.) */
+#beta .pz-chk{display:flex !important;flex-direction:row !important;align-items:center;gap:8px;margin:8px 0 6px;font-size:13px;text-transform:none;letter-spacing:0;color:var(--b-text);cursor:pointer;width:auto}
+#beta .pz-chk input{width:auto;margin:0;flex:none}
+#beta .pz-chk span{display:inline;text-transform:none;letter-spacing:0;font-size:13px;color:var(--b-text);margin:0}
+#beta .pz-andere{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#beta .pz-neuauftr,#beta .pz-freiinfo{padding:10px;border:1px solid var(--b-linie2);background:var(--b-f2);margin-top:4px}
+#beta .pz-freiinfo{font-size:13.5px;text-transform:none;letter-spacing:0}

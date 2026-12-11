@@ -77,6 +77,10 @@ function daten(d, namen){
   return d;
 }
 
+// Block ohne Auftrag (11.12., Wunsch Mathias: «Service Maschine xy», «Reifenwechsel» – Freitext, keine Kategorie): b.nr = '', Beschreibung = b.text
+const bez = (b, a) => b.nr ? b.nr + (a && a.titel ? ' ' + a.titel : '') : (b.text || 'Ohne Auftrag');
+const auftrLink = (b, kl) => b.nr ? `<a class="${kl}" href="#/auftrag/${esc(encodeURIComponent(b.nr))}">Auftrag</a>` : '';
+
 // ---------- Daten ----------
 const liste = k => Object.values(P[k] || {}).filter(x => x && !x.weg);
 const mitarbeiter = () => liste('mitarbeiter').filter(m => m.aktiv !== false).sort((x, y) => (x.reihe || 0) - (y.reihe || 0) || String(x.name).localeCompare(String(y.name), 'de'));
@@ -230,7 +234,7 @@ function blockHtml(b, info, ziehbar){
   const kf = b.art === 'fz' && ueberlappt(b).length;
   return `<button type="button" class="pz-blk${b.erledigt ? ' fertig' : ''}${b.art === 'fz' ? ' fz' : ''}${kf ? ' konflikt' : ''}${F.sel === b.id ? ' sel' : ''}" style="${pos(Math.max(T0, von), Math.min(T1, bis))};background:${info.farbe(b.nr)}" data-a="pz-block" data-id="${esc(b.id)}"
     ${ziehbar ? `data-pz-block="${esc(b.id)}"` : ''} title="${esc(`${b.von}–${b.bis} · ${b.nr}${a && a.titel ? ' ' + a.titel : ''} · ${b.text || ART_TEXT[b.art] || ''}${b.notiz ? ' · Notiz: ' + b.notiz : ''}${kf ? ' · doppelt belegt!' : ''}`)}">
-    ${ziehbar ? '<i class="pz-kante l" data-kante="l" title="Ziehen = Beginn ändern"></i><i class="pz-kante r" data-kante="r" title="Ziehen = Ende ändern"></i>' : ''}${b.notiz ? '<i class="pz-notizmark" aria-label="mit Notiz">📝</i>' : ''}${offeneKomm(b.id) ? `<i class="pz-kommmark" aria-label="${offeneKomm(b.id)} offene Kommentare">💬${offeneKomm(b.id) > 1 ? offeneKomm(b.id) : ''}</i>` : ''}<small class="pz-blkzeit">${esc(b.von)}–${esc(b.bis)}</small><b>${esc(b.nr)}${a && a.titel ? ' ' + esc(a.titel) : ''}</b><span>${esc(b.text || ART_TEXT[b.art] || '')}</span></button>`;
+    ${ziehbar ? '<i class="pz-kante l" data-kante="l" title="Ziehen = Beginn ändern"></i><i class="pz-kante r" data-kante="r" title="Ziehen = Ende ändern"></i>' : ''}${b.notiz ? '<i class="pz-notizmark" aria-label="mit Notiz">📝</i>' : ''}${offeneKomm(b.id) ? `<i class="pz-kommmark" aria-label="${offeneKomm(b.id)} offene Kommentare">💬${offeneKomm(b.id) > 1 ? offeneKomm(b.id) : ''}</i>` : ''}<small class="pz-blkzeit">${esc(b.von)}–${esc(b.bis)}</small><b>${esc(bez(b, a))}</b><span>${esc(b.nr ? (b.text || ART_TEXT[b.art] || '') : 'ohne Auftrag')}</span></button>`;
 }
 // Montage-Start (Auftrag) als kleines Schild im Tageskopf
 function mtAm(t){ const l = H.auftraege().filter(a => !a.archiv && H.montage && H.montage(a) === t); return l.length ? ` <span class="pz-mtkopf" title="Montage-Start: ${esc(l.map(a => a.nr + ' ' + (a.titel || '')).join(', '))}">▶ ${esc(l.map(a => a.nr).join(', '))}</span>` : ''; }
@@ -310,7 +314,7 @@ function auswahlLeiste(info){
   if (F.tippEinf && F.kopie) return `<div class="pz-leiste">Kopie <b>${esc(F.kopie.nr)}</b> (${esc(stunden(dauer(F.kopie)))}) – auf ein freies Feld tippen zum Einfügen. <button class="knopf klein leer" type="button" data-a="pz-einf-ende">Fertig</button>${rk}</div>`;
   if (!b || b.weg) return rk ? `<div class="pz-leiste">${rk}</div>` : '';
   const a = info.m.get(b.nr);
-  return `<div class="pz-leiste"><span><b>${esc(b.nr)}</b> ${esc(a && a.titel || '')} · ${tagName(b.tag)} ${kurzDatum(b.tag)} ${esc(b.von)}–${esc(b.bis)} · ${esc(stunden(dauer(b)))}</span>
+  return `<div class="pz-leiste"><span><b>${esc(bez(b, a))}</b> · ${tagName(b.tag)} ${kurzDatum(b.tag)} ${esc(b.von)}–${esc(b.bis)} · ${esc(stunden(dauer(b)))}</span>
     <button class="knopf klein leer" type="button" data-a="pz-bearb">Bearbeiten</button><button class="knopf klein leer" type="button" data-a="pz-kopieren" title="Ctrl+C, dann Ctrl+V wo die Maus steht">Kopieren</button>
     <button class="knopf klein leer t-fehler" type="button" data-a="pz-loeschen" title="Entf">Löschen</button>${rk}<button class="textknopf" type="button" data-a="pz-abwaehlen" aria-label="Auswahl aufheben">✕</button>
     <span class="sehrklein matt pz-tasten">Entf = löschen · Ctrl+C / Ctrl+V = kopieren · Kanten ziehen = Zeit ändern · Doppelklick = bearbeiten</span></div>`;
@@ -382,9 +386,9 @@ function seiteWerkstatt(){
       ${bl.map(b => { const a = info.m.get(b.nr), j = istHeute && s2h(b.von) <= jh && s2h(b.bis) > jh;
         return `<div class="pz-job${j ? ' jetzt' : ''}${b.erledigt ? ' fertig' : ''}" style="border-left-color:${info.farbe(b.nr)}">
           <div class="pz-zeit">${esc(b.von)}–${esc(b.bis)}${j ? ' <span class="bchip akzent">jetzt</span>' : ''}${b.erledigt ? ' <span class="bchip gut">erledigt</span>' : ''}</div>
-          <div class="pz-was"><b>${esc(b.nr)}</b> ${esc(a && a.titel || '')}</div>
+          <div class="pz-was"><b>${esc(bez(b, a))}</b></div>
           <div>${esc(b.text || ART_TEXT[b.art] || '')}</div>${b.notiz ? `<div class="pz-notiz">📝 ${esc(b.notiz)}</div>` : ''}
-          <div class="kfuss">${a && a.job ? `<a class="knopf klein leer" data-pz-3d="${esc(b.nr)}" href="${esc(encodeURIComponent(b.nr))}/">3D</a>` : ''}<a class="knopf klein leer" href="#/auftrag/${esc(encodeURIComponent(b.nr))}">Auftrag</a>
+          <div class="kfuss">${a && a.job ? `<a class="knopf klein leer" data-pz-3d="${esc(b.nr)}" href="${esc(encodeURIComponent(b.nr))}/">3D</a>` : ''}${auftrLink(b, 'knopf klein leer')}
             <button class="knopf klein leer" type="button" data-a="pz-komm-neu" data-id="${esc(b.id)}">💬 Kommentar${kommVon(b.id).length ? ' (' + kommVon(b.id).length + ')' : ''}</button>
             <button class="knopf klein ${b.erledigt ? 'leer' : ''}" type="button" data-a="pz-erledigt" data-id="${esc(b.id)}">${b.erledigt ? 'Wieder offen' : 'Erledigt ✓'}</button></div></div>`; }).join('')
       || (ab.length ? '' : '<p class="klein matt">Nichts eingeplant.</p>')}</div>`; }).join('') || '<div class="leerhinweis">Noch keine Mitarbeiter erfasst.</div>'}</div>`}
@@ -401,7 +405,7 @@ function blockFenster(b, vor){
   modal(`<h3>${b ? 'Eingeplant' : 'Einplanen'}</h3>
     <form data-form="pz-block" data-id="${esc(b ? b.id : '')}">
       <div class="raster r2">
-        ${auftragSuche(x.nr)}
+        ${auftragSuche(x.nr, b && !b.nr)}
         <label class="feld"><span>Art</span><select name="art" data-pz-feld="art">${Object.entries(ARTEN).map(([k, t]) => `<option value="${k}" ${x.art === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       </div>
       <label class="feld"><span>Beschreibung</span><input name="text" list="pz-vorschlaege" value="${esc(x.text || '')}" placeholder="z. B. Zuschnitt, CNC, Bankraum"></label>
@@ -415,7 +419,7 @@ function blockFenster(b, vor){
           : `<label class="feld"><span>Dauer (Stunden)</span><input name="dauer" inputmode="decimal" value="${esc(String(Math.round(vorschlag * 2) / 2))}" data-pz-dauer data-auto="1"></label>`}
       </div>
       ${b ? '' : `<p class="klein matt" data-pz-hinweis>${hinweis(x.nr, x.art)}</p>`}
-      ${b ? `<p class="klein">${a && a.job ? `<a data-pz-3d="${esc(b.nr)}" href="${esc(encodeURIComponent(b.nr))}/">3D öffnen</a> · ` : ''}<a href="#/auftrag/${esc(encodeURIComponent(b.nr))}">Auftrag öffnen</a>${b.erledigt ? ` · <span class="t-gut">erledigt gemeldet${b.erledigt.von ? ' von ' + esc(b.erledigt.von) : ''}</span>` : ''}</p>` : ''}
+      ${b ? `<p class="klein">${a && a.job ? `<a data-pz-3d="${esc(b.nr)}" href="${esc(encodeURIComponent(b.nr))}/">3D öffnen</a> · ` : ''}${b.nr ? `<a href="#/auftrag/${esc(encodeURIComponent(b.nr))}">Auftrag öffnen</a>` : 'ohne Auftrag'}${b.erledigt ? ` · <span class="t-gut">erledigt gemeldet${b.erledigt.von ? ' von ' + esc(b.erledigt.von) : ''}</span>` : ''}</p>` : ''}
       ${b && kommVon(b.id).length ? `<h4 style="margin:10px 0 4px">Kommentare der Werkstatt</h4>${kommListe(kommVon(b.id))}` : ''}
       <div class="modal-fuss">${b ? `<button type="button" class="knopf leer t-fehler" data-a="pz-block-weg" data-id="${esc(b.id)}">Entfernen</button><button type="button" class="knopf leer" data-a="pz-erledigt" data-id="${esc(b.id)}" data-zu="1">${b.erledigt ? 'Wieder offen' : 'Erledigt'}</button>` : ''}
         <button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">${b ? 'Speichern' : 'Einplanen'}</button></div>
@@ -429,12 +433,32 @@ function treffer(q, archiv){
   return l.map(a => `<button type="button" class="pz-treffer" data-a="pz-such-wahl" data-nr="${esc(a.nr)}"><b>${esc(a.nr)}</b> ${esc(a.titel || '')}<span class="matt"> ${esc(a.kunde || '')}${a.archiv ? ' · Archiv' : ''}</span></button>`).join('')
     || '<p class="klein matt" style="margin:6px 0">Kein Auftrag gefunden.</p>';
 }
-function auftragSuche(nr){
-  const a = nr && auftragInfo().m.get(nr);
-  return `<div class="feld pz-suchfeld"><span>Auftrag</span><input type="hidden" name="nr" value="${esc(nr || '')}">
+function auftragSuche(nr, frei){
+  const a = nr && auftragInfo().m.get(nr), modus = frei ? 'frei' : 'suche';
+  return `<div class="feld pz-suchfeld" data-pz-modus="${modus}"><span>Auftrag</span><input type="hidden" name="nr" value="${esc(nr || '')}"><input type="hidden" name="modus" value="${modus}">
     <div class="pz-gewaehlt" ${nr ? '' : 'hidden'}><b>${esc(nr || '')}</b> ${esc(a && a.titel || '')} <button class="textknopf" type="button" data-a="pz-such-neu">ändern</button></div>
-    <div class="pz-suchbox" ${nr ? 'hidden' : ''}><input type="search" data-pz-q placeholder="Kommissionsnummer oder Name" autocomplete="off">
-      <label class="sehrklein"><input type="checkbox" data-pz-archiv> auch archivierte</label><div class="pz-trefferliste" data-pz-treffer>${nr ? '' : treffer('', false)}</div></div></div>`;
+    <div class="pz-suchbox" ${nr || frei ? 'hidden' : ''}><input type="search" data-pz-q placeholder="Kommissionsnummer oder Name" autocomplete="off">
+      <label class="pz-chk"><input type="checkbox" data-pz-archiv><span>auch archivierte</span></label><div class="pz-trefferliste" data-pz-treffer>${nr || frei ? '' : treffer('', false)}</div>
+      <div class="pz-andere"><button class="knopf klein leer" type="button" data-a="pz-modus" data-wert="neu">+ Neuer Auftrag</button><button class="knopf klein leer" type="button" data-a="pz-modus" data-wert="frei">Ohne Auftrag (Freitext)</button></div></div>
+    <div class="pz-neuauftr" hidden><div class="raster r2"><label class="feld"><span>Auftragsnummer *</span><input name="neu_nr" inputmode="numeric" placeholder="26432"></label>
+      <label class="feld"><span>Projektleitung *</span>${H.plFeld ? H.plFeld('').replace('name="pl"', 'name="neu_pl"').replace(' required', '') : '<input name="neu_pl">'}</label>
+      <label class="feld"><span>Objekt</span><input name="neu_titel" placeholder="z. B. Küche Meier"></label><label class="feld"><span>Kunde</span><input name="neu_kunde"></label></div>
+      <button class="textknopf" type="button" data-a="pz-modus" data-wert="suche">‹ zurück zur Suche</button></div>
+    <div class="pz-freiinfo" ${frei ? '' : 'hidden'}><span class="bchip">Ohne Auftrag</span> Was gemacht wird, unten bei «Beschreibung» eintragen (z. B. Service Maschine xy). <button class="textknopf" type="button" data-a="pz-modus" data-wert="suche">‹ doch mit Auftrag</button></div></div>`;
+}
+// Auftrag aus dem Formular: gewählt, neu angelegt oder ohne (Freitext) → nr bzw. '' oder null (Fehler)
+function auftragAusForm(d){
+  if (d.modus === 'frei') { if (!String(d.text || '').trim()) { toast('Ohne Auftrag: bitte eine Beschreibung eingeben (z. B. Service Maschine xy).'); return null; } return ''; }
+  if (d.modus === 'neu') {
+    const nr = String(d.neu_nr || '').trim().replace(/[^0-9A-Za-z_-]/g, '-').replace(/^-+|-+$/g, '');
+    if (!nr) { toast('Bitte eine Auftragsnummer eingeben.'); return null; }
+    if (!String(d.neu_pl || '').trim()) { toast('Bitte eine Projektleitung wählen.'); return null; }
+    const da = H.auftraege().find(a => a.nr === nr);
+    if (!da || !da.m) W().speichereUeb(nr, {titel:String(d.neu_titel || '').trim() || (da && da.titel) || '', kunde:String(d.neu_kunde || '').trim() || (da && da.kunde) || '', pl:String(d.neu_pl).trim(), archiv:false}, false);
+    toast(`Auftrag ${nr} angelegt.`); return nr;
+  }
+  if (!d.nr) { toast('Auftrag wählen – oder «+ Neuer Auftrag» / «Ohne Auftrag».'); return null; }
+  return d.nr;
 }
 function sucheAuffrischen(f){ const q = f.querySelector('[data-pz-q]'), ar = f.querySelector('[data-pz-archiv]'), l = f.querySelector('[data-pz-treffer]'); if (l) l.innerHTML = treffer(q.value, ar.checked); }
 // Fahrzeug einplanen: Auftrag, Tag(e), Von/Bis – zählt nicht zur kalkulierten Zeit
@@ -444,7 +468,7 @@ function fzFenster(b, vor){
     <form data-form="pz-fzblock" data-id="${esc(b ? b.id : '')}">
       <div class="raster r2">
         <label class="feld"><span>Fahrzeug</span><select name="ma" required>${fahrzeuge().map(f => `<option value="${esc(f.id)}" ${f.id === x.ma ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>
-        ${auftragSuche(x.nr)}
+        ${auftragSuche(x.nr, b && !b.nr)}
       </div>
       <label class="feld"><span>Wofür / wer fährt</span><input name="text" value="${esc(x.text || '')}" placeholder="z. B. Montage, Lieferung – Toni"></label>
       <label class="feld"><span>Notiz</span><textarea name="notiz" rows="2">${esc(x.notiz || '')}</textarea></label>
@@ -474,7 +498,7 @@ function fzVerwalten(id){
 function kurzFenster(b){
   const info = auftragInfo(), a = info.m.get(b.nr), m = (P.mitarbeiter || {})[b.ma], g = bloecke().filter(x => x.nr === b.nr && x.ma === b.ma && x.art === b.art).sort((x, y) => (x.tag + x.von).localeCompare(y.tag + y.von));
   const zeile = (k, v) => v ? `<div class="pz-k-zeile"><span>${k}</span><span>${v}</span></div>` : '';
-  modal(`<div class="zwischen" style="align-items:flex-start"><h3 style="margin:0">${esc(b.nr)} ${esc(a && a.titel || '')}</h3><button type="button" class="pz-kreuz" data-a="zu" aria-label="Schliessen">✕</button></div>
+  modal(`<div class="zwischen" style="align-items:flex-start"><h3 style="margin:0">${esc(bez(b, a))}</h3><button type="button" class="pz-kreuz" data-a="zu" aria-label="Schliessen">✕</button></div>
     <div class="pz-kurz" style="border-left-color:${info.farbe(b.nr)}">
       ${zeile('Wann', `${tagName(b.tag)} ${kurzDatum(b.tag)} · ${esc(b.von)}–${esc(b.bis)} (${esc(stunden(dauer(b)))})`)}
       ${zeile(b.art === 'fz' ? 'Fahrzeug' : 'Wer', esc(m ? m.name : resName(b.ma)))}
@@ -487,7 +511,7 @@ function kurzFenster(b){
       ${zeile('Stand', b.erledigt ? `<span class="t-gut">erledigt${b.erledigt.von ? ' · ' + esc(b.erledigt.von) : ''}</span>` : 'offen')}
     </div>
     <h4 style="margin:6px 0">Kommentare</h4>${kommListe(kommVon(b.id))}${kommFormular(b)}
-    <div class="modal-fuss">${a && a.job ? `<a class="knopf leer" data-pz-3d="${esc(b.nr)}" href="${esc(encodeURIComponent(b.nr))}/">3D</a>` : ''}<a class="knopf leer" href="#/auftrag/${esc(encodeURIComponent(b.nr))}">Auftrag</a>
+    <div class="modal-fuss">${a && a.job ? `<a class="knopf leer" data-pz-3d="${esc(b.nr)}" href="${esc(encodeURIComponent(b.nr))}/">3D</a>` : ''}${auftrLink(b, 'knopf leer')}
       ${H.recht('planung') >= 1 ? `<button type="button" class="knopf ${b.erledigt ? 'leer' : ''}" data-a="pz-erledigt" data-id="${esc(b.id)}" data-zu="1">${b.erledigt ? 'Wieder offen' : 'Erledigt ✓'}</button>` : ''}
       <button type="button" class="knopf leer" data-a="zu">Zurück zur Übersicht</button></div>`);
 }
@@ -567,7 +591,8 @@ async function blockSpeichern(f){
   if (!darfPlanen()) return;
   const d = daten(Object.fromEntries(new FormData(f).entries()), ['tag']), alt = f.dataset.id ? (P.bloecke || {})[f.dataset.id] : null;
   if (!d) return;
-  if (!d.nr || !d.ma || !d.tag) { toast('Auftrag, Mitarbeiter und Tag ausfüllen.'); return; }
+  const nr = auftragAusForm(d); if (nr === null) return; d.nr = nr;
+  if (!d.ma || !d.tag) { toast('Mitarbeiter und Tag ausfüllen.'); return; }
   const m = (P.mitarbeiter || {})[d.ma], basis = {nr:d.nr, art:d.art, text:String(d.text || '').trim(), notiz:String(d.notiz || '').trim(), ma:d.ma};
   if (alt) {
     const von = runde(s2h(d.von)), bis = runde(s2h(d.bis));
@@ -588,7 +613,8 @@ async function fzBlockSpeichern(f){
   if (!darfPlanen()) return;
   const d = daten(Object.fromEntries(new FormData(f).entries()), ['tag', 'bistag']), alt = f.dataset.id ? (P.bloecke || {})[f.dataset.id] : null;
   if (!d) return;
-  if (!d.nr || !d.ma || !d.tag) { toast('Fahrzeug, Auftrag und Tag ausfüllen.'); return; }
+  const nr = auftragAusForm(d); if (nr === null) return; d.nr = nr;
+  if (!d.ma || !d.tag) { toast('Fahrzeug und Tag ausfüllen.'); return; }
   const von = runde(s2h(d.von)), bis = runde(s2h(d.bis));
   if (bis <= von) { toast('«Bis» muss nach «Von» liegen.'); return; }
   const basis = {nr:d.nr, art:'fz', ma:d.ma, text:String(d.text || '').trim(), notiz:String(d.notiz || '').trim(), von:h2s(von), bis:h2s(bis)};
@@ -876,7 +902,13 @@ B.erweitern({
       f.elements.nr.value = nr; const g = f.querySelector('.pz-gewaehlt'); g.hidden = false; g.querySelector('b').textContent = nr;
       g.childNodes[1].textContent = ' ' + (a && a.titel || '') + ' '; f.querySelector('.pz-suchbox').hidden = true;
       if (f.dataset.form === 'pz-block') fensterNachfuehren(f, 'nr'); },
-    'pz-such-neu'(el){ const f = el.closest('form'); if (!f) return; f.querySelector('.pz-gewaehlt').hidden = true; f.querySelector('.pz-suchbox').hidden = false;
+    'pz-modus'(el){ const f = el.closest('form'); if (!f) return; const m = el.dataset.wert, feld = f.querySelector('.pz-suchfeld');
+      feld.dataset.pzModus = m; f.elements.modus.value = m; f.elements.nr.value = m === 'suche' ? f.elements.nr.value : '';
+      f.querySelector('.pz-suchbox').hidden = m !== 'suche'; f.querySelector('.pz-neuauftr').hidden = m !== 'neu'; f.querySelector('.pz-freiinfo').hidden = m !== 'frei';
+      f.querySelector('.pz-gewaehlt').hidden = true;
+      const t = m === 'neu' ? f.elements.neu_nr : m === 'frei' ? f.elements.text : f.querySelector('[data-pz-q]'); if (t) t.focus();
+      if (f.dataset.form === 'pz-block') { const h = f.querySelector('[data-pz-hinweis]'); if (h) h.innerHTML = m === 'frei' ? 'Ohne Auftrag – zählt nicht zur kalkulierten Zeit eines Auftrags.' : hinweis(f.elements.nr.value, f.elements.art.value); } },
+    'pz-such-neu'(el){ const f = el.closest('form'); if (!f) return; f.querySelector('.pz-gewaehlt').hidden = true; f.querySelector('.pz-suchbox').hidden = false; f.elements.modus.value = 'suche'; f.querySelector('.pz-neuauftr').hidden = true; f.querySelector('.pz-freiinfo').hidden = true;
       sucheAuffrischen(f); const q = f.querySelector('[data-pz-q]'); q.focus(); },
     'pz-fz'(el){ if (darfPlanen()) fzVerwalten(el.dataset.id || null); },
     async 'pz-fz-weg'(el){ const f = (P.fahrzeuge || {})[el.dataset.id]; if (!f || !darfPlanen() || !confirm(`«${f.name}» löschen?`)) return;
