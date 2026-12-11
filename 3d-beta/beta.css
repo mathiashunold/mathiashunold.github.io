@@ -542,3 +542,8 @@ html.beta[data-bthema="dunkel"] #beta .pz-kopf.heute{background:#221c14}
 #beta .pz-abwtext{font-style:italic;color:var(--b-matt);margin:0 0 8px}
 @media (max-width:900px){ #beta .pz-layout{grid-template-columns:minmax(0,1fr)} #beta .pz-offen{position:static;max-height:240px} #beta .pz-karten{grid-template-columns:1fr} }
 #beta .pz-layout > *{min-width:0}
+#beta .pz-auftrag{user-select:none;-webkit-user-select:none;position:relative;padding-right:34px}
+#beta .pz-griff{position:absolute;right:0;top:0;bottom:0;width:32px;display:grid;place-items:center;font-size:20px;color:var(--b-matt);touch-action:none;cursor:grab;background:var(--b-f2)}
+#beta .pz-blk[data-pz-block]{touch-action:none;cursor:grab}
+#beta .pz-zieht{opacity:.45}
+#beta .pz-geist{position:fixed;z-index:9999;pointer-events:none;background:var(--b-knopf);color:#fff;padding:6px 10px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.25)}

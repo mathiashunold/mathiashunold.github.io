@@ -36,6 +36,8 @@ const runde = h => Math.round(h * 2) / 2;
 const zahl = v => { const n = parseFloat(String(v || '').replace(',', '.')); return isFinite(n) ? n : 0; };
 const stunden = h => (Math.round(h * 10) / 10).toLocaleString('de-CH') + ' h';
 const wocheTage = () => [0, 1, 2, 3, 4].map(i => plusTage(F.woche, i));
+// Zeit als Auswahl in ½-h-Schritten (11.12.: «Zeit von nicht eingeben» – input type=time mit step war auf dem Gerät nicht bedienbar)
+const zeitWahl = (name, wert) => { const w = runde(s2h(wert)); let o = ''; for (let h = 6; h <= 20; h += .5) o += `<option value="${h2s(h)}" ${Math.abs(h - w) < .01 ? 'selected' : ''}>${h2s(h)}</option>`; return `<select name="${name}" required>${o}</select>`; };
 
 // ---------- Daten ----------
 const liste = k => Object.values(P[k] || {}).filter(x => x && !x.weg);
@@ -72,7 +74,33 @@ function auftragInfo(){
 }
 const einzuplanen = info => [...info.m.values()].filter(a => !a.archiv && H.phase(a) <= 2)
   .sort((x, y) => (H.phase(x) === 1 ? 0 : H.phase(x) === 2 ? 1 : 2) - (H.phase(y) === 1 ? 0 : H.phase(y) === 2 ? 1 : 2) || String(y.nr).localeCompare(String(x.nr), 'de', {numeric:true}));
-const dauer = b => Math.max(0, s2h(b.bis) - s2h(b.von));
+// Arbeitszeit (11.12., Annahme mit Mathias abzustimmen): Beginn 07:00, Mittagspause 12–13 zählt nicht, Feierabend = Beginn + Stunden/Tag + Pause
+const BEGINN = 7, PAUSE = [12, 13];
+const netto = (v, z) => Math.max(0, z - v - Math.max(0, Math.min(z, PAUSE[1]) - Math.max(v, PAUSE[0])));
+const dauer = b => netto(s2h(b.von), s2h(b.bis));
+function endeNach(v, h){            // Uhrzeit, nach der ab v netto h Stunden gearbeitet sind (Pause übersprungen)
+  if (v >= PAUSE[0] && v < PAUSE[1]) v = PAUSE[1];
+  if (v >= PAUSE[1] || v + h <= PAUSE[0]) return v + h;
+  return v + h + (PAUSE[1] - PAUSE[0]);
+}
+const feierabend = m => Math.min(T1, endeNach(BEGINN, zahl(m && m.std) || 8.5));
+const ABTEILUNGEN = {werkstatt:'Werkstatt', montage:'Montage'};
+const artFuer = m => m && m.abt === 'montage' ? 'mont' : 'prod';
+const istArbeitstag = (m, tag) => { const w = ddate(tag).getDay(); return w !== 0 && w !== 6 && !abwAm(m.id, tag).some(x => !x.teil || x.teil === 'ganz'); };
+function rest(nr, art){ const s = (P.soll || {})[nr] || {}; return Math.max(0, zahl(s[art]) - geplant(nr)[art]); }
+// Stunden h ab Tag/Zeit auf Arbeitstage der Person verteilen → [{tag, von, bis}]
+function verteilen(m, tag, von, h){
+  const teile = []; let t = tag, v = Math.max(BEGINN, von), r = h, schutz = 0;
+  while (r > .01 && schutz++ < 60) {
+    const fa = feierabend(m);
+    if (!istArbeitstag(m, t) || v >= fa - .01) { t = plusTage(t, 1); v = BEGINN; continue; }
+    if (v >= PAUSE[0] && v < PAUSE[1]) v = PAUSE[1];
+    const moeglich = netto(v, fa), nimm = Math.min(r, moeglich);
+    if (nimm > .01) { const z = Math.min(fa, Math.round(endeNach(v, nimm) * 4) / 4); teile.push({tag:t, von:v, bis:z}); r -= netto(v, z); }
+    t = plusTage(t, 1); v = BEGINN;
+  }
+  return teile;
+}
 function geplant(nr){ const g = {avor:0, prod:0, mont:0}; bloecke().forEach(b => { if (b.nr === nr && g[b.art] != null) g[b.art] += dauer(b); }); return g; }
 
 // ---------- Abwesenheiten ----------
@@ -93,7 +121,7 @@ const pos = (von, bis) => `left:${((von - T0) / SPANNE * 100).toFixed(3)}%;width
 function blockHtml(b, info, ziehbar){
   const a = info.m.get(b.nr), von = s2h(b.von), bis = s2h(b.bis);
   return `<button type="button" class="pz-blk${b.erledigt ? ' fertig' : ''}" style="${pos(Math.max(T0, von), Math.min(T1, bis))};background:${info.farbe(b.nr)}" data-a="pz-block" data-id="${esc(b.id)}"
-    ${ziehbar ? `draggable="true" data-pz-block="${esc(b.id)}"` : ''} title="${esc(`${b.von}–${b.bis} · ${b.nr}${a && a.titel ? ' ' + a.titel : ''} · ${b.text || ARTEN[b.art] || ''}`)}">
+    ${ziehbar ? `data-pz-block="${esc(b.id)}"` : ''} title="${esc(`${b.von}–${b.bis} · ${b.nr}${a && a.titel ? ' ' + a.titel : ''} · ${b.text || ARTEN[b.art] || ''}`)}">
     <b>${esc(b.nr)}${a && a.titel ? ' ' + esc(a.titel) : ''}</b><span>${esc(b.text || ARTEN[b.art] || '')}${b.notiz ? ' 📝' : ''}</span></button>`;
 }
 function raster(info, ziehbar){
@@ -101,7 +129,7 @@ function raster(info, ziehbar){
   if (!ma.length) return `<div class="leerhinweis">Noch keine Mitarbeiter erfasst.${darfPlanen() ? ' «Mitarbeiter» oben rechts → «+ Mitarbeiter».' : ''}</div>`;
   return `<div class="pz-scroll"><div class="pz-raster">
     <div class="pz-kopf pz-name"></div>${tage.map(t => `<div class="pz-kopf${t === h ? ' heute' : ''}"><b>${tagName(t)}</b> ${kurzDatum(t)}<div class="pz-skala">${[8, 10, 12, 14, 16].map(x => `<i style="left:${((x - T0) / SPANNE * 100)}%">${x}</i>`).join('')}</div></div>`).join('')}
-    ${ma.map(m => `<div class="pz-name"><b>${esc(m.name)}</b>${m.kuerzel ? `<span class="matt sehrklein"> ${esc(m.kuerzel)}</span>` : ''}</div>
+    ${ma.map(m => `<div class="pz-name"><b>${esc(m.name)}</b>${m.kuerzel ? `<span class="matt sehrklein"> ${esc(m.kuerzel)}</span>` : ''}<div class="sehrklein matt">${esc(ABTEILUNGEN[m.abt] || 'Werkstatt')}</div></div>
       ${tage.map(t => { const bl = bloecke().filter(b => b.ma === m.id && b.tag === t), ab = abwAm(m.id, t), kap = kapazitaet(m, t), last = bl.reduce((s, b) => s + dauer(b), 0), q = kap ? last / kap : (last ? 2 : 0);
         return `<div class="pz-tag${t === h ? ' heute' : ''}" data-pz-ma="${esc(m.id)}" data-pz-tag="${t}" ${ziehbar ? 'data-pz-ziel="1"' : ''}>
           ${ab.map(x => { const [v, z] = abwSpanne(x); return `<button type="button" class="pz-abw" style="${pos(v, z)}" data-a="pz-abw" data-id="${esc(x.id)}" title="${esc(x.art + (x.notiz ? ': ' + x.notiz : ''))}"><span>${esc(x.art)}</span></button>`; }).join('')}
@@ -131,11 +159,11 @@ function seitePlanung(args, q){
   ${H.keinRepoHinweis()}
   <div class="zwischen" style="flex-wrap:wrap;gap:10px;margin-bottom:10px">${wochenNav()}${legende(info)}</div>
   <div class="pz-layout">
-    <aside class="pz-offen"><h3>Einzuplanen</h3><p class="sehrklein matt" style="margin:0 0 8px">In den Plan ziehen – oder antippen und dann im Plan auf Mitarbeiter und Zeit tippen.</p>
+    <aside class="pz-offen"><h3>Einzuplanen</h3><p class="sehrklein matt" style="margin:0 0 8px">Auftrag packen und in die Terminplanung ziehen (Maus oder Finger). Dauer = Rest der kalkulierten Zeit, im Fenster änderbar.</p>
       ${offen.map(a => { const s = (P.soll || {})[a.nr] || {}, g = geplant(a.nr);
         const balken = k => { const z = zahl(s[k]); return z ? `<div class="pz-soll"><span>${ARTEN[k]}</span><span class="pz-bar"><i style="width:${Math.min(100, g[k] / z * 100).toFixed(0)}%"></i></span><span class="matt">${Math.round(g[k] / z * 100)} %</span></div>` : ''; };
-        return `<div class="pz-auftrag${F.gewaehlt === a.nr ? ' gewaehlt' : ''}" draggable="true" data-pz-auftrag="${esc(a.nr)}" style="border-left-color:${info.farbe(a.nr)}">
-          <button type="button" class="pz-a-titel" data-a="pz-waehlen" data-nr="${esc(a.nr)}"><b>${esc(a.nr)}</b> ${esc(a.titel || '')}<br><span class="sehrklein matt">${esc(H.PHASEN[H.phase(a)])}${H.pl(a) ? ' · ' + esc(H.pl(a)) : ''}</span></button>
+        return `<div class="pz-auftrag${F.gewaehlt === a.nr ? ' gewaehlt' : ''}" data-pz-auftrag="${esc(a.nr)}" style="border-left-color:${info.farbe(a.nr)}">
+          <span class="pz-griff" aria-hidden="true" title="Ziehen">⠿</span>          <button type="button" class="pz-a-titel" data-a="pz-waehlen" data-nr="${esc(a.nr)}"><b>${esc(a.nr)}</b> ${esc(a.titel || '')}<br><span class="sehrklein matt">${esc(H.PHASEN[H.phase(a)])}${H.pl(a) ? ' · ' + esc(H.pl(a)) : ''}</span></button>
           ${balken('avor')}${balken('prod')}${balken('mont')}
           <button class="textknopf sehrklein" type="button" data-a="pz-soll" data-nr="${esc(a.nr)}">Kalkulierte Zeit ✎${!(s.avor || s.prod || s.mont) ? ' <span class="t-pruefen">fehlt</span>' : ''}</button></div>`; }).join('') || '<p class="klein matt">Keine aktiven Aufträge.</p>'}
     </aside>
@@ -174,28 +202,38 @@ function seiteWerkstatt(){
 
 // ---------- Fenster ----------
 function blockFenster(b, vor){
-  const info = auftragInfo(), x = b || Object.assign({art:'prod', von:'07:00', bis:'09:00', tag:heute()}, vor || {});
+  const info = auftragInfo(), x = b || Object.assign({von:'07:00', tag:heute()}, vor || {});
+  const ma = (P.mitarbeiter || {})[x.ma] || mitarbeiter()[0];
+  if (!b) { x.ma = ma && ma.id; x.art = x.art || artFuer(ma); }
   const auftr = [...info.m.values()].filter(a => !a.archiv || a.nr === x.nr).sort((p, q) => String(q.nr).localeCompare(String(p.nr), 'de', {numeric:true}));
-  const a = info.m.get(x.nr);
+  const a = info.m.get(x.nr), vorschlag = b ? dauer(b) : (x.nr && rest(x.nr, x.art)) || 2;
   modal(`<h3>${b ? 'Eingeplant' : 'Einplanen'}</h3>
     <form data-form="pz-block" data-id="${esc(b ? b.id : '')}">
       <div class="raster r2">
-        <label class="feld"><span>Auftrag</span><select name="nr" required><option value="">– wählen –</option>${auftr.map(o => `<option value="${esc(o.nr)}" ${o.nr === x.nr ? 'selected' : ''}>${esc(o.nr)} ${esc(o.titel || '')}</option>`).join('')}</select></label>
-        <label class="feld"><span>Art</span><select name="art">${Object.entries(ARTEN).map(([k, t]) => `<option value="${k}" ${x.art === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="feld"><span>Auftrag</span><select name="nr" required data-pz-feld="nr"><option value="">– wählen –</option>${auftr.map(o => `<option value="${esc(o.nr)}" ${o.nr === x.nr ? 'selected' : ''}>${esc(o.nr)} ${esc(o.titel || '')}</option>`).join('')}</select></label>
+        <label class="feld"><span>Art</span><select name="art" data-pz-feld="art">${Object.entries(ARTEN).map(([k, t]) => `<option value="${k}" ${x.art === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       </div>
       <label class="feld"><span>Beschreibung</span><input name="text" list="pz-vorschlaege" value="${esc(x.text || '')}" placeholder="z. B. Zuschnitt, CNC, Bankraum"></label>
       <datalist id="pz-vorschlaege">${VORSCHLAEGE.map(v => `<option value="${esc(v)}">`).join('')}</datalist>
       <label class="feld"><span>Notiz für die Werkstatt</span><textarea name="notiz" rows="2">${esc(x.notiz || '')}</textarea></label>
       <div class="raster r2">
-        <label class="feld"><span>Mitarbeiter</span><select name="ma" required>${mitarbeiter().map(m => `<option value="${esc(m.id)}" ${m.id === x.ma ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
-        <label class="feld"><span>Tag</span><input type="date" name="tag" value="${esc(x.tag)}" required></label>
-        <label class="feld"><span>Von</span><input type="time" name="von" step="1800" min="06:00" max="20:00" value="${esc(x.von)}" required></label>
-        <label class="feld"><span>Bis</span><input type="time" name="bis" step="1800" min="06:00" max="20:00" value="${esc(x.bis)}" required></label>
+        <label class="feld"><span>Mitarbeiter</span><select name="ma" required data-pz-feld="ma">${mitarbeiter().map(m => `<option value="${esc(m.id)}" ${m.id === x.ma ? 'selected' : ''}>${esc(m.name)} · ${esc(ABTEILUNGEN[m.abt] || 'Werkstatt')}</option>`).join('')}</select></label>
+        <label class="feld"><span>${b ? 'Tag' : 'Start am'}</span><input type="date" name="tag" value="${esc(x.tag)}" required></label>
+        <label class="feld"><span>Von</span>${zeitWahl('von', x.von)}</label>
+        ${b ? `<label class="feld"><span>Bis</span>${zeitWahl('bis', x.bis)}</label>`
+          : `<label class="feld"><span>Dauer (Stunden)</span><input name="dauer" inputmode="decimal" value="${esc(String(Math.round(vorschlag * 2) / 2))}" data-pz-dauer data-auto="1"></label>`}
       </div>
+      ${b ? '' : `<p class="klein matt" data-pz-hinweis>${hinweis(x.nr, x.art)}</p>`}
       ${b ? `<p class="klein">${a && a.job ? `<a href="${esc(encodeURIComponent(b.nr))}/">3D öffnen</a> · ` : ''}<a href="#/auftrag/${esc(encodeURIComponent(b.nr))}">Auftrag öffnen</a>${b.erledigt ? ` · <span class="t-gut">erledigt gemeldet${b.erledigt.von ? ' von ' + esc(b.erledigt.von) : ''}</span>` : ''}</p>` : ''}
       <div class="modal-fuss">${b ? `<button type="button" class="knopf leer t-fehler" data-a="pz-block-weg" data-id="${esc(b.id)}">Entfernen</button><button type="button" class="knopf leer" data-a="pz-erledigt" data-id="${esc(b.id)}" data-zu="1">${b.erledigt ? 'Wieder offen' : 'Erledigt'}</button>` : ''}
-        <button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">Speichern</button></div>
+        <button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">${b ? 'Speichern' : 'Einplanen'}</button></div>
     </form>`);
+}
+function hinweis(nr, art){
+  if (!nr) return 'Auftrag wählen.';
+  const s = (P.soll || {})[nr] || {}, k = zahl(s[art]);
+  return k ? `Kalkuliert ${ARTEN[art]}: ${stunden(k)} · schon eingeplant ${stunden(geplant(nr)[art])} · Rest <b>${stunden(rest(nr, art))}</b>. Was nicht in einen Tag passt, wird auf die nächsten Arbeitstage verteilt.`
+    : `Für ${ARTEN[art]} ist keine kalkulierte Zeit erfasst (links «Kalkulierte Zeit ✎»). Dauer von Hand eingeben.`;
 }
 function abwFenster(x, vor){
   const v = x || Object.assign({art:'Ferien', von:heute(), bis:heute(), teil:'ganz'}, vor || {});
@@ -217,7 +255,7 @@ function abwFenster(x, vor){
 function maFenster(id){
   const m = id ? (P.mitarbeiter || {})[id] : null, alle = liste('mitarbeiter').sort((x, y) => (x.reihe || 0) - (y.reihe || 0) || String(x.name).localeCompare(String(y.name), 'de'));
   modal(`<h3>Mitarbeiter</h3>
-    <ul class="liste-einfach">${alle.map(x => `<li><span style="flex:1"><b>${esc(x.name)}</b>${x.kuerzel ? ' · ' + esc(x.kuerzel) : ''}<br><span class="sehrklein matt">${stunden(zahl(x.std) || 8.5)} pro Tag${x.aktiv === false ? ' · inaktiv' : ''}</span></span>
+    <ul class="liste-einfach">${alle.map(x => `<li><span style="flex:1"><b>${esc(x.name)}</b>${x.kuerzel ? ' · ' + esc(x.kuerzel) : ''}<br><span class="sehrklein matt">${esc(ABTEILUNGEN[x.abt] || 'Werkstatt')} · ${stunden(zahl(x.std) || 8.5)} pro Tag${x.aktiv === false ? ' · inaktiv' : ''}</span></span>
       <button class="knopf klein leer" type="button" data-a="pz-ma" data-id="${esc(x.id)}">Bearbeiten</button></li>`).join('') || '<li class="matt">Noch keine Mitarbeiter.</li>'}</ul>
     <form data-form="pz-ma" data-id="${esc(m ? m.id : '')}" style="margin-top:14px">
       <h4>${m ? 'Bearbeiten: ' + esc(m.name) : '+ Mitarbeiter'}</h4>
@@ -225,6 +263,7 @@ function maFenster(id){
         <label class="feld"><span>Name</span><input name="name" value="${esc(m ? m.name : '')}" required></label>
         <label class="feld"><span>Kürzel</span><input name="kuerzel" value="${esc(m ? m.kuerzel || '' : '')}"></label>
         <label class="feld"><span>Stunden pro Tag</span><input name="std" inputmode="decimal" value="${esc(m ? String(m.std ?? 8.5) : '8.5')}"></label>
+        <label class="feld"><span>Abteilung</span><select name="abt">${Object.entries(ABTEILUNGEN).map(([k, t]) => `<option value="${k}" ${(m ? m.abt || 'werkstatt' : 'werkstatt') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="feld"><span>Reihenfolge</span><input name="reihe" inputmode="numeric" value="${esc(m ? String(m.reihe ?? '') : String(alle.length + 1))}"></label>
       </div>
       <label class="feld"><span><input type="checkbox" name="aktiv" ${!m || m.aktiv !== false ? 'checked' : ''}> aktiv (erscheint im Plan)</span></label>
@@ -243,14 +282,23 @@ function sollFenster(nr){
 // ---------- Speichern aus Formularen ----------
 async function blockSpeichern(f){
   if (!darfPlanen()) return;
-  const d = Object.fromEntries(new FormData(f).entries()), id = f.dataset.id || neueId(), alt = (P.bloecke || {})[id];
-  let von = runde(s2h(d.von)), bis = runde(s2h(d.bis));
+  const d = Object.fromEntries(new FormData(f).entries()), alt = f.dataset.id ? (P.bloecke || {})[f.dataset.id] : null;
   if (!d.nr || !d.ma || !d.tag) { toast('Auftrag, Mitarbeiter und Tag ausfüllen.'); return; }
-  if (bis <= von) { toast('«Bis» muss nach «Von» liegen.'); return; }
-  P.bloecke[id] = Object.assign({}, alt, {id, nr:d.nr, art:d.art, text:String(d.text || '').trim(), notiz:String(d.notiz || '').trim(), ma:d.ma, tag:d.tag, von:h2s(von), bis:h2s(bis),
-    erledigt:alt ? alt.erledigt || null : null, von_name:alt ? alt.von_name : ichName(), zeit:jetztIso()});
-  F.gewaehlt = ''; modalZu(); toast(alt ? 'Gespeichert.' : 'Eingeplant.');
-  await speichern(`Planung: ${d.nr} ${d.tag} ${h2s(von)}–${h2s(bis)}`);
+  const m = (P.mitarbeiter || {})[d.ma], basis = {nr:d.nr, art:d.art, text:String(d.text || '').trim(), notiz:String(d.notiz || '').trim(), ma:d.ma};
+  if (alt) {
+    const von = runde(s2h(d.von)), bis = runde(s2h(d.bis));
+    if (bis <= von) { toast('«Bis» muss nach «Von» liegen.'); return; }
+    P.bloecke[alt.id] = Object.assign({}, alt, basis, {tag:d.tag, von:h2s(von), bis:h2s(bis), zeit:jetztIso()});
+    modalZu(); toast('Gespeichert.'); await speichern(`Planung: ${d.nr} ${d.tag} ${h2s(von)}–${h2s(bis)}`); return;
+  }
+  const h = zahl(d.dauer); if (h <= 0) { toast('Dauer in Stunden eingeben.'); return; }
+  const teile = verteilen(m, d.tag, s2h(d.von), h);
+  if (!teile.length) { toast('Keine freie Arbeitszeit gefunden (Abwesenheit?).'); return; }
+  const gruppe = neueId();
+  teile.forEach(t => { const id = neueId(); P.bloecke[id] = Object.assign({id, gruppe, tag:t.tag, von:h2s(t.von), bis:h2s(t.bis), erledigt:null, von_name:ichName(), zeit:jetztIso()}, basis); });
+  F.gewaehlt = ''; modalZu();
+  toast(teile.length > 1 ? `Eingeplant: ${stunden(h)} auf ${teile.length} Tage verteilt.` : 'Eingeplant.');
+  await speichern(`Planung: ${d.nr} ${stunden(h)} ab ${d.tag}`);
 }
 async function abwSpeichern(f){
   if (!darfPlanen()) return;
@@ -263,7 +311,7 @@ async function maSpeichern(f){
   if (!darfPlanen()) return;
   const d = Object.fromEntries(new FormData(f).entries()), id = f.dataset.id || neueId(), alt = (P.mitarbeiter || {})[id];
   const name = String(d.name || '').trim(); if (!name) return;
-  P.mitarbeiter[id] = Object.assign({}, alt, {id, name, kuerzel:String(d.kuerzel || '').trim(), std:zahl(d.std) || 8.5, reihe:parseInt(d.reihe, 10) || 0, aktiv:!!d.aktiv, zeit:jetztIso()});
+  P.mitarbeiter[id] = Object.assign({}, alt, {id, name, kuerzel:String(d.kuerzel || '').trim(), std:zahl(d.std) || 8.5, abt:d.abt === 'montage' ? 'montage' : 'werkstatt', reihe:parseInt(d.reihe, 10) || 0, aktiv:!!d.aktiv, zeit:jetztIso()});
   toast('Mitarbeiter gespeichert.'); maFenster(null); await speichern(`Planung: Mitarbeiter ${name}`);
 }
 async function sollSpeichern(f){
@@ -275,36 +323,64 @@ async function sollSpeichern(f){
 
 // ---------- Ziehen (Maus) und Antippen (Tablet) ----------
 const zeitAus = (el, clientX) => { const r = el.getBoundingClientRect(); return Math.min(T1 - .5, Math.max(T0, runde(T0 + (clientX - r.left) / r.width * SPANNE - .25))); };
+// Ziehen mit Maus UND Finger (Pointer-Ereignisse; HTML5-Drag geht am Tablet nicht). Auftrag seitlich packen → in die Terminplanung legen.
 let zieh = null;
-document.addEventListener('dragstart', ev => {
-  const a = ev.target.closest && ev.target.closest('#beta [data-pz-auftrag]'), b = ev.target.closest && ev.target.closest('#beta [data-pz-block]');
+const zielBei = (x, y) => { const e = document.elementFromPoint(x, y); return e && e.closest && e.closest('#beta [data-pz-ziel]'); };
+document.addEventListener('pointerdown', ev => {
+  if (ev.button > 0 || !darfPlanen()) return;
+  const a = ev.target.closest && ev.target.closest('#beta [data-pz-auftrag]'), b = !a && ev.target.closest && ev.target.closest('#beta [data-pz-block]');
   if (!a && !b) return;
-  if (!darfPlanen()) { ev.preventDefault(); return; }
-  zieh = a ? {nr:a.dataset.pzAuftrag} : {id:b.dataset.pzBlock, dx:0};
+  if (a && ev.target.closest('[data-a=pz-soll]')) return;
+  if (a && ev.pointerType === 'touch' && !ev.target.closest('.pz-griff')) return;   // Finger: nur am Griff ziehen, sonst scrollt die Liste
+  zieh = {nr:a ? a.dataset.pzAuftrag : null, id:b ? b.dataset.pzBlock : null, el:a || b, x:ev.clientX, y:ev.clientY, aktiv:false, dx:0, pid:ev.pointerId};
   if (b) { const r = b.getBoundingClientRect(), t = b.closest('.pz-tag').getBoundingClientRect(); zieh.dx = (ev.clientX - r.left) / t.width * SPANNE; }
-  try { ev.dataTransfer.setData('text/plain', a ? a.dataset.pzAuftrag : b.dataset.pzBlock); ev.dataTransfer.effectAllowed = 'move'; } catch(e){}
 });
-document.addEventListener('dragover', ev => { const z = zieh && ev.target.closest && ev.target.closest('#beta [data-pz-ziel]'); if (!z) return; ev.preventDefault();
-  $$('#beta .pz-tag.drop').forEach(x => { if (x !== z) x.classList.remove('drop'); }); z.classList.add('drop'); });
-document.addEventListener('dragend', () => { zieh = null; $$('#beta .pz-tag.drop').forEach(x => x.classList.remove('drop')); });
-document.addEventListener('drop', async ev => {
-  const z = zieh && ev.target.closest && ev.target.closest('#beta [data-pz-ziel]'); if (!z) return; ev.preventDefault();
-  const was = zieh; zieh = null; z.classList.remove('drop');
-  const ma = z.dataset.pzMa, tag = z.dataset.pzTag;
-  if (was.nr) { const v = zeitAus(z, ev.clientX); blockFenster(null, {nr:was.nr, ma, tag, von:h2s(v), bis:h2s(Math.min(T1, v + 2)), art:H.phase(auftragInfo().m.get(was.nr) || {}) === 2 ? 'mont' : 'prod'}); return; }
+document.addEventListener('pointermove', ev => {
+  if (!zieh || ev.pointerId !== zieh.pid) return;
+  if (!zieh.aktiv) {
+    if (Math.hypot(ev.clientX - zieh.x, ev.clientY - zieh.y) < 8) return;
+    zieh.aktiv = true;
+    const g = document.createElement('div'); g.className = 'pz-geist'; g.textContent = zieh.nr ? zieh.nr + ' einplanen' : 'verschieben';
+    document.getElementById('beta').appendChild(g); zieh.geist = g; zieh.el.classList.add('pz-zieht');
+    try { zieh.el.setPointerCapture(ev.pointerId); } catch(e){}
+  }
+  ev.preventDefault();
+  zieh.geist.style.left = ev.clientX + 12 + 'px'; zieh.geist.style.top = ev.clientY + 12 + 'px';
+  const z = zielBei(ev.clientX, ev.clientY);
+  $$('#beta .pz-tag.drop').forEach(x => { if (x !== z) x.classList.remove('drop'); }); if (z) z.classList.add('drop');
+}, {passive:false});
+function ziehEnde(){ if (!zieh) return; if (zieh.geist) zieh.geist.remove(); if (zieh.el) zieh.el.classList.remove('pz-zieht'); $$('#beta .pz-tag.drop').forEach(x => x.classList.remove('drop')); }
+document.addEventListener('pointercancel', () => { ziehEnde(); zieh = null; });
+document.addEventListener('pointerup', async ev => {
+  if (!zieh || ev.pointerId !== zieh.pid) return;
+  const was = zieh; ziehEnde(); zieh = null;
+  if (!was.aktiv) return;                              // nur angetippt → normales Klicken
+  sperrKlick = true; setTimeout(() => { sperrKlick = false; }, 50);
+  const z = zielBei(ev.clientX, ev.clientY); if (!z) return;
+  const ma = z.dataset.pzMa, tag = z.dataset.pzTag, v = zeitAus(z, ev.clientX);
+  if (was.nr) { const m = (P.mitarbeiter || {})[ma]; blockFenster(null, {nr:was.nr, ma, tag, von:h2s(v), art:artFuer(m)}); return; }
   const b = (P.bloecke || {})[was.id]; if (!b) return;
-  const d = dauer(b), v = Math.min(T1 - d, Math.max(T0, runde(T0 + (ev.clientX - z.getBoundingClientRect().left) / z.getBoundingClientRect().width * SPANNE - was.dx)));
-  Object.assign(b, {ma, tag, von:h2s(v), bis:h2s(v + d), zeit:jetztIso()});
-  H.render(); await speichern(`Planung: ${b.nr} verschoben auf ${tag} ${h2s(v)}`);
+  const d = dauer(b), start = Math.max(T0, runde(T0 + (ev.clientX - z.getBoundingClientRect().left) / z.getBoundingClientRect().width * SPANNE - was.dx));
+  const ende = Math.min(T1, endeNach(start, d));
+  Object.assign(b, {ma, tag, von:h2s(start), bis:h2s(Math.max(start + .5, ende)), zeit:jetztIso()});
+  H.render(); await speichern(`Planung: ${b.nr} verschoben auf ${tag} ${h2s(start)}`);
 });
-// Tablet: gewählten Auftrag mit Antippen eines Tages einplanen
+let sperrKlick = false;
+document.addEventListener('click', ev => { if (sperrKlick && ev.target.closest && ev.target.closest('#beta .pz-blk,#beta [data-pz-auftrag]')) { ev.stopPropagation(); ev.preventDefault(); } }, true);
+// Tablet ohne Ziehen: gewählten Auftrag mit Antippen eines Tages einplanen
 document.addEventListener('click', ev => {
   if (!F.gewaehlt) return;
   const z = ev.target.closest && ev.target.closest('#beta [data-pz-ziel]'); if (!z || ev.target.closest('.pz-blk,.pz-abw')) return;
-  const v = zeitAus(z, ev.clientX);
-  blockFenster(null, {nr:F.gewaehlt, ma:z.dataset.pzMa, tag:z.dataset.pzTag, von:h2s(v), bis:h2s(Math.min(T1, v + 2))});
+  const m = (P.mitarbeiter || {})[z.dataset.pzMa];
+  blockFenster(null, {nr:F.gewaehlt, ma:z.dataset.pzMa, tag:z.dataset.pzTag, von:h2s(zeitAus(z, ev.clientX)), art:artFuer(m)});
 });
-
+// Fenster «Einplanen»: Art folgt der Abteilung des Mitarbeiters, Dauer dem Rest der kalkulierten Zeit (solange nicht von Hand geändert)
+function fensterNachfuehren(f, feld){
+  const art = f.elements.art, ma = (P.mitarbeiter || {})[f.elements.ma.value], du = f.querySelector('[data-pz-dauer]');
+  if (feld === 'ma' && ma) art.value = artFuer(ma);
+  if (du && du.dataset.auto && f.elements.nr.value) { const r = rest(f.elements.nr.value, art.value); if (r) du.value = String(Math.round(r * 2) / 2); }
+  const h = f.querySelector('[data-pz-hinweis]'); if (h) h.innerHTML = hinweis(f.elements.nr.value, art.value);
+}
 // ---------- Anmeldung beim Hauptprogramm ----------
 B.erweitern({
   seiten:{planung:seitePlanung},
@@ -336,6 +412,8 @@ B.erweitern({
     async 'pz-ma-weg'(el){ const m = (P.mitarbeiter || {})[el.dataset.id]; if (!m || !darfPlanen() || !confirm(`«${m.name}» löschen? Eingeplante Blöcke bleiben gespeichert, erscheinen aber nicht mehr.`)) return;
       m.weg = true; m.zeit = jetztIso(); maFenster(null); await speichern(`Planung: Mitarbeiter ${m.name} gelöscht`); },
   },
+  aenderungen:[ev => { const t = ev.target; if (t.dataset && t.dataset.pzFeld && t.form) fensterNachfuehren(t.form, t.dataset.pzFeld); }],
+  eingaben:[ev => { const t = ev.target; if (t.dataset && t.dataset.pzDauer !== undefined) delete t.dataset.auto; }],
   formulare:{'pz-block':blockSpeichern, 'pz-abw':abwSpeichern, 'pz-ma':maSpeichern, 'pz-soll':sollSpeichern},
 });
 })();
