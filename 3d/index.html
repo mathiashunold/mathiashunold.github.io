@@ -369,6 +369,9 @@ async function anmelden(pw, still){
       }
     }
   }
+  // Schlüssel-Wechsel (11.12.): passt der 3D-Schlüssel dieses Zugangs nicht mehr zur Seite, nicht anmelden (sonst Pendeln 3D ↔ Anmeldung)
+  try { const liste = await fetchJSON('auftraege.json'); if (liste) await decrypt(liste, S.ansichtPw); }
+  catch(e){ if (S.benutzer && !S.benutzer.not) throw new Error(still ? '' : 'Dein Zugang ist noch auf dem alten Schlüssel – bitte in der Verwaltung dein Passwort neu setzen lassen.'); }
   store('beta', S.beta ? '1' : null);       // 3D-Seiten zeigen Aufmass-Hilfe und AR nur mit Beta
   store(K_APP, pw); store(K_VIEW, S.ansichtPw);
 }
