@@ -357,13 +357,10 @@ function grobplanung(info){
   const wochen = [...Array(8)].map((_, i) => plusTage(F.woche, i * 7)), ma = mitarbeiter();
   const summe = (l, mo) => l.reduce((s, m) => { const x = wocheLast(m, mo); return {kap:s.kap + x.kap, last:s.last + x.last}; }, {kap:0, last:0});
   const gruppen = Object.entries(ABTEILUNGEN).map(([k, t]) => [t, ma.filter(m => (m.abt || 'werkstatt') === k)]).filter(([, l]) => l.length);
-  const mtWoche = mo => { const bis = plusTage(mo, 6), l = H.auftraege().filter(a => !a.archiv && (() => { const st = montStart(a.nr); return st && st >= mo && st <= bis; })());
-    return l.map(a => `<span class="pz-mtchip" style="border-left-color:${info.farbe(a.nr)}" title="${esc(a.titel || '')}">${esc(a.nr)}${montageWarnung(a.nr) ? ' ⚠' : ''}</span>`).join(''); };
   return `<div class="pz-scroll"><table class="pz-grob"><thead><tr><th></th>${wochen.map(mo => `<th class="${mo === montag(heute()) ? 'heute' : ''}"><b>KW ${kw(mo)}</b><br><span class="matt sehrklein">${kurzDatum(mo)}–${kurzDatum(plusTage(mo, 4))}</span></th>`).join('')}</tr></thead><tbody>
     ${gruppen.map(([t, l]) => `<tr class="pz-gabt"><th>${esc(t)} <span class="matt sehrklein">(${l.length})</span></th>${wochen.map(mo => grobZelle(summe(l, mo), mo)).join('')}</tr>
       ${l.map(m => `<tr class="pz-gma"><th>${esc(m.name)}</th>${wochen.map(mo => grobZelle(wocheLast(m, mo), mo)).join('')}</tr>`).join('')}`).join('')}
-    <tr class="pz-gmt"><th>Montage-Start</th>${wochen.map(mo => `<td>${mtWoche(mo)}</td>`).join('')}</tr>
-  </tbody></table></div><p class="klein matt">Eingeplant / verfügbar (Pensum minus Abwesenheiten). Grün unter 80 %, orange ab 80 %, rot ab 100 %. Woche antippen = Wochenplanung öffnen. ⚠ = Produktion nicht rechtzeitig.</p>`;
+  </tbody></table></div><p class="klein matt">Eingeplant / verfügbar (Pensum minus Abwesenheiten). Grün unter 80 %, orange ab 80 %, rot ab 100 %. Woche antippen = Wochenplanung öffnen.</p>`;
 }
 
 // ---------- Werkstatt-Anzeige ----------
@@ -837,7 +834,15 @@ function planKachel(d){
       <p>Eingeplant: AVOR ${esc(stunden(g.avor))} · Produktion ${esc(stunden(g.prod))} · Montage ${esc(stunden(g.mont))}</p>
       ${w ? `<p class="t-fehler">⚠ ${esc(w)}</p>` : ''}<h4>Kommentare der Werkstatt</h4>${kommListe(k, true)}`};
 }
+// Kommentare der Werkstatt direkt auf der Auftragsseite (11.12., Mathias «Kommentar wird nicht im Auftrag angezeigt»): oben neben Aufgaben, nur wenn welche da sind
+function kommKarte(a){
+  const nr = String(a.nr).split('-')[0], l = kommNr(nr); if (!l.length || H.recht('planung') < 1) return '';
+  const o = l.filter(k => !k.erledigt);
+  return `<div class="karte" data-modul="planung"><h3 style="margin:0 0 8px">Kommentare der Werkstatt${o.length ? ` <span class="matt klein">(${o.length} offen)</span>` : ''}</h3>
+    ${kommListe(o.length ? o : l.slice(-3), true)}${o.length < l.length ? `<p class="klein matt">${l.length - o.length} erledigt – alle unter Kachel «Planung» → Mehr.</p>` : ''}</div>`;
+}
 B.erweitern({
+  auftragSeite:[kommKarte],
   kacheln:[planKachel],
   seiten:{planung:seitePlanung},
   nav:[['planung', () => darfPlanen() ? 'Planung' : 'Programm', 'aufgaben']],
