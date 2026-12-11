@@ -465,3 +465,22 @@ html.beta[data-bthema="dunkel"] #beta h3{color:var(--b-akzent)}
 #beta .b-fotobox{position:relative;display:inline-block}
 #beta .b-fotoweg{position:absolute;top:-8px;right:-8px;width:26px;height:26px;border-radius:50%;border:1px solid var(--b-linie2);background:var(--b-f1, #fff);color:var(--b-matt);font-size:16px;line-height:1;cursor:pointer;padding:0}
 #beta .b-oben{margin-bottom:20px}
+
+/* Kacheln auf Auftrags-/Positionsseite (11.12., Wunsch Mathias «bessere Übersicht»): klein, gleich gross, Status + ein Knopf, «Mehr» = Fenster */
+#beta .b-kacheln{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;margin:16px 0}
+#beta .kachel{background:var(--b-f1);border:1px solid var(--b-linie);border-top:3px solid var(--b-linie2);padding:12px 14px;display:flex;flex-direction:column;gap:6px;min-height:128px;min-width:0}
+#beta .kachel .k-kopf{display:flex;align-items:baseline;gap:8px}
+#beta .kachel .k-titel{font-family:var(--b-titel);text-transform:uppercase;letter-spacing:.08em;font-size:16px;font-weight:500;color:var(--b-akzent-text);flex:1;min-width:0}
+html.beta[data-bthema="dunkel"] #beta .kachel .k-titel{color:var(--b-akzent)}
+#beta .kachel .k-mehr{font-size:12px;color:var(--b-matt);white-space:nowrap}
+#beta .kachel .k-status{font-size:13.5px;line-height:1.4;color:var(--b-text)}
+#beta .kachel .k-status .zeile{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:2px}
+#beta .kachel .k-fuss{margin-top:auto;display:flex;gap:6px;flex-wrap:wrap}
+#beta .kachel .k-fuss .knopf{width:100%;justify-content:center;text-align:center}
+#beta .k-modal .karte{border:0;padding:0;background:none}
+#beta details.karte > summary{cursor:pointer;list-style:none}
+#beta details.karte > summary::-webkit-details-marker{display:none}
+#beta details.karte > summary h3::before{content:'▸ ';color:var(--b-matt)}
+#beta details.karte[open] > summary h3::before{content:'▾ '}
+#beta details.b-angaben,#beta details.b-upklapp{margin-top:0}
+@media (max-width:520px){ #beta .b-kacheln{grid-template-columns:1fr 1fr;gap:8px} #beta .kachel{min-height:118px;padding:10px 11px} #beta .kachel .k-titel{font-size:14.5px} }

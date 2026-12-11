@@ -290,6 +290,11 @@ function fensterQuitt(nr, i){
 }
 
 // ---------- Anmeldung bei der Beta-Oberfläche ----------
+const cncKarte = a => { const k = (a.keys && a.keys.cnc) || a.nr, e = (INDEX.auftraege || {})[k], l = laeuft()[k];
+    return `<div class="karte"><div class="zwischen"><h3 style="margin:0">CNC-Check</h3><button class="knopf klein leer" type="button" data-a="cnc-neu" data-nr="${esc(k)}">Programme prüfen</button></div>
+      <p class="klein" style="margin-top:10px">${l && !l.fehler ? '<span class="bchip akzent">Prüfung läuft …</span>' : e ? `<span class="zeile">${ergebnisChips(e, k)}</span><span class="matt"> geprüft ${esc(kurz(e.zeit))}</span>` : '<span class="matt">Noch nicht geprüft – MPR oder PL3 mit Stückliste hochladen.</span>'}</p>
+      ${e ? `<div class="kfuss"><a class="knopf klein" href="#/cnc/${esc(encodeURIComponent(k))}">Befunde ansehen</a>${H.zuKnopf ? H.zuKnopf('cnc', k) : ''}</div>` : ''}</div>`; };
+
 B.erweitern({
   seiten:{cnc:seiteCnc, 'cnc-quitt':seiteQuitt},
   inhalt:[d => !!(INDEX.auftraege || {})[(d.keys && d.keys.cnc) || d.nr]],
@@ -298,10 +303,11 @@ B.erweitern({
   laden:[async () => { await indexHolen(); Object.keys(laeuft()).forEach(nr => { if (!laeuft()[nr].fehler) warten(nr); }); }],
   chips:[a => { const k = (a.keys && a.keys.cnc) || a.nr, e = (INDEX.auftraege || {})[k]; if (!e || e.status !== 'ok') return ''; const z = zahlen(offeneAnzahl(e, k));
     return z.F ? `<span class="bchip fehler" title="CNC-Check">CNC: ${mz(z.F, 'Fehler', 'Fehler')}</span>` : z.P ? `<span class="bchip pruefen" title="CNC-Check">CNC: ${z.P} zu prüfen</span>` : '<span class="bchip gut" title="CNC-Check ohne Fehler">CNC ✓</span>'; }],
-  auftragKarten:[a => { const k = (a.keys && a.keys.cnc) || a.nr, e = (INDEX.auftraege || {})[k], l = laeuft()[k];
-    return `<div class="karte"><div class="zwischen"><h3 style="margin:0">CNC-Check</h3><button class="knopf klein leer" type="button" data-a="cnc-neu" data-nr="${esc(k)}">Programme prüfen</button></div>
-      <p class="klein" style="margin-top:10px">${l && !l.fehler ? '<span class="bchip akzent">Prüfung läuft …</span>' : e ? `<span class="zeile">${ergebnisChips(e, k)}</span><span class="matt"> geprüft ${esc(kurz(e.zeit))}</span>` : '<span class="matt">Noch nicht geprüft – MPR oder PL3 mit Stückliste hochladen.</span>'}</p>
-      ${e ? `<div class="kfuss"><a class="knopf klein" href="#/cnc/${esc(encodeURIComponent(k))}">Befunde ansehen</a>${H.zuKnopf ? H.zuKnopf('cnc', k) : ''}</div>` : ''}</div>`; }],
+  // Kachel statt grosser Karte (11.12., Wunsch Mathias); «Mehr» zeigt die bisherige Karte
+  kacheln:[a => { const k = (a.keys && a.keys.cnc) || a.nr, e = (INDEX.auftraege || {})[k], l = laeuft()[k];
+    return {titel:'CNC-Check', reihe:9, mehr:() => cncKarte(a),
+      status: l && !l.fehler ? '<span class="bchip akzent">Prüfung läuft …</span>' : e ? `<span class="zeile">${ergebnisChips(e, k)}</span><span class="sehrklein matt">geprüft ${esc(kurz(e.zeit))}</span>` : '<span class="matt">Noch nicht geprüft</span>',
+      knopf: e ? `<a class="knopf klein" href="#/cnc/${esc(encodeURIComponent(k))}">Befunde</a>` : `<button class="knopf klein leer" type="button" data-a="cnc-neu" data-nr="${esc(k)}">Prüfen</button>`}; }],
   aktionen:{
     'cnc-neu'(el){ if (!H.repoBereit()) { toast('Zuerst das Gerät freischalten (Verwaltung → Gerät).'); return; } fensterPruefen(el.dataset.nr || ''); },
     'cnc-wahl-leer'(){ WAHL = []; wahlListe(); },

@@ -457,6 +457,10 @@ B.erweitern({
   laden:[indexHolen],
   chips:[a => a.ra ? `<span class="bchip" title="Raumaufmass: ${esc(a.ra.fertig || 0)} von ${esc(mz(a.ra.raeume, 'Raum', 'Räumen'))} abgeschlossen">Raum ${esc(a.ra.fertig || 0)}/${esc(a.ra.raeume ?? 0)} fertig</span>` : ''],
   // Schlüssel je Art: bei Positionen kann das Raumaufmass einem anderen Schlüssel zugeordnet sein (a.keys.ra)
+  kacheln:[a => { const k = (a.keys && a.keys.ra) || a.nr; return {titel:'Raumaufmass', reihe:1, modul:'aufmass',
+    mehr: a.ra && H.zuKnopf && H.zuKnopf('ra', k) ? () => `<h3>Raumaufmass</h3><div class="kfuss">${H.zuKnopf('ra', k)}</div>` : null,
+    status: a.ra ? `${esc(mz(a.ra.raeume, 'Raum', 'Räume'))}${a.ra.fertig ? ', ' + esc(a.ra.fertig) + ' abgeschlossen' : ''}` : '<span class="matt">noch nicht begonnen</span>',
+    knopf:`<a class="knopf klein ${a.ra ? '' : 'leer'}" href="#/raum/${esc(encodeURIComponent(k))}">${a.ra ? 'Öffnen' : 'Beginnen'}</a>`}; }],
   aufmassZeilen:[a => { const k = (a.keys && a.keys.ra) || a.nr; return `<li><span style="flex:1"><b>Raumaufmass mit Höhen</b><br><span class="klein matt">${a.ra ? `${esc(mz(a.ra.raeume, 'Raum', 'Räume'))}${a.ra.fertig ? ', ' + esc(a.ra.fertig) + ' abgeschlossen' : ''}` : 'noch nicht begonnen'}</span></span>
     ${a.ra && H.zuKnopf ? H.zuKnopf('ra', k) : ''}<a class="knopf klein ${a.ra ? '' : 'leer'}" href="#/raum/${esc(encodeURIComponent(k))}">${a.ra ? 'Öffnen' : 'Beginnen'}</a></li>`; }],
   aktionen:{
