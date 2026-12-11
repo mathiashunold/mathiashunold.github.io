@@ -24,7 +24,15 @@ const FARBEN = ['#8E7861', '#3f7a9c', '#6f8a3c', '#b5651d', '#7b5aa6', '#2f8f83'
 const LEER = () => ({v:1, mitarbeiter:{}, fahrzeuge:{}, bloecke:{}, abw:{}, soll:{}});
 let P = Object.assign(LEER(), ls.json('beta-planung', {}));
 const F = {woche:null, ansicht:null, tag:null, werkWoche:true, gewaehlt:'', sel:'', kopie:null, tippEinf:false, maus:null, alleOffen:false};   // sel = ausgewählter Block, kopie = Ctrl+C, maus = Feld unter der Maus (Ctrl+V)
-const RUECK = [];                                               // Rückgängig: [[id, Kopie|null] …]   // gewaehlt = Auftrag zum Einplanen per Antippen (Tablet)
+const RUECK = [];
+// Ansicht merken (11.12., Mathias: aus dem 3D zurück → wieder in die Wochenplanung): Woche, Ansicht, Tag/Woche in sessionStorage
+try { const z = JSON.parse(sessionStorage.getItem('pz-zustand') || 'null'); if (z) ['woche', 'ansicht', 'tag', 'werkWoche'].forEach(k => { if (k in z) F[k] = z[k]; }); } catch(e){}
+const zustandMerken = () => { try { sessionStorage.setItem('pz-zustand', JSON.stringify({woche:F.woche, ansicht:F.ansicht, tag:F.tag, werkWoche:F.werkWoche})); } catch(e){} };
+// Anderswo hin navigiert → Rücksprung in die Planung vergessen (sonst führte ein 3D aus der Auftragsseite zurück in die Planung)
+addEventListener('hashchange', () => { if (!/^#\/planung/.test(location.hash)) try { sessionStorage.removeItem('zurueck-3d'); } catch(e){} });
+// 3D aus der Planung geöffnet → Zurück-Knopf im 3D führt hierher (viewer/template.html liest «zurueck-3d»)
+document.addEventListener('click', ev => { const l = ev.target.closest && ev.target.closest('#beta [data-pz-3d]'); if (!l) return;
+  zustandMerken(); try { sessionStorage.setItem('zurueck-3d', JSON.stringify({nr:l.getAttribute('data-pz-3d'), hash:'#/planung', zeit:Date.now()})); } catch(e){} }, true);                                               // Rückgängig: [[id, Kopie|null] …]   // gewaehlt = Auftrag zum Einplanen per Antippen (Tablet)
 
 // ---------- Hilfen Datum/Zeit ----------
 const p2 = n => String(n).padStart(2, '0');
@@ -200,7 +208,7 @@ function raster(info, ziehbar){
   return `<div class="pz-scroll"><div class="pz-raster">
     <div class="pz-kopf pz-name"></div>${tage.map(t => `<div class="pz-kopf${t === h ? ' heute' : ''}"><b>${tagName(t)}</b> ${kurzDatum(t)}<div class="pz-skala">${[8, 10, 12, 14, 16].map(x => `<i style="left:${((x - T0) / SPANNE * 100)}%">${x}</i>`).join('')}</div></div>`).join('')}
     ${ma.map(m => `<div class="pz-name"><b>${esc(m.name)}</b>${m.kuerzel ? `<span class="matt sehrklein"> ${esc(m.kuerzel)}</span>` : ''}<div class="sehrklein matt">${esc(ABTEILUNGEN[m.abt] || 'Werkstatt')}</div>${darfPlanen() ? `<button class="textknopf sehrklein" type="button" data-a="pz-ma" data-id="${esc(m.id)}">Pensum</button>` : ''}</div>
-      ${tage.map(t => { const bl = bloecke().filter(b => b.ma === m.id && b.tag === t), ab = abwAm(m.id, t), kap = kapazitaet(m, t), last = bl.reduce((s, b) => s + dauer(b), 0), q = kap ? last / kap : (last ? 2 : 0);
+      ${tage.map(t => { const bl = bloecke().filter(b => b.ma === m.id && b.tag === t && (ziehbar || b.art !== 'avor')), ab = abwAm(m.id, t), kap = kapazitaet(m, t), last = bl.reduce((s, b) => s + dauer(b), 0), q = kap ? last / kap : (last ? 2 : 0);
         return `<div class="pz-tag${t === h ? ' heute' : ''}" data-pz-ma="${esc(m.id)}" data-pz-tag="${t}" ${ziehbar ? 'data-pz-ziel="1"' : ''}>
           ${stdAm(m, t) <= 0 ? `<button type="button" class="pz-frei" data-a="pz-ausnahme" data-ma="${esc(m.id)}" data-tag="${t}" title="Kein Arbeitstag laut Pensum – antippen für Ausnahme">${istAusnahme(m, t) ? 'frei (Ausnahme)' : 'frei'}</button>`
             : `${feierabendAm(m, t) < T1 ? `<div class="pz-aus" style="${pos(feierabendAm(m, t), T1)}"></div>` : ''}${istAusnahme(m, t) ? `<button type="button" class="pz-ausn" data-a="pz-ausnahme" data-ma="${esc(m.id)}" data-tag="${t}" title="Ausnahme: ${esc(stunden(stdAm(m, t)))} statt ${esc(stunden(stdNormal(m, t)))}">Ausnahme</button>` : ''}`}
@@ -279,6 +287,7 @@ function auswahlLeiste(info){
 // ---------- Seite «Planung» (Admin, Projektleitung) ----------
 function seitePlanung(args, q){
   if (!F.woche) F.woche = montag(heute());
+  zustandMerken();
   const werk = !darfPlanen() || F.ansicht === 'werkstatt';
   if (werk) return seiteWerkstatt();
   const info = auftragInfo(), offen = einzuplanen(info);
@@ -309,7 +318,7 @@ function seiteWerkstatt(){
     <div class="filter"><button type="button" class="${F.werkWoche ? '' : 'an'}" data-a="pz-werkwoche" data-wert="0">Tag</button><button type="button" class="${F.werkWoche ? 'an' : ''}" data-a="pz-werkwoche" data-wert="1">Woche</button></div></div>
   ${F.werkWoche ? `${legende(info)}${raster(info, false)}<p class="klein matt">Block antippen = Zusammenfassung des Auftrags (✕ = zurück).</p>` : `
   <div class="filter pz-tage">${wocheTage().map(t => `<button type="button" class="${t === F.tag ? 'an' : ''}" data-a="pz-tag" data-wert="${t}">${tagName(t)} ${kurzDatum(t)}${t === heute() ? ' · heute' : ''}</button>`).join('')}</div>
-  <div class="pz-karten">${[...ma, ...fahrzeuge()].map(m => { const bl = bloecke().filter(b => b.ma === m.id && b.tag === F.tag).sort((x, y) => s2h(x.von) - s2h(y.von)), ab = abwAm(m.id, F.tag);
+  <div class="pz-karten">${[...ma, ...fahrzeuge()].map(m => { const bl = bloecke().filter(b => b.ma === m.id && b.tag === F.tag && b.art !== 'avor').sort((x, y) => s2h(x.von) - s2h(y.von)), ab = abwAm(m.id, F.tag);
     return `<div class="pz-karte"><h3>${istFz(m.id) ? '🚐 ' : ''}${esc(m.name)}</h3>
       ${stdAm(m, F.tag) <= 0 ? '<p class="pz-abwtext">frei</p>' : ''}${ab.map(x => `<p class="pz-abwtext">${esc(x.art)} (${esc(abwZeit(x))})${x.notiz ? ' – ' + esc(x.notiz) : ''}</p>`).join('')}
       ${bl.map(b => { const a = info.m.get(b.nr), j = istHeute && s2h(b.von) <= jh && s2h(b.bis) > jh;
@@ -317,7 +326,7 @@ function seiteWerkstatt(){
           <div class="pz-zeit">${esc(b.von)}–${esc(b.bis)}${j ? ' <span class="bchip akzent">jetzt</span>' : ''}${b.erledigt ? ' <span class="bchip gut">erledigt</span>' : ''}</div>
           <div class="pz-was"><b>${esc(b.nr)}</b> ${esc(a && a.titel || '')}</div>
           <div>${esc(b.text || ART_TEXT[b.art] || '')}</div>${b.notiz ? `<div class="pz-notiz">📝 ${esc(b.notiz)}</div>` : ''}
-          <div class="kfuss">${a && a.job ? `<a class="knopf klein leer" href="${esc(encodeURIComponent(b.nr))}/">3D</a>` : ''}<a class="knopf klein leer" href="#/auftrag/${esc(encodeURIComponent(b.nr))}">Auftrag</a>
+          <div class="kfuss">${a && a.job ? `<a class="knopf klein leer" data-pz-3d="${esc(b.nr)}" href="${esc(encodeURIComponent(b.nr))}/">3D</a>` : ''}<a class="knopf klein leer" href="#/auftrag/${esc(encodeURIComponent(b.nr))}">Auftrag</a>
             <button class="knopf klein ${b.erledigt ? 'leer' : ''}" type="button" data-a="pz-erledigt" data-id="${esc(b.id)}">${b.erledigt ? 'Wieder offen' : 'Erledigt ✓'}</button></div></div>`; }).join('')
       || (ab.length ? '' : '<p class="klein matt">Nichts eingeplant.</p>')}</div>`; }).join('') || '<div class="leerhinweis">Noch keine Mitarbeiter erfasst.</div>'}</div>`}
   </div>`;
@@ -347,7 +356,7 @@ function blockFenster(b, vor){
           : `<label class="feld"><span>Dauer (Stunden)</span><input name="dauer" inputmode="decimal" value="${esc(String(Math.round(vorschlag * 2) / 2))}" data-pz-dauer data-auto="1"></label>`}
       </div>
       ${b ? '' : `<p class="klein matt" data-pz-hinweis>${hinweis(x.nr, x.art)}</p>`}
-      ${b ? `<p class="klein">${a && a.job ? `<a href="${esc(encodeURIComponent(b.nr))}/">3D öffnen</a> · ` : ''}<a href="#/auftrag/${esc(encodeURIComponent(b.nr))}">Auftrag öffnen</a>${b.erledigt ? ` · <span class="t-gut">erledigt gemeldet${b.erledigt.von ? ' von ' + esc(b.erledigt.von) : ''}</span>` : ''}</p>` : ''}
+      ${b ? `<p class="klein">${a && a.job ? `<a data-pz-3d="${esc(b.nr)}" href="${esc(encodeURIComponent(b.nr))}/">3D öffnen</a> · ` : ''}<a href="#/auftrag/${esc(encodeURIComponent(b.nr))}">Auftrag öffnen</a>${b.erledigt ? ` · <span class="t-gut">erledigt gemeldet${b.erledigt.von ? ' von ' + esc(b.erledigt.von) : ''}</span>` : ''}</p>` : ''}
       <div class="modal-fuss">${b ? `<button type="button" class="knopf leer t-fehler" data-a="pz-block-weg" data-id="${esc(b.id)}">Entfernen</button><button type="button" class="knopf leer" data-a="pz-erledigt" data-id="${esc(b.id)}" data-zu="1">${b.erledigt ? 'Wieder offen' : 'Erledigt'}</button>` : ''}
         <button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">${b ? 'Speichern' : 'Einplanen'}</button></div>
     </form>`);
@@ -417,7 +426,7 @@ function kurzFenster(b){
       ${g.length > 1 ? zeile('Alle Tage', g.map(x => `${tagName(x.tag)} ${kurzDatum(x.tag)} ${esc(x.von)}–${esc(x.bis)}${x.erledigt ? ' ✓' : ''}`).join('<br>')) : ''}
       ${zeile('Stand', b.erledigt ? `<span class="t-gut">erledigt${b.erledigt.von ? ' · ' + esc(b.erledigt.von) : ''}</span>` : 'offen')}
     </div>
-    <div class="modal-fuss">${a && a.job ? `<a class="knopf leer" href="${esc(encodeURIComponent(b.nr))}/">3D</a>` : ''}<a class="knopf leer" href="#/auftrag/${esc(encodeURIComponent(b.nr))}">Auftrag</a>
+    <div class="modal-fuss">${a && a.job ? `<a class="knopf leer" data-pz-3d="${esc(b.nr)}" href="${esc(encodeURIComponent(b.nr))}/">3D</a>` : ''}<a class="knopf leer" href="#/auftrag/${esc(encodeURIComponent(b.nr))}">Auftrag</a>
       ${H.recht('planung') >= 1 ? `<button type="button" class="knopf ${b.erledigt ? 'leer' : ''}" data-a="pz-erledigt" data-id="${esc(b.id)}" data-zu="1">${b.erledigt ? 'Wieder offen' : 'Erledigt ✓'}</button>` : ''}
       <button type="button" class="knopf leer" data-a="zu">Zurück zur Übersicht</button></div>`);
 }
