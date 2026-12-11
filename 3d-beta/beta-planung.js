@@ -12,10 +12,13 @@ const W = () => H.W();
 const PFAD = 'planung/planung.json';
 const T0 = 7, T1 = 17, SPANNE = T1 - T0;                       // sichtbare Stunden je Tag
 const ARTEN = {avor:'AVOR', prod:'Produktion', mont:'Montage'};
+const ART_TEXT = {...{avor:'AVOR', prod:'Produktion', mont:'Montage'}, fz:'Fahrzeug'};
+const STD = 9;                                                // Standard 07:00–17:00 mit Pause 12–13 (11.12., Mathias)
+const stdBasis = m => { const h = zahl(m && m.std); return !h || (h === 8.5 && !m.tage) ? STD : h; };   // 8,5 war der alte Standard
 const ABW_ARTEN = ['Ferien', 'Kurs', 'Krank', 'Berufsschule', 'Kompensation', 'Militär/Zivildienst', 'Andere'];
 const VORSCHLAEGE = ['Werkstattplanung', 'Zuschnitt', 'CNC', 'Kanten', 'Bankraum', 'Zusammenbau', 'Oberfläche', 'Beschläge', 'Verpacken', 'Montage', 'Ausmessen'];
 const FARBEN = ['#8E7861', '#3f7a9c', '#6f8a3c', '#b5651d', '#7b5aa6', '#2f8f83', '#a0485d', '#5b6f8f'];
-const LEER = () => ({v:1, mitarbeiter:{}, bloecke:{}, abw:{}, soll:{}});
+const LEER = () => ({v:1, mitarbeiter:{}, fahrzeuge:{}, bloecke:{}, abw:{}, soll:{}});
 let P = Object.assign(LEER(), ls.json('beta-planung', {}));
 const F = {woche:null, ansicht:null, tag:null, werkWoche:false, gewaehlt:''};   // gewaehlt = Auftrag zum Einplanen per Antippen (Tablet)
 
@@ -43,11 +46,17 @@ const zeitWahl = (name, wert) => { const w = runde(s2h(wert)); let o = ''; for (
 const liste = k => Object.values(P[k] || {}).filter(x => x && !x.weg);
 const mitarbeiter = () => liste('mitarbeiter').filter(m => m.aktiv !== false).sort((x, y) => (x.reihe || 0) - (y.reihe || 0) || String(x.name).localeCompare(String(y.name), 'de'));
 const bloecke = () => liste('bloecke');
+// Fahrzeuge (11.12., Wunsch Mathias: Lieferwagen einplanen, zählt nicht zur kalkulierten Zeit): eigene Zeilen, Blöcke mit art 'fz', ma = Fahrzeug-id
+const fahrzeuge = () => liste('fahrzeuge').filter(f => f.aktiv !== false).sort((x, y) => (x.reihe || 0) - (y.reihe || 0) || String(x.name).localeCompare(String(y.name), 'de'));
+const istFz = id => !!(P.fahrzeuge || {})[id];
+const resName = id => { const r = (P.mitarbeiter || {})[id] || (P.fahrzeuge || {})[id]; return r ? r.name : '–'; };
+// Überschneidung (nur Fahrzeuge: doppelt belegt)
+const ueberlappt = b => bloecke().filter(x => x.id !== b.id && x.ma === b.ma && x.tag === b.tag && s2h(x.von) < s2h(b.bis) && s2h(b.von) < s2h(x.bis));
 const darfPlanen = () => H.recht('planung') >= 2;
 const ichName = () => { const i = H.ich(); return (i && !i.not && i.name) || ls.get('beta-name') || ''; };
 function mischen(a, b){
   const m = LEER();
-  for (const q of [a, b]) for (const k of ['mitarbeiter', 'bloecke', 'abw', 'soll']) for (const [id, x] of Object.entries((q && q[k]) || {})) {
+  for (const q of [a, b]) for (const k of ['mitarbeiter', 'fahrzeuge', 'bloecke', 'abw', 'soll']) for (const [id, x] of Object.entries((q && q[k]) || {})) {
     if (!x) continue; const alt = m[k][id];
     if (!alt || String(x.zeit || '') > String(alt.zeit || '')) m[k][id] = JSON.parse(JSON.stringify(x));
   }
@@ -74,10 +83,10 @@ function auftragInfo(){
 }
 const einzuplanen = info => [...info.m.values()].filter(a => !a.archiv && H.phase(a) <= 2)
   .sort((x, y) => (H.phase(x) === 1 ? 0 : H.phase(x) === 2 ? 1 : 2) - (H.phase(y) === 1 ? 0 : H.phase(y) === 2 ? 1 : 2) || String(y.nr).localeCompare(String(x.nr), 'de', {numeric:true}));
-// Arbeitszeit (11.12., Annahme mit Mathias abzustimmen): Beginn 07:00, Mittagspause 12–13 zählt nicht, Feierabend = Beginn + Stunden/Tag + Pause
+// Arbeitszeit (11.12., bestätigt Mathias): Standard 07:00–17:00, Mittagspause 12–13 zählt nicht (= 9 h), Feierabend = Beginn + Stunden/Tag + Pause
 const BEGINN = 7, PAUSE = [12, 13];
 const netto = (v, z) => Math.max(0, z - v - Math.max(0, Math.min(z, PAUSE[1]) - Math.max(v, PAUSE[0])));
-const dauer = b => netto(s2h(b.von), s2h(b.bis));
+const dauer = b => b.art === 'fz' ? Math.max(0, s2h(b.bis) - s2h(b.von)) : netto(s2h(b.von), s2h(b.bis));
 function endeNach(v, h){            // Uhrzeit, nach der ab v netto h Stunden gearbeitet sind (Pause übersprungen)
   if (v >= PAUSE[0] && v < PAUSE[1]) v = PAUSE[1];
   if (v >= PAUSE[1] || v + h <= PAUSE[0]) return v + h;
@@ -87,7 +96,7 @@ const ABTEILUNGEN = {werkstatt:'Werkstatt', montage:'Montage'};
 const artFuer = m => m && m.abt === 'montage' ? 'mont' : 'prod';
 // Pensum je Wochentag (11.12., Wunsch Mathias): m.tage = {1:Mo … 6:Sa: Stunden}, 0 = frei; Ausnahme für einen Tag: m.ausnahmen = {'YYYY-MM-DD': Stunden}
 const WT = [[1, 'Mo'], [2, 'Di'], [3, 'Mi'], [4, 'Do'], [5, 'Fr'], [6, 'Sa']];
-function stdNormal(m, tag){ const w = ddate(tag).getDay(); if (m.tage && m.tage[w] != null) return zahl(m.tage[w]); return w === 0 || w === 6 ? 0 : (zahl(m.std) || 8.5); }
+function stdNormal(m, tag){ const w = ddate(tag).getDay(); if (m.tage && m.tage[w] != null) return zahl(m.tage[w]); return w === 0 || w === 6 ? 0 : stdBasis(m); }
 const istAusnahme = (m, tag) => !!m.ausnahmen && m.ausnahmen[tag] != null;
 const stdAm = (m, tag) => istAusnahme(m, tag) ? zahl(m.ausnahmen[tag]) : stdNormal(m, tag);
 function arbeitsFenster(m, tag){
@@ -104,7 +113,7 @@ function freieZeiten(m, tag){
   return iv;
 }
 function pensumText(m){
-  const t = WT.map(([w, n]) => [n, m.tage && m.tage[w] != null ? zahl(m.tage[w]) : (w === 6 ? 0 : (zahl(m.std) || 8.5))]);
+  const t = WT.map(([w, n]) => [n, m.tage && m.tage[w] != null ? zahl(m.tage[w]) : (w === 6 ? 0 : stdBasis(m))]);
   return t.filter(([, h]) => h > 0).map(([n, h]) => `${n} ${String(h).replace('.', ',')}`).join(' · ') + ' h' + (t.some(([n, h]) => !h && n !== 'Sa') ? ' · ' + t.filter(([n, h]) => !h && n !== 'Sa').map(([n]) => n).join('/') + ' frei' : '');
 }
 function rest(nr, art){ const s = (P.soll || {})[nr] || {}; return Math.max(0, zahl(s[art]) - geplant(nr)[art]); }
@@ -139,9 +148,10 @@ const kapazitaet = (m, tag) => freieZeiten(m, tag).reduce((s, [a, b]) => s + net
 const pos = (von, bis) => `left:${((von - T0) / SPANNE * 100).toFixed(3)}%;width:${(Math.max(.25, bis - von) / SPANNE * 100).toFixed(3)}%`;
 function blockHtml(b, info, ziehbar){
   const a = info.m.get(b.nr), von = s2h(b.von), bis = s2h(b.bis);
-  return `<button type="button" class="pz-blk${b.erledigt ? ' fertig' : ''}" style="${pos(Math.max(T0, von), Math.min(T1, bis))};background:${info.farbe(b.nr)}" data-a="pz-block" data-id="${esc(b.id)}"
-    ${ziehbar ? `data-pz-block="${esc(b.id)}"` : ''} title="${esc(`${b.von}–${b.bis} · ${b.nr}${a && a.titel ? ' ' + a.titel : ''} · ${b.text || ARTEN[b.art] || ''}`)}">
-    <b>${esc(b.nr)}${a && a.titel ? ' ' + esc(a.titel) : ''}</b><span>${esc(b.text || ARTEN[b.art] || '')}${b.notiz ? ' 📝' : ''}</span></button>`;
+  const kf = b.art === 'fz' && ueberlappt(b).length;
+  return `<button type="button" class="pz-blk${b.erledigt ? ' fertig' : ''}${b.art === 'fz' ? ' fz' : ''}${kf ? ' konflikt' : ''}" style="${pos(Math.max(T0, von), Math.min(T1, bis))};background:${info.farbe(b.nr)}" data-a="pz-block" data-id="${esc(b.id)}"
+    ${ziehbar ? `data-pz-block="${esc(b.id)}"` : ''} title="${esc(`${b.von}–${b.bis} · ${b.nr}${a && a.titel ? ' ' + a.titel : ''} · ${b.text || ART_TEXT[b.art] || ''}${b.notiz ? ' · Notiz: ' + b.notiz : ''}${kf ? ' · doppelt belegt!' : ''}`)}">
+    ${b.notiz ? '<i class="pz-notizmark" aria-label="mit Notiz">📝</i>' : ''}<b>${esc(b.nr)}${a && a.titel ? ' ' + esc(a.titel) : ''}</b><span>${esc(b.text || ART_TEXT[b.art] || '')}</span></button>`;
 }
 function raster(info, ziehbar){
   const tage = wocheTage(), ma = mitarbeiter(), h = heute();
@@ -156,11 +166,19 @@ function raster(info, ziehbar){
           ${ab.map(x => { const [v, z] = abwSpanne(x); return `<button type="button" class="pz-abw" style="${pos(Math.max(T0, v), Math.min(T1, z))}" data-a="pz-abw" data-id="${esc(x.id)}" title="${esc(x.art + ' · ' + abwZeit(x) + (x.notiz ? ': ' + x.notiz : ''))}"><span>${esc(x.art)}</span></button>`; }).join('')}
           ${bl.sort((x, y) => s2h(x.von) - s2h(y.von)).map(b => blockHtml(b, info, ziehbar)).join('')}
           <div class="pz-last${q > 1.05 ? ' zuviel' : q >= .95 ? ' voll' : ''}" title="${esc(`${stunden(last)} von ${stunden(kap)} geplant`)}"><span style="width:${Math.min(100, q * 100).toFixed(0)}%"></span></div></div>`; }).join('')}`).join('')}
+    ${fzZeilen(info, ziehbar, tage, h)}
   </div></div>`;
+}
+function fzZeilen(info, ziehbar, tage, h){
+  const fz = fahrzeuge();
+  if (!fz.length) return darfPlanen() && ziehbar ? `<div class="pz-name pz-fzname"><button class="textknopf sehrklein" type="button" data-a="pz-fz">+ Fahrzeug (Lieferwagen)</button></div>${tage.map(() => '<div class="pz-tag pz-fztag leer"></div>').join('')}` : '';
+  return fz.map(f => `<div class="pz-name pz-fzname"><b>🚐 ${esc(f.name)}</b><div class="sehrklein matt" title="Zählt nicht zur kalkulierten Zeit">Fahrzeug</div>${darfPlanen() ? `<button class="textknopf sehrklein" type="button" data-a="pz-fz" data-id="${esc(f.id)}">Bearbeiten</button>` : ''}</div>
+    ${tage.map(t => `<div class="pz-tag pz-fztag${t === h ? ' heute' : ''}" data-pz-ma="${esc(f.id)}" data-pz-tag="${t}" data-pz-fz="1" ${ziehbar ? 'data-pz-ziel="1"' : ''}>
+      ${bloecke().filter(b => b.ma === f.id && b.tag === t).sort((x, y) => s2h(x.von) - s2h(y.von)).map(b => blockHtml(b, info, ziehbar)).join('')}</div>`).join('')}`).join('');
 }
 function legende(info){
   const name = p => { const a = H.auftraege().find(x => H.pl(x) === p); return (a && H.plName(a.nr)) || p; };
-  return `<div class="pz-legende">${info.pls.map(p => `<span><i style="background:${info.farbePl(p)}"></i>${esc(name(p))}</span>`).join('')}<span><i class="abw"></i>Abwesend</span><span>✓ = erledigt gemeldet</span></div>`;
+  return `<div class="pz-legende">${info.pls.map(p => `<span><i style="background:${info.farbePl(p)}"></i>${esc(name(p))}</span>`).join('')}<span><i class="abw"></i>Abwesend</span><span>📝 = Notiz ansehen</span><span>✓ = erledigt gemeldet</span>${fahrzeuge().length ? '<span><i class="fz"></i>Fahrzeug doppelt belegt = rot umrandet</span>' : ''}</div>`;
 }
 function wochenNav(){
   return `<div class="pz-woche"><button class="knopf klein leer" type="button" data-a="pz-woche" data-wert="-7" aria-label="Woche zurück">‹</button>
@@ -176,7 +194,7 @@ function seitePlanung(args, q){
   if (werk) return seiteWerkstatt();
   const info = auftragInfo(), offen = einzuplanen(info);
   $('#b-app').innerHTML = `<div class="bw bw-breit">
-  ${H.seitenkopf('Produktion und Montage', 'Planung', `<button class="knopf leer" type="button" data-a="pz-abw-neu">+ Abwesenheit</button><button class="knopf leer" type="button" data-a="pz-ma">Mitarbeiter</button><button class="knopf leer" type="button" data-a="pz-ansicht" data-wert="werkstatt">Werkstatt-Anzeige</button>`)}
+  ${H.seitenkopf('Produktion und Montage', 'Planung', `<button class="knopf leer" type="button" data-a="pz-abw-neu">+ Abwesenheit</button><button class="knopf leer" type="button" data-a="pz-ma">Mitarbeiter</button><button class="knopf leer" type="button" data-a="pz-fz">Fahrzeuge</button><button class="knopf leer" type="button" data-a="pz-ansicht" data-wert="werkstatt">Werkstatt-Anzeige</button>`)}
   ${H.keinRepoHinweis()}
   <div class="zwischen" style="flex-wrap:wrap;gap:10px;margin-bottom:10px">${wochenNav()}${legende(info)}</div>
   <div class="pz-layout">
@@ -206,14 +224,14 @@ function seiteWerkstatt(){
     <div class="filter"><button type="button" class="${F.werkWoche ? '' : 'an'}" data-a="pz-werkwoche" data-wert="0">Tag</button><button type="button" class="${F.werkWoche ? 'an' : ''}" data-a="pz-werkwoche" data-wert="1">Woche</button></div></div>
   ${F.werkWoche ? `${legende(info)}${raster(info, false)}<p class="klein matt">Block antippen = Zusammenfassung des Auftrags (✕ = zurück).</p>` : `
   <div class="filter pz-tage">${wocheTage().map(t => `<button type="button" class="${t === F.tag ? 'an' : ''}" data-a="pz-tag" data-wert="${t}">${tagName(t)} ${kurzDatum(t)}${t === heute() ? ' · heute' : ''}</button>`).join('')}</div>
-  <div class="pz-karten">${ma.map(m => { const bl = bloecke().filter(b => b.ma === m.id && b.tag === F.tag).sort((x, y) => s2h(x.von) - s2h(y.von)), ab = abwAm(m.id, F.tag);
-    return `<div class="pz-karte"><h3>${esc(m.name)}</h3>
+  <div class="pz-karten">${[...ma, ...fahrzeuge()].map(m => { const bl = bloecke().filter(b => b.ma === m.id && b.tag === F.tag).sort((x, y) => s2h(x.von) - s2h(y.von)), ab = abwAm(m.id, F.tag);
+    return `<div class="pz-karte"><h3>${istFz(m.id) ? '🚐 ' : ''}${esc(m.name)}</h3>
       ${stdAm(m, F.tag) <= 0 ? '<p class="pz-abwtext">frei</p>' : ''}${ab.map(x => `<p class="pz-abwtext">${esc(x.art)} (${esc(abwZeit(x))})${x.notiz ? ' – ' + esc(x.notiz) : ''}</p>`).join('')}
       ${bl.map(b => { const a = info.m.get(b.nr), j = istHeute && s2h(b.von) <= jh && s2h(b.bis) > jh;
         return `<div class="pz-job${j ? ' jetzt' : ''}${b.erledigt ? ' fertig' : ''}" style="border-left-color:${info.farbe(b.nr)}">
           <div class="pz-zeit">${esc(b.von)}–${esc(b.bis)}${j ? ' <span class="bchip akzent">jetzt</span>' : ''}${b.erledigt ? ' <span class="bchip gut">erledigt</span>' : ''}</div>
           <div class="pz-was"><b>${esc(b.nr)}</b> ${esc(a && a.titel || '')}</div>
-          <div>${esc(b.text || ARTEN[b.art] || '')}</div>${b.notiz ? `<div class="pz-notiz">📝 ${esc(b.notiz)}</div>` : ''}
+          <div>${esc(b.text || ART_TEXT[b.art] || '')}</div>${b.notiz ? `<div class="pz-notiz">📝 ${esc(b.notiz)}</div>` : ''}
           <div class="kfuss">${a && a.job ? `<a class="knopf klein leer" href="${esc(encodeURIComponent(b.nr))}/">3D</a>` : ''}<a class="knopf klein leer" href="#/auftrag/${esc(encodeURIComponent(b.nr))}">Auftrag</a>
             <button class="knopf klein ${b.erledigt ? 'leer' : ''}" type="button" data-a="pz-erledigt" data-id="${esc(b.id)}">${b.erledigt ? 'Wieder offen' : 'Erledigt ✓'}</button></div></div>`; }).join('')
       || (ab.length ? '' : '<p class="klein matt">Nichts eingeplant.</p>')}</div>`; }).join('') || '<div class="leerhinweis">Noch keine Mitarbeiter erfasst.</div>'}</div>`}
@@ -250,6 +268,40 @@ function blockFenster(b, vor){
         <button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">${b ? 'Speichern' : 'Einplanen'}</button></div>
     </form>`);
 }
+// Fahrzeug einplanen: Auftrag, Tag(e), Von/Bis – zählt nicht zur kalkulierten Zeit
+function fzFenster(b, vor){
+  const info = auftragInfo(), x = b || Object.assign({von:'07:00', bis:'17:00', tag:heute()}, vor || {});
+  const auftr = [...info.m.values()].filter(a => !a.archiv || a.nr === x.nr).sort((p, q) => String(q.nr).localeCompare(String(p.nr), 'de', {numeric:true}));
+  modal(`<h3>${b ? 'Fahrzeug eingeplant' : 'Fahrzeug einplanen'}</h3>
+    <form data-form="pz-fzblock" data-id="${esc(b ? b.id : '')}">
+      <div class="raster r2">
+        <label class="feld"><span>Fahrzeug</span><select name="ma" required>${fahrzeuge().map(f => `<option value="${esc(f.id)}" ${f.id === x.ma ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>
+        <label class="feld"><span>Auftrag</span><select name="nr" required><option value="">– wählen –</option>${auftr.map(o => `<option value="${esc(o.nr)}" ${o.nr === x.nr ? 'selected' : ''}>${esc(o.nr)} ${esc(o.titel || '')}</option>`).join('')}</select></label>
+      </div>
+      <label class="feld"><span>Wofür / wer fährt</span><input name="text" value="${esc(x.text || '')}" placeholder="z. B. Montage, Lieferung – Toni"></label>
+      <label class="feld"><span>Notiz</span><textarea name="notiz" rows="2">${esc(x.notiz || '')}</textarea></label>
+      <div class="raster r2">
+        <label class="feld"><span>${b ? 'Tag' : 'Von Tag'}</span><input type="date" name="tag" value="${esc(x.tag)}" required></label>
+        ${b ? '' : `<label class="feld"><span>Bis Tag <span class="matt">(mehrere Tage, nur Mo–Fr)</span></span><input type="date" name="bistag" value="${esc(x.tag)}"></label>`}
+        <label class="feld"><span>Von</span>${zeitWahl('von', x.von)}</label>
+        <label class="feld"><span>Bis</span>${zeitWahl('bis', x.bis)}</label>
+      </div>
+      <p class="klein matt">Fahrzeug-Zeit zählt nicht zur kalkulierten Zeit. Ist das Fahrzeug schon belegt, erscheint eine Warnung.</p>
+      <div class="modal-fuss">${b ? `<button type="button" class="knopf leer t-fehler" data-a="pz-block-weg" data-id="${esc(b.id)}">Entfernen</button>` : ''}
+        <button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">${b ? 'Speichern' : 'Einplanen'}</button></div>
+    </form>`);
+}
+function fzVerwalten(id){
+  const f = id ? (P.fahrzeuge || {})[id] : null, alle = liste('fahrzeuge');
+  modal(`<h3>Fahrzeuge</h3>
+    <ul class="liste-einfach">${alle.map(x => `<li><span style="flex:1"><b>🚐 ${esc(x.name)}</b>${x.aktiv === false ? ' <span class="matt">· inaktiv</span>' : ''}</span><button class="knopf klein leer" type="button" data-a="pz-fz" data-id="${esc(x.id)}">Bearbeiten</button></li>`).join('') || '<li class="matt">Noch keine Fahrzeuge.</li>'}</ul>
+    <form data-form="pz-fz" data-id="${esc(f ? f.id : '')}" style="margin-top:14px"><h4>${f ? 'Bearbeiten: ' + esc(f.name) : '+ Fahrzeug'}</h4>
+      <div class="raster r2"><label class="feld"><span>Name</span><input name="name" value="${esc(f ? f.name : (alle.length ? '' : 'Lieferwagen'))}" required></label>
+        <label class="feld"><span>Reihenfolge</span><input name="reihe" inputmode="numeric" value="${esc(f ? String(f.reihe ?? '') : String(alle.length + 1))}"></label></div>
+      <label class="feld"><span><input type="checkbox" name="aktiv" ${!f || f.aktiv !== false ? 'checked' : ''}> aktiv (erscheint im Plan)</span></label>
+      <div class="modal-fuss">${f ? `<button type="button" class="knopf leer t-fehler" data-a="pz-fz-weg" data-id="${esc(f.id)}">Löschen</button><button type="button" class="knopf leer" data-a="pz-fz">Neu</button>` : ''}
+        <button type="button" class="knopf leer" data-a="zu">Schliessen</button><button class="knopf" type="submit">Speichern</button></div></form>`);
+}
 // Werkstatt (11.12., Wunsch Mathias): Auftrag in der Wochenansicht antippen → kurze Zusammenfassung, ✕ zurück zur Übersicht
 function kurzFenster(b){
   const info = auftragInfo(), a = info.m.get(b.nr), m = (P.mitarbeiter || {})[b.ma], g = bloecke().filter(x => x.nr === b.nr && x.ma === b.ma && x.art === b.art).sort((x, y) => (x.tag + x.von).localeCompare(y.tag + y.von));
@@ -257,8 +309,8 @@ function kurzFenster(b){
   modal(`<div class="zwischen" style="align-items:flex-start"><h3 style="margin:0">${esc(b.nr)} ${esc(a && a.titel || '')}</h3><button type="button" class="pz-kreuz" data-a="zu" aria-label="Schliessen">✕</button></div>
     <div class="pz-kurz" style="border-left-color:${info.farbe(b.nr)}">
       ${zeile('Wann', `${tagName(b.tag)} ${kurzDatum(b.tag)} · ${esc(b.von)}–${esc(b.bis)} (${esc(stunden(dauer(b)))})`)}
-      ${zeile('Wer', esc(m ? m.name : '–'))}
-      ${zeile('Arbeit', esc((b.text || '') + (b.text ? ' · ' : '') + (ARTEN[b.art] || '')))}
+      ${zeile(b.art === 'fz' ? 'Fahrzeug' : 'Wer', esc(m ? m.name : resName(b.ma)))}
+      ${zeile('Arbeit', esc((b.text || '') + (b.text ? ' · ' : '') + (ART_TEXT[b.art] || '')))}
       ${b.notiz ? zeile('Notiz', `<span class="pz-notiz">📝 ${esc(b.notiz)}</span>`) : ''}
       ${zeile('Kunde', esc(a && a.kunde || ''))}
       ${zeile('Projektleitung', esc(a ? H.plName(a.nr) || H.pl(a) : ''))}
@@ -307,7 +359,7 @@ function maFenster(id){
         <label class="feld"><span>Abteilung</span><select name="abt">${Object.entries(ABTEILUNGEN).map(([k, t]) => `<option value="${k}" ${(m ? m.abt || 'werkstatt' : 'werkstatt') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="feld"><span>Reihenfolge</span><input name="reihe" inputmode="numeric" value="${esc(m ? String(m.reihe ?? '') : String(alle.length + 1))}"></label>
       </div>
-      <div class="feld"><span>Pensum – Stunden je Wochentag (0 = frei)</span><div class="pz-pensum">${WT.map(([w, n]) => `<label><span>${n}</span><input name="t${w}" inputmode="decimal" value="${esc(String(m && m.tage && m.tage[w] != null ? m.tage[w] : (w === 6 ? 0 : (m ? zahl(m.std) || 8.5 : 8.5))))}"></label>`).join('')}</div></div>
+      <div class="feld"><span>Pensum – Stunden je Wochentag (0 = frei)</span><div class="pz-pensum">${WT.map(([w, n]) => `<label><span>${n}</span><input name="t${w}" inputmode="decimal" value="${esc(String(m && m.tage && m.tage[w] != null ? m.tage[w] : (w === 6 ? 0 : (m ? stdBasis(m) : STD))))}"></label>`).join('')}</div></div>
       ${m && m.ausnahmen && Object.keys(m.ausnahmen).length ? `<div class="feld"><span>Ausnahmen (einzelne Tage)</span><ul class="liste-einfach">${Object.keys(m.ausnahmen).sort().map(t => `<li><span style="flex:1">${tagName(t)} ${kurzDatum(t)}${t.slice(0, 4)} · ${zahl(m.ausnahmen[t]) ? esc(stunden(zahl(m.ausnahmen[t]))) + ' arbeiten' : 'frei'} <span class="matt">(normal ${esc(stunden(stdNormal(m, t)))})</span></span>
         <button class="textknopf" type="button" data-a="pz-ausnahme-weg" data-ma="${esc(m.id)}" data-tag="${t}" aria-label="Ausnahme löschen">✕</button></li>`).join('')}</ul></div>` : ''}
       <label class="feld"><span><input type="checkbox" name="aktiv" ${!m || m.aktiv !== false ? 'checked' : ''}> aktiv (erscheint im Plan)</span></label>
@@ -320,7 +372,7 @@ function ausnahmeFenster(maId, tag){
   const normal = stdNormal(m, tag), aus = istAusnahme(m, tag);
   modal(`<h3>Ausnahme für einen Tag</h3><p class="klein">${esc(m.name)} · ${tagName(tag)} ${kurzDatum(tag)}${tag.slice(0, 4)} – laut Pensum ${normal ? esc(stunden(normal)) : 'frei'}.</p>
     <form data-form="pz-ausnahme" data-ma="${esc(m.id)}" data-tag="${tag}">
-      <label class="feld"><span>Stunden an diesem Tag (0 = frei)</span><input name="std" inputmode="decimal" value="${esc(String(aus ? zahl(m.ausnahmen[tag]) : (normal || zahl(m.tage && m.tage[1]) || 8.5)))}"></label>
+      <label class="feld"><span>Stunden an diesem Tag (0 = frei)</span><input name="std" inputmode="decimal" value="${esc(String(aus ? zahl(m.ausnahmen[tag]) : (normal || zahl(m.tage && m.tage[1]) || STD)))}"></label>
       <div class="modal-fuss">${aus ? `<button type="button" class="knopf leer t-fehler" data-a="pz-ausnahme-weg" data-ma="${esc(m.id)}" data-tag="${tag}" data-zu="1">Ausnahme löschen</button>` : ''}
         <button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">Speichern</button></div></form>`);
 }
@@ -359,6 +411,35 @@ async function blockSpeichern(f){
   toast(teile.length > 1 ? `Eingeplant: ${stunden(h)} auf ${teile.length} Tage verteilt.` : 'Eingeplant.');
   await speichern(`Planung: ${d.nr} ${stunden(h)} ab ${d.tag}`);
 }
+async function fzBlockSpeichern(f){
+  if (!darfPlanen()) return;
+  const d = Object.fromEntries(new FormData(f).entries()), alt = f.dataset.id ? (P.bloecke || {})[f.dataset.id] : null;
+  if (!d.nr || !d.ma || !d.tag) { toast('Fahrzeug, Auftrag und Tag ausfüllen.'); return; }
+  const von = runde(s2h(d.von)), bis = runde(s2h(d.bis));
+  if (bis <= von) { toast('«Bis» muss nach «Von» liegen.'); return; }
+  const basis = {nr:d.nr, art:'fz', ma:d.ma, text:String(d.text || '').trim(), notiz:String(d.notiz || '').trim(), von:h2s(von), bis:h2s(bis)};
+  let neu = [];
+  if (alt) { P.bloecke[alt.id] = Object.assign({}, alt, basis, {tag:d.tag, zeit:jetztIso()}); neu = [P.bloecke[alt.id]]; }
+  else {
+    const ende = d.bistag && d.bistag >= d.tag ? d.bistag : d.tag, gruppe = neueId();
+    for (let t = d.tag, n = 0; t <= ende && n < 60; t = plusTage(t, 1), n++) {
+      const w = ddate(t).getDay(); if ((w === 0 || w === 6) && t !== d.tag) continue;
+      const id = neueId(); P.bloecke[id] = Object.assign({id, gruppe, tag:t, erledigt:null, von_name:ichName(), zeit:jetztIso()}, basis); neu.push(P.bloecke[id]);
+    }
+  }
+  const kf = neu.flatMap(b => ueberlappt(b).map(x => `${kurzDatum(x.tag)} ${x.nr}`));
+  F.gewaehlt = ''; modalZu();
+  toast(kf.length ? `Achtung: ${resName(d.ma)} ist schon belegt (${[...new Set(kf)].join(', ')}).` : (neu.length > 1 ? `Fahrzeug an ${neu.length} Tagen eingeplant.` : 'Fahrzeug eingeplant.'));
+  await speichern(`Planung: Fahrzeug ${d.nr} ${d.tag}`);
+}
+async function fzSpeichern(f){
+  if (!darfPlanen()) return;
+  const d = Object.fromEntries(new FormData(f).entries()), id = f.dataset.id || neueId(), alt = (P.fahrzeuge || {})[id];
+  const name = String(d.name || '').trim(); if (!name) return;
+  P.fahrzeuge = P.fahrzeuge || {};
+  P.fahrzeuge[id] = Object.assign({}, alt, {id, name, reihe:parseInt(d.reihe, 10) || 0, aktiv:!!d.aktiv, zeit:jetztIso()});
+  toast('Fahrzeug gespeichert.'); fzVerwalten(null); await speichern(`Planung: Fahrzeug ${name}`);
+}
 async function abwSpeichern(f){
   if (!darfPlanen()) return;
   const d = Object.fromEntries(new FormData(f).entries()), id = f.dataset.id || neueId();
@@ -372,7 +453,7 @@ async function maSpeichern(f){
   if (!darfPlanen()) return;
   const d = Object.fromEntries(new FormData(f).entries()), id = f.dataset.id || neueId(), alt = (P.mitarbeiter || {})[id];
   const name = String(d.name || '').trim(); if (!name) return;
-  P.mitarbeiter[id] = Object.assign({}, alt, {id, name, kuerzel:String(d.kuerzel || '').trim(), tage:Object.fromEntries(WT.map(([w]) => [w, Math.max(0, zahl(d['t' + w]))])), std:zahl(d.t1) || 8.5, abt:d.abt === 'montage' ? 'montage' : 'werkstatt', reihe:parseInt(d.reihe, 10) || 0, aktiv:!!d.aktiv, zeit:jetztIso()});
+  P.mitarbeiter[id] = Object.assign({}, alt, {id, name, kuerzel:String(d.kuerzel || '').trim(), tage:Object.fromEntries(WT.map(([w]) => [w, Math.max(0, zahl(d['t' + w]))])), std:zahl(d.t1) || STD, abt:d.abt === 'montage' ? 'montage' : 'werkstatt', reihe:parseInt(d.reihe, 10) || 0, aktiv:!!d.aktiv, zeit:jetztIso()});
   toast('Mitarbeiter gespeichert.'); maFenster(null); await speichern(`Planung: Mitarbeiter ${name}`);
 }
 async function sollSpeichern(f){
@@ -419,10 +500,11 @@ document.addEventListener('pointerup', async ev => {
   sperrKlick = true; setTimeout(() => { sperrKlick = false; }, 50);
   const z = zielBei(ev.clientX, ev.clientY); if (!z) return;
   const ma = z.dataset.pzMa, tag = z.dataset.pzTag, v = zeitAus(z, ev.clientX);
-  if (was.nr) { const m = (P.mitarbeiter || {})[ma]; blockFenster(null, {nr:was.nr, ma, tag, von:h2s(v), art:artFuer(m)}); return; }
+  if (was.nr) { if (istFz(ma)) { fzFenster(null, {nr:was.nr, ma, tag}); return; } const m = (P.mitarbeiter || {})[ma]; blockFenster(null, {nr:was.nr, ma, tag, von:h2s(v), art:artFuer(m)}); return; }
   const b = (P.bloecke || {})[was.id]; if (!b) return;
+  if ((b.art === 'fz') !== istFz(ma)) { toast(b.art === 'fz' ? 'Fahrzeug-Blöcke nur in eine Fahrzeug-Zeile ziehen.' : 'In die Fahrzeug-Zeile einen Auftrag von links ziehen.'); return; }
   const d = dauer(b), start = Math.max(T0, runde(T0 + (ev.clientX - z.getBoundingClientRect().left) / z.getBoundingClientRect().width * SPANNE - was.dx));
-  const ende = Math.min(T1, endeNach(start, d));
+  const ende = Math.min(T1, b.art === 'fz' ? start + d : endeNach(start, d));
   Object.assign(b, {ma, tag, von:h2s(start), bis:h2s(Math.max(start + .5, ende)), zeit:jetztIso()});
   H.render(); await speichern(`Planung: ${b.nr} verschoben auf ${tag} ${h2s(start)}`);
 });
@@ -432,6 +514,7 @@ document.addEventListener('click', ev => { if (sperrKlick && ev.target.closest &
 document.addEventListener('click', ev => {
   if (!F.gewaehlt) return;
   const z = ev.target.closest && ev.target.closest('#beta [data-pz-ziel]'); if (!z || ev.target.closest('.pz-blk,.pz-abw,.pz-frei,.pz-ausn')) return;
+  if (istFz(z.dataset.pzMa)) { fzFenster(null, {nr:F.gewaehlt, ma:z.dataset.pzMa, tag:z.dataset.pzTag}); return; }
   const m = (P.mitarbeiter || {})[z.dataset.pzMa];
   blockFenster(null, {nr:F.gewaehlt, ma:z.dataset.pzMa, tag:z.dataset.pzTag, von:h2s(zeitAus(z, ev.clientX)), art:artFuer(m)});
 });
@@ -455,7 +538,10 @@ B.erweitern({
     'pz-waehlen'(el){ if (!darfPlanen()) return; F.gewaehlt = F.gewaehlt === el.dataset.nr ? '' : el.dataset.nr; H.render(); },
     'pz-block'(el){ const b = (P.bloecke || {})[el.dataset.id]; if (!b) return;
       if (!darfPlanen() || F.ansicht === 'werkstatt') { kurzFenster(b); return; }   // Werkstatt: Zusammenfassung, ✕ = zurück zur Übersicht
-      blockFenster(b); },
+      if (b.art === 'fz') fzFenster(b); else blockFenster(b); },
+    'pz-fz'(el){ if (darfPlanen()) fzVerwalten(el.dataset.id || null); },
+    async 'pz-fz-weg'(el){ const f = (P.fahrzeuge || {})[el.dataset.id]; if (!f || !darfPlanen() || !confirm(`«${f.name}» löschen?`)) return;
+      f.weg = true; f.zeit = jetztIso(); fzVerwalten(null); await speichern(`Planung: Fahrzeug ${f.name} gelöscht`); },
     'pz-abw'(el){ if (!darfPlanen()) return; const x = (P.abw || {})[el.dataset.id]; if (x) abwFenster(x); },
     'pz-abw-neu'(){ if (!mitarbeiter().length) { toast('Zuerst Mitarbeiter erfassen.'); maFenster(null); return; } abwFenster(null, {ma:mitarbeiter()[0].id}); },
     'pz-ma'(el){ maFenster(el.dataset.id || null); },
@@ -479,6 +565,6 @@ B.erweitern({
   },
   aenderungen:[ev => { const t = ev.target; if (t.dataset && t.dataset.pzFeld && t.form) fensterNachfuehren(t.form, t.dataset.pzFeld); }],
   eingaben:[ev => { const t = ev.target; if (t.dataset && t.dataset.pzDauer !== undefined) delete t.dataset.auto; }],
-  formulare:{'pz-ausnahme':ausnahmeSpeichern, 'pz-block':blockSpeichern, 'pz-abw':abwSpeichern, 'pz-ma':maSpeichern, 'pz-soll':sollSpeichern},
+  formulare:{'pz-fzblock':fzBlockSpeichern, 'pz-fz':fzSpeichern, 'pz-ausnahme':ausnahmeSpeichern, 'pz-block':blockSpeichern, 'pz-abw':abwSpeichern, 'pz-ma':maSpeichern, 'pz-soll':sollSpeichern},
 });
 })();

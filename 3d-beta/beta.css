@@ -559,3 +559,11 @@ html.beta[data-bthema="dunkel"] #beta .pz-aus{background:rgba(255,255,255,.04)}
 #beta .pz-kurz{border-left:6px solid var(--b-linie2);padding:6px 0 6px 12px;margin:14px 0}
 #beta .pz-k-zeile{display:grid;grid-template-columns:120px 1fr;gap:10px;padding:5px 0;border-bottom:1px solid var(--b-linie);font-size:15px}
 #beta .pz-k-zeile > span:first-child{color:var(--b-matt);font-size:13px;text-transform:uppercase;letter-spacing:.06em}
+/* Planung: Notiz-Zeichen am Block, Fahrzeuge (11.12.) */
+#beta .pz-blk .pz-notizmark{position:absolute;right:2px;bottom:2px;font-style:normal;font-size:12px;line-height:1;background:#fff;border-radius:50%;padding:2px;box-shadow:0 0 0 1.5px #d9730d}
+#beta .pz-blk.fertig .pz-notizmark{bottom:2px}
+#beta .pz-name.pz-fzname{border-top:2px solid var(--b-linie, #ccc)}
+#beta .pz-tag.pz-fztag{border-top:2px solid var(--b-linie, #ccc);background:repeating-linear-gradient(135deg,transparent 0 8px,rgba(0,0,0,.025) 8px 16px)}
+#beta .pz-blk.fz{background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.12) 0 6px,transparent 6px 12px)}
+#beta .pz-blk.konflikt{outline:3px solid #c62828;outline-offset:-3px}
+#beta .pz-legende i.fz{background:transparent;outline:3px solid #c62828;outline-offset:-3px}
