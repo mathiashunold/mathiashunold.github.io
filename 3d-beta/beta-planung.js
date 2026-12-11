@@ -46,6 +46,29 @@ const wocheTage = () => [0, 1, 2, 3, 4].map(i => plusTage(F.woche, i));
 // Zeit als Auswahl in ½-h-Schritten (11.12.: «Zeit von nicht eingeben» – input type=time mit step war auf dem Gerät nicht bedienbar)
 const zeitWahl = (name, wert) => { const w = runde(s2h(wert)); let o = ''; for (let h = 6; h <= 20; h += .5) o += `<option value="${h2s(h)}" ${Math.abs(h - w) < .01 ? 'selected' : ''}>${h2s(h)}</option>`; return `<select name="${name}" required>${o}</select>`; };
 
+// Datum als Textfeld (11.12., Mathias: Startdatum in Chrome/Windows nicht eingebbar – wie bei der Uhrzeit das Datumsfeld des Browsers ersetzt).
+// Eingabe «15.12.2026», «15.12.26», «15.12», «151226», «2026-12-15»; Knopf 📅 öffnet zusätzlich den Kalender des Browsers.
+const dTxt = iso => { if (!iso) return ''; const [j, m, t] = iso.split('-'); return `${t}.${m}.${j}`; };
+function isoAus(v){
+  v = String(v || '').trim(); if (!v) return '';
+  let t, m, j;
+  if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(v)) [j, m, t] = v.split('-').map(Number);
+  else {
+    let g = v.split(/\D+/).filter(Boolean);
+    if (g.length === 1 && /^\d{4}(\d{2}|\d{4})?$/.test(g[0])) g = [g[0].slice(0, 2), g[0].slice(2, 4), g[0].slice(4)].filter(Boolean);
+    [t, m, j] = g.map(Number);
+    if (!j) j = +(F.woche || heute()).slice(0, 4); else if (j < 100) j += 2000;
+  }
+  const d = new Date(j, m - 1, t);
+  return t && m && d.getFullYear() === j && d.getMonth() === m - 1 && d.getDate() === t ? dstr(d) : null;
+}
+const datumFeld = (name, iso, pflicht) => `<span class="pz-datum"><input type="text" name="${name}" value="${esc(dTxt(iso))}" inputmode="numeric" placeholder="TT.MM.JJJJ" autocomplete="off" data-pz-datum ${pflicht ? 'required' : ''}><button type="button" class="pz-kal" data-a="pz-kal" aria-label="Kalender öffnen" title="Kalender">📅</button><input type="date" class="pz-dpick" tabindex="-1" aria-hidden="true" data-pz-dpick></span>`;
+// Datumsfelder eines Formulars lesen → ISO; ungültig → Meldung, null
+function daten(d, namen){
+  for (const n of namen) { if (!(n in d)) continue; const iso = isoAus(d[n]); if (iso === null) { toast(`Datum «${d[n]}» nicht erkannt – z. B. 15.12.2026 eingeben.`); return null; } d[n] = iso; }
+  return d;
+}
+
 // ---------- Daten ----------
 const liste = k => Object.values(P[k] || {}).filter(x => x && !x.weg);
 const mitarbeiter = () => liste('mitarbeiter').filter(m => m.aktiv !== false).sort((x, y) => (x.reihe || 0) - (y.reihe || 0) || String(x.name).localeCompare(String(y.name), 'de'));
@@ -318,7 +341,7 @@ function blockFenster(b, vor){
       <label class="feld"><span>Notiz für die Werkstatt</span><textarea name="notiz" rows="2">${esc(x.notiz || '')}</textarea></label>
       <div class="raster r2">
         <label class="feld"><span>Mitarbeiter</span><select name="ma" required data-pz-feld="ma">${mitarbeiter().map(m => `<option value="${esc(m.id)}" ${m.id === x.ma ? 'selected' : ''}>${esc(m.name)} · ${esc(ABTEILUNGEN[m.abt] || 'Werkstatt')}</option>`).join('')}</select></label>
-        <label class="feld"><span>${b ? 'Tag' : 'Start am'}</span><input type="date" name="tag" value="${esc(x.tag)}" required></label>
+        <label class="feld"><span>${b ? 'Tag' : 'Start am'}</span>${datumFeld('tag', x.tag, true)}</label>
         <label class="feld"><span>Von</span>${zeitWahl('von', x.von)}</label>
         ${b ? `<label class="feld"><span>Bis</span>${zeitWahl('bis', x.bis)}</label>`
           : `<label class="feld"><span>Dauer (Stunden)</span><input name="dauer" inputmode="decimal" value="${esc(String(Math.round(vorschlag * 2) / 2))}" data-pz-dauer data-auto="1"></label>`}
@@ -357,8 +380,8 @@ function fzFenster(b, vor){
       <label class="feld"><span>Wofür / wer fährt</span><input name="text" value="${esc(x.text || '')}" placeholder="z. B. Montage, Lieferung – Toni"></label>
       <label class="feld"><span>Notiz</span><textarea name="notiz" rows="2">${esc(x.notiz || '')}</textarea></label>
       <div class="raster r2">
-        <label class="feld"><span>${b ? 'Tag' : 'Von Tag'}</span><input type="date" name="tag" value="${esc(x.tag)}" required></label>
-        ${b ? '' : `<label class="feld"><span>Bis Tag <span class="matt">(mehrere Tage, nur Mo–Fr)</span></span><input type="date" name="bistag" value="${esc(x.tag)}"></label>`}
+        <label class="feld"><span>${b ? 'Tag' : 'Von Tag'}</span>${datumFeld('tag', x.tag, true)}</label>
+        ${b ? '' : `<label class="feld"><span>Bis Tag <span class="matt">(mehrere Tage, nur Mo–Fr)</span></span>${datumFeld('bistag', x.tag)}</label>`}
         <label class="feld"><span>Von</span>${zeitWahl('von', x.von)}</label>
         <label class="feld"><span>Bis</span>${zeitWahl('bis', x.bis)}</label>
       </div>
@@ -414,8 +437,8 @@ function abwFenster(x, vor){
           return `<label><input type="checkbox" name="mas" value="${esc(m.id)}" ${an ? 'checked' : ''} ${v.alle ? 'disabled' : ''}> ${esc(m.name)}</label>`; }).join('')}</div></div>
       <div class="raster r2">
         <label class="feld"><span>Art</span><select name="art">${ABW_ARTEN.map(a => `<option ${a === v.art ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
-        <label class="feld"><span>Von</span><input type="date" name="von" value="${esc(v.von)}" required></label>
-        <label class="feld"><span>Bis</span><input type="date" name="bis" value="${esc(v.bis || v.von)}"></label>
+        <label class="feld"><span>Von</span>${datumFeld('von', v.von, true)}</label>
+        <label class="feld"><span>Bis</span>${datumFeld('bis', v.bis || v.von)}</label>
       </div>
       <div class="feld"><span>Dauer</span><div class="filter">${[['ganz', 'Ganzer Tag'], ['vm', 'Vormittag'], ['nm', 'Nachmittag'], ['zeit', 'Von–bis Uhrzeit']].map(([k, t]) => `<label><input type="radio" name="teil" value="${k}" ${v.teil === k ? 'checked' : ''}> ${t}</label>`).join(' ')}</div></div>
       <div class="raster r2 pz-abwzeit"><label class="feld"><span>Uhrzeit von <span class="matt">(bei «Von–bis»)</span></span>${zeitWahl('zvon', v.zvon || '13:00')}</label><label class="feld"><span>Uhrzeit bis</span>${zeitWahl('zbis', v.zbis || '15:00')}</label></div>
@@ -472,7 +495,8 @@ function sollFenster(nr){
 // ---------- Speichern aus Formularen ----------
 async function blockSpeichern(f){
   if (!darfPlanen()) return;
-  const d = Object.fromEntries(new FormData(f).entries()), alt = f.dataset.id ? (P.bloecke || {})[f.dataset.id] : null;
+  const d = daten(Object.fromEntries(new FormData(f).entries()), ['tag']), alt = f.dataset.id ? (P.bloecke || {})[f.dataset.id] : null;
+  if (!d) return;
   if (!d.nr || !d.ma || !d.tag) { toast('Auftrag, Mitarbeiter und Tag ausfüllen.'); return; }
   const m = (P.mitarbeiter || {})[d.ma], basis = {nr:d.nr, art:d.art, text:String(d.text || '').trim(), notiz:String(d.notiz || '').trim(), ma:d.ma};
   if (alt) {
@@ -492,7 +516,8 @@ async function blockSpeichern(f){
 }
 async function fzBlockSpeichern(f){
   if (!darfPlanen()) return;
-  const d = Object.fromEntries(new FormData(f).entries()), alt = f.dataset.id ? (P.bloecke || {})[f.dataset.id] : null;
+  const d = daten(Object.fromEntries(new FormData(f).entries()), ['tag', 'bistag']), alt = f.dataset.id ? (P.bloecke || {})[f.dataset.id] : null;
+  if (!d) return;
   if (!d.nr || !d.ma || !d.tag) { toast('Fahrzeug, Auftrag und Tag ausfüllen.'); return; }
   const von = runde(s2h(d.von)), bis = runde(s2h(d.bis));
   if (bis <= von) { toast('«Bis» muss nach «Von» liegen.'); return; }
@@ -521,7 +546,9 @@ async function fzSpeichern(f){
 }
 async function abwSpeichern(f){
   if (!darfPlanen()) return;
-  const fd = new FormData(f), d = Object.fromEntries(fd.entries()), id = f.dataset.id || neueId();
+  const fd = new FormData(f), d = daten(Object.fromEntries(fd.entries()), ['von', 'bis']), id = f.dataset.id || neueId();
+  if (!d) return;
+  if (!d.von) { toast('Startdatum eingeben, z. B. 15.12.2026.'); return; }
   const alle = !!d.alle, mas = alle ? [] : fd.getAll('mas');
   if (!alle && !mas.length) { toast('Mindestens eine Person wählen (oder «Alle»).'); return; }
   const bis = d.bis && d.bis >= d.von ? d.bis : d.von;
@@ -736,6 +763,8 @@ B.erweitern({
     'pz-loeschen'(){ const b = (P.bloecke || {})[F.sel]; if (b && darfPlanen()) loeschen(b); },
     'pz-abwaehlen'(){ F.sel = ''; H.render(); },
     'pz-rueck'(){ if (darfPlanen()) rueckgaengig(); },
+    'pz-kal'(el){ const txt = el.parentNode.querySelector('[data-pz-datum]'), pk = el.parentNode.querySelector('[data-pz-dpick]');
+      pk.value = isoAus(txt.value) || heute(); try { pk.showPicker(); } catch(e){ txt.focus(); txt.select(); } },
     'pz-such-wahl'(el){ const f = el.closest('form'), nr = el.dataset.nr, a = H.auftraege().find(x => x.nr === nr); if (!f) return;
       f.elements.nr.value = nr; const g = f.querySelector('.pz-gewaehlt'); g.hidden = false; g.querySelector('b').textContent = nr;
       g.childNodes[1].textContent = ' ' + (a && a.titel || '') + ' '; f.querySelector('.pz-suchbox').hidden = true;
@@ -771,7 +800,12 @@ B.erweitern({
     if (t.dataset.pzArchiv !== undefined && t.form) sucheAuffrischen(t.form);
     if (t.dataset.pzAlle !== undefined) { F.alleOffen = t.checked; H.render(); }
     if (t.dataset.pzAlleabw !== undefined && t.form) t.form.querySelectorAll('[name=mas]').forEach(c => { c.disabled = t.checked; if (t.checked) c.checked = true; });
-    if (t.name === 'von' && t.type === 'date' && t.form) { const b = t.form.querySelector('input[type=date][name=bis], input[type=date][name=bistag]'); if (b && t.value && (!b.value || b.value < t.value)) b.value = t.value; } }],
+    if (t.dataset.pzDpick !== undefined) { const txt = t.parentNode.querySelector('[data-pz-datum]'); if (t.value) { txt.value = dTxt(t.value); txt.dispatchEvent(new Event('change', {bubbles:true})); } return; }
+    if (t.dataset.pzDatum !== undefined) {
+      const iso = isoAus(t.value); t.classList.toggle('falsch', iso === null); if (iso) t.value = dTxt(iso);
+      const partner = t.form && ({von:'bis', tag:'bistag'})[t.name], b = partner && t.form.elements[partner];
+      if (iso && b) { const bi = isoAus(b.value); if (!bi || bi < iso) b.value = dTxt(iso); }
+    } }],
   eingaben:[ev => { const t = ev.target; if (!t.dataset) return;
     if (t.dataset.pzDauer !== undefined) delete t.dataset.auto;
     if (t.dataset.pzQ !== undefined && t.form) sucheAuffrischen(t.form);
