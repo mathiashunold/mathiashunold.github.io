@@ -30,7 +30,7 @@ function kurz(iso){
 const repoBereit = () => { const s = W.S(); return !!(s.token && s.repo); };
 const BETA_SEITE = /\/3d-beta\//.test(location.pathname);   // separate Testumgebung …/3d-beta/ (Branch «beta»)
 // Erweiterungsmodule (beta-raum.js, beta-cnc.js) melden Seiten, Aktionen, Formulare, Navigation und Karten der Auftragsseite an
-const MODULDATEIEN = ['beta-raum.js', 'beta-cnc.js', 'beta-aufgaben.js'];
+const MODULDATEIEN = ['beta-raum.js', 'beta-cnc.js', 'beta-aufgaben.js', 'beta-planung.js'];
 const ERW = {seiten:{}, aktionen:{}, formulare:{}, eingaben:[], aenderungen:[], nav:[], auftragKarten:[], kacheln:[], auftragSeite:[], aufmassZeilen:[], chips:[], laden:[], inhalt:[], hat:{}, daten:{}};
 function toast(t){ const el = $('#b-toast'); if (!el) return; el.textContent = t; el.classList.add('an'); clearTimeout(toast.z); toast.z = setTimeout(() => el.classList.remove('an'), 3500); }
 function modal(html){ const m = $('#b-modal'); m.innerHTML = '<div class="modal-box">' + html + '</div>'; m.classList.add('offen'); const f = $('input:not([type=radio]):not([type=checkbox]):not([type=file]),textarea,select', m); if (f) f.focus(); }
@@ -255,7 +255,10 @@ function aufbauen(){
   root.addEventListener('keydown', ev => { if (ev.key === 'Escape' && modalOffen()) modalZu(); });
 }
 function navListe(){
-  const n = NAV.slice(); ERW.nav.forEach(([r, t, nach, zahl]) => { const i = n.findIndex(x => x[0] === nach); n.splice(i < 0 ? n.length : i + 1, 0, [r, t, zahl]); });
+  // Modul-Einträge nach ihrem Vorgänger einfügen; Reihenfolge des Ladens egal (z. B. Planung nach Aufgaben)
+  const n = NAV.slice(), offen = ERW.nav.slice();
+  for (let runde = 0; offen.length && runde < 5; runde++) for (const e of offen.slice()) { const i = n.findIndex(x => x[0] === e[2]); if (i < 0 && runde < 4) continue;
+    n.splice(i < 0 ? n.length : i + 1, 0, [e[0], e[1], e[3]]); offen.splice(offen.indexOf(e), 1); }
   const erlaubt = n.filter(([r]) => (!SEITE_MODUL.hasOwnProperty(r) || recht(SEITE_MODUL[r]) >= 1) && (r !== 'tickets' || ticketsSehen()));
   if (recht('verwaltung') < 1) erlaubt.push(['verwaltung/geraet', 'Gerät']);
   return erlaubt;
@@ -263,7 +266,7 @@ function navListe(){
 function navZeichnen(name){
   const offen = alleTickets().filter(t => AKTIV.includes(t.status)).length;
   const zahl = (r, f) => { const z = r === 'tickets' ? offen : f ? (() => { try { return f(); } catch(e){ return 0; } })() : 0; return z ? `<span class="zahl">${z}</span>` : ''; };
-  $('#b-nav').innerHTML = navListe().map(([r, t, f]) => `<a href="#/${r}" class="${r === name || r.split('/')[0] === name || (name === 'auftrag' && r === 'auftraege') ? 'an' : ''}">${t}${zahl(r, f)}</a>`).join('') + '<a href="#/" class="nur-menue" data-a="abmelden">Abmelden</a>';
+  $('#b-nav').innerHTML = navListe().map(([r, t, f]) => `<a href="#/${r}" class="${r === name || r.split('/')[0] === name || (name === 'auftrag' && r === 'auftraege') ? 'an' : ''}">${typeof t === 'function' ? t() : t}${zahl(r, f)}</a>`).join('') + '<a href="#/" class="nur-menue" data-a="abmelden">Abmelden</a>';
 }
 function aktuell(){
   const h = location.hash;
@@ -1047,14 +1050,15 @@ const MODULE = [
   {k:'bearbeitungen', t:'3D: Bearbeitungen', d:'Bohrungen und Nuten beim Antippen eines Teils', stufen:[0,1]},
   {k:'cnc', t:'CNC-Check', d:'Befunde der CNC-Vorabkontrolle · Bearbeiten: prüfen lassen, quittieren', stufen:[0,1,2]},
   {k:'kunde', t:'Kundenlink', d:'3D-Link mit eigenem Passwort (Etappe 2)', stufen:[0,1,2]},
+  {k:'planung', t:'Planung', d:'Produktion und Montage · Ansehen: Programm der Werkstatt, erledigt melden · Bearbeiten: einplanen, Mitarbeiter, Abwesenheiten', stufen:[0,1,2]},
   {k:'aufgaben', t:'Aufgaben', d:'To-do je Auftrag · Ansehen: sehen und eigene abhaken · Bearbeiten: erfassen, zuweisen, ändern', stufen:[0,1,2]},
   {k:'tickets', t:'Tickets', d:'Ansehen: melden und alle sehen · Bearbeiten: Status, Priorität, zuweisen', stufen:[0,1,2]},
   {k:'verwaltung', t:'Verwaltung', d:'Firma, Logo, Gruppen – nur Admin', stufen:[0,2], fix:true},
 ];
 const GRUPPEN_STANDARD = {      // Entscheid Mathias 30.11.: drei Gruppen
-  admin:{name:'Verwaltung / Admin', r:{uebersicht:1, auftraege:2, aufmass:2, '3d':2, bearbeitungen:1, cnc:2, kunde:2, aufgaben:2, tickets:2, verwaltung:2}},
-  projektleitung:{name:'Projektleitung / AVOR', r:{uebersicht:1, auftraege:2, aufmass:2, '3d':2, bearbeitungen:1, cnc:2, kunde:2, aufgaben:2, tickets:2, verwaltung:0}},
-  werkstatt:{name:'Werkstatt', r:{uebersicht:1, auftraege:1, aufmass:0, '3d':1, bearbeitungen:1, cnc:0, kunde:0, aufgaben:1, tickets:1, verwaltung:0}},
+  admin:{name:'Verwaltung / Admin', r:{uebersicht:1, auftraege:2, aufmass:2, '3d':2, bearbeitungen:1, cnc:2, kunde:2, aufgaben:2, planung:2, tickets:2, verwaltung:2}},
+  projektleitung:{name:'Projektleitung / AVOR', r:{uebersicht:1, auftraege:2, aufmass:2, '3d':2, bearbeitungen:1, cnc:2, kunde:2, aufgaben:2, planung:2, tickets:2, verwaltung:0}},
+  werkstatt:{name:'Werkstatt', r:{uebersicht:1, auftraege:1, aufmass:0, '3d':1, bearbeitungen:1, cnc:0, kunde:0, aufgaben:1, planung:1, tickets:1, verwaltung:0}},
 };
 let RECHTE = ls.json('beta-rechte', {v:1, zeit:'', gruppen:JSON.parse(JSON.stringify(GRUPPEN_STANDARD))});
 
@@ -1092,7 +1096,7 @@ function recht(m){
   if (!g) return m === 'uebersicht' ? 1 : 0;
   return rWert(ich.gruppe, g, m);
 }
-const SEITE_MODUL = {'':'uebersicht', auftraege:'auftraege', auftrag:'auftraege', aufmass:'aufmass', raum:'aufmass', cnc:'cnc', 'cnc-quitt':'cnc', aufgaben:'aufgaben', tickets:'tickets', verwaltung:'verwaltung'};
+const SEITE_MODUL = {'':'uebersicht', auftraege:'auftraege', auftrag:'auftraege', aufmass:'aufmass', raum:'aufmass', cnc:'cnc', 'cnc-quitt':'cnc', aufgaben:'aufgaben', planung:'planung', tickets:'tickets', verwaltung:'verwaltung'};
 // Aktionen/Formulare, die etwas ändern → brauchen «Bearbeiten» im jeweiligen Modul
 const SCHREIB = {
   auftraege:['auftrag-neu','archiv','phase','foto-weg','pos-phase','pos-neu','pos-bearb','pos-weg','plan-weg'],
@@ -1749,7 +1753,7 @@ window.BETA = {
   erweitern(e){ for (const k of Object.keys(e)) { if (Array.isArray(ERW[k])) ERW[k].push(...[].concat(e[k])); else Object.assign(ERW[k], e[k]); } },
   h: {$, $$, esc, ls, mz, zuKnopf:(t, k) => zuKnopf(t, k), toast, modal, modalZu, modalOffen, kurz, jetztIso, neueId, PFEIL, W:() => W, repoBereit, render:() => render(false), aktuell, auftrag, auftraege, seitenkopf,
     kontrolleSchreiben, dateiSchreiben, fotoUrl, bildVerkleinern, keinRepoHinweis, personenListe, firma:() => FIRMA, logoVon, BETA_SEITE, ticketFormular,
-    recht, ich:ICH, personen, plName, istAdmin, posTitel},
+    recht, ich:ICH, personen, plName, istAdmin, posTitel, phase, pl, PHASEN},
   stop(){
     uploadParken();
     removeEventListener('hashchange', route);

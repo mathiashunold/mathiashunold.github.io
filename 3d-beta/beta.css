@@ -484,3 +484,61 @@ html.beta[data-bthema="dunkel"] #beta .kachel .k-titel{color:var(--b-akzent)}
 #beta details.karte[open] > summary h3::before{content:'▾ '}
 #beta details.b-angaben,#beta details.b-upklapp{margin-top:0}
 @media (max-width:520px){ #beta .b-kacheln{grid-template-columns:1fr 1fr;gap:8px} #beta .kachel{min-height:118px;padding:10px 11px} #beta .kachel .k-titel{font-size:14.5px} }
+
+/* Produktions- und Montageplanung (beta-planung.js, 11.12.) */
+#beta .bw.bw-breit{max-width:1600px}
+#beta .pz-woche{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#beta .pz-woche b{font-family:var(--b-titel);letter-spacing:.08em;font-size:18px;color:var(--b-stark)}
+#beta .pz-legende{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--b-matt)}
+#beta .pz-legende i{display:inline-block;width:12px;height:12px;margin-right:5px;vertical-align:-1px}
+#beta .pz-legende i.abw,#beta .pz-abw{background:repeating-linear-gradient(135deg,#bdb6ab 0 6px,#cfc9bf 6px 12px)}
+#beta .pz-layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:14px;align-items:start}
+#beta .pz-offen{background:var(--b-f1);border:1px solid var(--b-linie);padding:12px;max-height:calc(100vh - 160px);overflow:auto;position:sticky;top:calc(var(--b-kopf) + 10px)}
+#beta .pz-offen h3{font-size:17px;margin-bottom:4px}
+#beta .pz-auftrag{border:1px solid var(--b-linie);border-left:5px solid var(--b-linie2);padding:7px 9px;margin-bottom:7px;background:var(--b-f1);cursor:grab}
+#beta .pz-auftrag.gewaehlt{outline:2px solid var(--b-akzent);outline-offset:1px}
+#beta .pz-a-titel{all:unset;cursor:pointer;display:block;font-size:13.5px;line-height:1.35;color:var(--b-text)}
+#beta .pz-a-titel b{color:var(--b-stark)}
+#beta .pz-soll{display:grid;grid-template-columns:70px 1fr 38px;gap:6px;align-items:center;font-size:11.5px;margin-top:3px}
+#beta .pz-bar{height:5px;background:var(--b-f3);position:relative}
+#beta .pz-bar i{position:absolute;inset:0 auto 0 0;background:var(--b-gut)}
+#beta .pz-scroll{overflow-x:auto;border:1px solid var(--b-linie);background:var(--b-f1)}
+#beta .pz-raster{display:grid;grid-template-columns:130px repeat(5,minmax(170px,1fr));min-width:980px}
+#beta .pz-kopf{padding:6px 8px 16px;border-left:1px solid var(--b-linie);border-bottom:1px solid var(--b-linie2);background:var(--b-f2);font-size:13px;position:relative}
+#beta .pz-kopf b{font-family:var(--b-titel);letter-spacing:.08em;text-transform:uppercase;color:var(--b-stark)}
+#beta .pz-kopf.heute{background:#efe6d9}
+html.beta[data-bthema="dunkel"] #beta .pz-kopf.heute{background:#221c14}
+#beta .pz-skala{position:absolute;left:0;right:0;bottom:2px;height:12px}
+#beta .pz-skala i{position:absolute;transform:translateX(-50%);font-size:10px;font-style:normal;color:var(--b-matt2)}
+#beta .pz-name{padding:8px;border-bottom:1px solid var(--b-linie);font-size:13.5px;background:var(--b-f2);position:sticky;left:0;z-index:2}
+#beta .pz-tag{position:relative;height:62px;border-left:1px solid var(--b-linie);border-bottom:1px solid var(--b-linie);
+  background-image:repeating-linear-gradient(90deg,transparent 0,transparent calc(10% - 1px),var(--b-linie) calc(10% - 1px),var(--b-linie) 10%)}
+#beta .pz-tag.heute{background-color:rgba(142,120,97,.06)}
+#beta .pz-tag.drop{outline:2px dashed var(--b-akzent);outline-offset:-3px}
+#beta .pz-blk{position:absolute;top:5px;height:42px;padding:2px 5px;font:inherit;font-size:11.5px;line-height:1.2;color:#fff;border:0;text-align:left;overflow:hidden;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+#beta .pz-blk[draggable="true"]{cursor:grab}
+#beta .pz-blk b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff;font-weight:500}
+#beta .pz-blk span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.92}
+#beta .pz-blk.fertig{opacity:.5}
+#beta .pz-blk.fertig::after{content:"✓";position:absolute;right:3px;top:1px;font-weight:700}
+#beta .pz-abw{position:absolute;top:5px;height:42px;border:0;padding:2px 5px;font:inherit;font-size:11px;color:#3b3631;text-align:left;cursor:pointer;opacity:.9}
+#beta .pz-last{position:absolute;left:4px;right:4px;bottom:4px;height:4px;background:var(--b-f3)}
+#beta .pz-last span{position:absolute;inset:0 auto 0 0;background:var(--b-gut)}
+#beta .pz-last.voll span{background:var(--b-pruefen)}
+#beta .pz-last.zuviel span{background:var(--b-fehler)}
+/* Werkstatt-Anzeige: grosse Schrift, grosse Tippziele */
+#beta .pz-uhr{font-family:var(--b-titel);font-size:34px;letter-spacing:.06em;color:var(--b-stark);margin-right:10px}
+#beta .pz-tage{margin-bottom:14px;flex-wrap:wrap}
+#beta .pz-karten{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+#beta .pz-karte{background:var(--b-f1);border:1px solid var(--b-linie);border-top:3px solid var(--b-akzent);padding:14px 16px}
+#beta .pz-karte h3{font-size:22px;margin-bottom:10px}
+#beta .pz-job{border-left:6px solid var(--b-linie2);padding:8px 10px;margin-bottom:10px;background:var(--b-f2);font-size:16px}
+#beta .pz-job.jetzt{box-shadow:0 0 0 2px var(--b-akzent)}
+#beta .pz-job.fertig{opacity:.6}
+#beta .pz-job .pz-zeit{font-family:var(--b-titel);font-size:19px;letter-spacing:.04em;color:var(--b-stark)}
+#beta .pz-job .pz-was b{color:var(--b-stark)}
+#beta .pz-job .pz-notiz{margin-top:4px;color:var(--b-pruefen)}
+#beta .pz-job .kfuss .knopf{min-height:44px;min-width:70px}
+#beta .pz-abwtext{font-style:italic;color:var(--b-matt);margin:0 0 8px}
+@media (max-width:900px){ #beta .pz-layout{grid-template-columns:minmax(0,1fr)} #beta .pz-offen{position:static;max-height:240px} #beta .pz-karten{grid-template-columns:1fr} }
+#beta .pz-layout > *{min-width:0}
