@@ -594,7 +594,7 @@ function seiteAuftrag(args){
         <label class="feld"><span>Objekt</span><input name="titel" value="${esc(a.titel)}"></label>
         <label class="feld"><span>Kunde</span><input name="kunde" value="${esc(a.kunde)}"></label>
         <label class="feld"><span>Projektleitung *</span>${plFeld(pl(a))}</label>
-        <label class="feld"><span>Montagetermin</span><input type="date" name="mt" value="${esc(montage(a))}"></label></div>
+        <label class="feld"><span>Montage-Start</span><input type="date" name="mt" value="${esc(montage(a))}"></label></div>
         <div class="kfuss"><button class="knopf klein" type="submit">Speichern</button></div>
       </form>${personenListe()}</details>
   ${mitPos ? '' : uploadKlapp(a)}
@@ -1502,7 +1502,7 @@ const AKTION = {
   'auftrag-neu'(){
     modal(`<h3>Neuer Auftrag</h3><form data-form="auftrag-neu"><div class="raster r2"><label class="feld"><span>Auftragsnummer</span><input name="nr" required inputmode="numeric" placeholder="26432"></label>
       <label class="feld"><span>Projektleitung *</span>${plFeld(ICH() && !ICH().not ? (ICH().kuerzel || ICH().name || '') : '')}</label></div>
-      <label class="feld"><span>Montagetermin</span><input type="date" name="mt"></label>
+      <label class="feld"><span>Montage-Start</span><input type="date" name="mt"></label>
       <label class="feld"><span>Objekt</span><input name="titel" placeholder="z. B. Küche Wohnung …"></label><label class="feld"><span>Kunde</span><input name="kunde"></label>${personenListe()}
       <div class="modal-fuss"><button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">Anlegen und öffnen</button></div></form>`);
   },

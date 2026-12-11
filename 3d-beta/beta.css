@@ -623,3 +623,27 @@ html.beta[data-bthema="dunkel"] #beta,html.beta[data-bthema="dunkel"] #beta inpu
 #beta .pz-datum input.falsch{outline:2px solid #c62828;outline-offset:-2px}
 #beta .pz-kal{border:1px solid var(--b-linie2);border-left:0;background:var(--b-f2);cursor:pointer;padding:0 10px;font-size:16px;color:var(--b-text)}
 #beta .pz-dpick{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0}
+/* Planung 7. Runde (11.12.): Montage-Warnung, Kommentare, Grobplanung 8 Wochen */
+#beta .pz-blk .pz-kommmark{position:absolute;right:22px;bottom:2px;font-style:normal;font-size:11px;line-height:1;background:#fff;color:#c62828;padding:2px 3px;box-shadow:0 0 0 1.5px #c62828;font-weight:700}
+#beta .pz-warn{grid-column:1 / -1;font-size:11px;color:#c62828;line-height:1.3}
+#beta .pz-mtkopf{display:inline-block;margin-left:4px;padding:0 4px;font-size:10.5px;background:#2f6f8f;color:#fff;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:1px}
+#beta .pz-umsch{margin:0}
+#beta .pz-grob{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
+#beta .pz-grob th,#beta .pz-grob td{border:1px solid var(--b-linie);padding:4px 6px;text-align:left;vertical-align:top}
+#beta .pz-grob thead th{background:var(--b-f2);font-weight:400}
+#beta .pz-grob thead th.heute{background:rgba(142,120,97,.15)}
+#beta .pz-grob tbody th{white-space:nowrap;background:var(--b-f2);font-weight:400}
+#beta .pz-grob .pz-gabt th{font-weight:700;color:var(--b-stark)}
+#beta .pz-grob .pz-gma th{padding-left:20px;color:var(--b-matt)}
+#beta .pz-gz{all:unset;cursor:pointer;display:block;width:100%;font-variant-numeric:tabular-nums}
+#beta .pz-gz span{display:block;font-size:12px}
+#beta .pz-gz i{display:block;height:6px;background:var(--b-f3);position:relative;margin-top:3px}
+#beta .pz-gz u{position:absolute;inset:0 auto 0 0;background:#4e8a3a;text-decoration:none}
+#beta .pz-gz.orange u{background:#d9822b}#beta .pz-gz.rot u{background:#c62828}#beta .pz-gz.rot span{color:#c62828;font-weight:700}
+#beta .pz-gabt .pz-gz span{font-weight:700}
+#beta .pz-mtchip{display:inline-block;margin:1px 3px 1px 0;padding:1px 5px;border-left:4px solid var(--b-linie2);background:var(--b-f2);font-size:12px}
+#beta .pz-komm{list-style:none;margin:0 0 8px;padding:0}
+#beta .pz-komm li{border-left:3px solid #d9822b;padding:5px 8px;margin-bottom:6px;background:var(--b-f2);font-size:14px}
+#beta .pz-komm li.erl{border-left-color:#4e8a3a;opacity:.7}
+#beta .pz-kommform{display:flex;gap:6px;align-items:flex-end;flex-wrap:wrap}
+#beta .pz-kommform textarea{flex:1;min-width:200px;font:inherit}
