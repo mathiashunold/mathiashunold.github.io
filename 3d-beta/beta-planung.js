@@ -20,7 +20,8 @@ const VORSCHLAEGE = ['Werkstattplanung', 'Zuschnitt', 'CNC', 'Kanten', 'Bankraum
 const FARBEN = ['#8E7861', '#3f7a9c', '#6f8a3c', '#b5651d', '#7b5aa6', '#2f8f83', '#a0485d', '#5b6f8f'];
 const LEER = () => ({v:1, mitarbeiter:{}, fahrzeuge:{}, bloecke:{}, abw:{}, soll:{}});
 let P = Object.assign(LEER(), ls.json('beta-planung', {}));
-const F = {woche:null, ansicht:null, tag:null, werkWoche:false, gewaehlt:''};   // gewaehlt = Auftrag zum Einplanen per Antippen (Tablet)
+const F = {woche:null, ansicht:null, tag:null, werkWoche:false, gewaehlt:'', sel:'', kopie:null, tippEinf:false, maus:null, alleOffen:false};   // sel = ausgewählter Block, kopie = Ctrl+C, maus = Feld unter der Maus (Ctrl+V)
+const RUECK = [];                                               // Rückgängig: [[id, Kopie|null] …]   // gewaehlt = Auftrag zum Einplanen per Antippen (Tablet)
 
 // ---------- Hilfen Datum/Zeit ----------
 const p2 = n => String(n).padStart(2, '0');
@@ -149,9 +150,9 @@ const pos = (von, bis) => `left:${((von - T0) / SPANNE * 100).toFixed(3)}%;width
 function blockHtml(b, info, ziehbar){
   const a = info.m.get(b.nr), von = s2h(b.von), bis = s2h(b.bis);
   const kf = b.art === 'fz' && ueberlappt(b).length;
-  return `<button type="button" class="pz-blk${b.erledigt ? ' fertig' : ''}${b.art === 'fz' ? ' fz' : ''}${kf ? ' konflikt' : ''}" style="${pos(Math.max(T0, von), Math.min(T1, bis))};background:${info.farbe(b.nr)}" data-a="pz-block" data-id="${esc(b.id)}"
+  return `<button type="button" class="pz-blk${b.erledigt ? ' fertig' : ''}${b.art === 'fz' ? ' fz' : ''}${kf ? ' konflikt' : ''}${F.sel === b.id ? ' sel' : ''}" style="${pos(Math.max(T0, von), Math.min(T1, bis))};background:${info.farbe(b.nr)}" data-a="pz-block" data-id="${esc(b.id)}"
     ${ziehbar ? `data-pz-block="${esc(b.id)}"` : ''} title="${esc(`${b.von}–${b.bis} · ${b.nr}${a && a.titel ? ' ' + a.titel : ''} · ${b.text || ART_TEXT[b.art] || ''}${b.notiz ? ' · Notiz: ' + b.notiz : ''}${kf ? ' · doppelt belegt!' : ''}`)}">
-    ${b.notiz ? '<i class="pz-notizmark" aria-label="mit Notiz">📝</i>' : ''}<b>${esc(b.nr)}${a && a.titel ? ' ' + esc(a.titel) : ''}</b><span>${esc(b.text || ART_TEXT[b.art] || '')}</span></button>`;
+    ${ziehbar ? '<i class="pz-kante l" data-kante="l" title="Ziehen = Beginn ändern"></i><i class="pz-kante r" data-kante="r" title="Ziehen = Ende ändern"></i>' : ''}${b.notiz ? '<i class="pz-notizmark" aria-label="mit Notiz">📝</i>' : ''}<b>${esc(b.nr)}${a && a.titel ? ' ' + esc(a.titel) : ''}</b><span>${esc(b.text || ART_TEXT[b.art] || '')}</span></button>`;
 }
 function raster(info, ziehbar){
   const tage = wocheTage(), ma = mitarbeiter(), h = heute();
@@ -187,28 +188,65 @@ function wochenNav(){
     ${F.woche !== montag(heute()) ? '<button class="knopf klein leer" type="button" data-a="pz-woche" data-wert="0">Heute</button>' : ''}</div>`;
 }
 
+// ---------- Liste «Einzuplanen» (11.12., Vorschlag angenommen: Suche, Gruppen Produktion/Montage/Planung, eine Zeile je Auftrag, Rest-Stunden) ----------
+const GRUPPEN = [[1, 'Produktion'], [2, 'Montage'], [0, 'Planung']];
+const gruppeZu = () => { try { return JSON.parse(ls.get('pz-gruppen-zu') || 'null') || ['0']; } catch(e){ return ['0']; } };
+function restInfo(nr){
+  const s = (P.soll || {})[nr] || {}, g = geplant(nr), arten = Object.keys(ARTEN).filter(k => zahl(s[k]));
+  if (!arten.length) return {ohne:true, rest:0, titel:'Keine kalkulierte Zeit erfasst'};
+  const rest = arten.reduce((x, k) => x + Math.max(0, zahl(s[k]) - g[k]), 0);
+  return {rest, fertig:rest < .01, titel:arten.map(k => `${ARTEN[k]}: ${stunden(g[k])} von ${stunden(zahl(s[k]))} eingeplant`).join(' · ')};
+}
+function offenListe(info, offen){
+  const zu = gruppeZu();
+  const zeile = a => { const ri = restInfo(a.nr), such = [a.nr, a.titel, a.kunde, H.pl(a)].join(' ').toLowerCase();
+    return `<div class="pz-auftrag pz-zeile${F.gewaehlt === a.nr ? ' gewaehlt' : ''}" data-pz-auftrag="${esc(a.nr)}" data-pz-such="${esc(such)}" ${ri.fertig && !F.alleOffen ? 'hidden data-pz-fertig="1"' : ''} style="border-left-color:${info.farbe(a.nr)}">
+      <button type="button" class="pz-a-titel" data-a="pz-waehlen" data-nr="${esc(a.nr)}" title="${esc(ri.titel)}"><b>${esc(a.nr)}</b> ${esc(a.titel || '')}</button>
+      <span class="pz-rest" title="${esc(ri.titel)}">${ri.ohne ? '<span class="t-pruefen">Zeit fehlt</span>' : ri.fertig ? '<span class="t-gut">eingeplant ✓</span>' : esc(stunden(ri.rest)) + ' offen'}</span>
+      <button class="pz-stift" type="button" data-a="pz-soll" data-nr="${esc(a.nr)}" title="Kalkulierte Zeit" aria-label="Kalkulierte Zeit ${esc(a.nr)}">✎</button>
+      <span class="pz-griff" aria-hidden="true" title="Ziehen">⠿</span></div>`; };
+  return `<aside class="pz-offen"><h3>Einzuplanen</h3>
+    <input type="search" class="pz-filter" data-pz-filter placeholder="Nr., Objekt oder Kunde" autocomplete="off">
+    <label class="sehrklein pz-alle"><input type="checkbox" data-pz-alle ${F.alleOffen ? 'checked' : ''}> auch fertig eingeplante</label>
+    ${GRUPPEN.map(([ph, t]) => { const l = offen.filter(a => H.phase(a) === ph); if (!l.length) return '';
+      return `<details class="pz-gruppe" data-pz-gruppe="${ph}" ${zu.includes(String(ph)) ? '' : 'open'}><summary>${t} <span class="matt">(${l.length})</span></summary>${l.map(zeile).join('')}</details>`; }).join('') || '<p class="klein matt">Keine aktiven Aufträge.</p>'}
+    <p class="sehrklein matt pz-tipp">Auftrag am ⠿ packen und in den Plan ziehen – oder im Plan auf ein freies Feld tippen.</p></aside>`;
+}
+function offenFiltern(q){
+  q = q.trim().toLowerCase();
+  $$('#beta .pz-zeile').forEach(z => { z.hidden = q ? !z.dataset.pzSuch.includes(q) : !!z.dataset.pzFertig; });
+  $$('#beta .pz-gruppe').forEach(g => { const n = $$('.pz-zeile', g).filter(z => !z.hidden).length; g.hidden = !n && !!q; if (q && n) g.open = true; });
+}
+// Auswahlleiste (auch fürs Tablet: Bearbeiten / Kopieren / Löschen)
+function auswahlLeiste(info){
+  const b = F.sel && (P.bloecke || {})[F.sel], rk = RUECK.length ? '<button class="knopf klein leer" type="button" data-a="pz-rueck" title="Ctrl+Z">↶ Rückgängig</button>' : '';
+  if (F.tippEinf && F.kopie) return `<div class="pz-leiste">Kopie <b>${esc(F.kopie.nr)}</b> (${esc(stunden(dauer(F.kopie)))}) – auf ein freies Feld tippen zum Einfügen. <button class="knopf klein leer" type="button" data-a="pz-einf-ende">Fertig</button>${rk}</div>`;
+  if (!b || b.weg) return rk ? `<div class="pz-leiste">${rk}</div>` : '';
+  const a = info.m.get(b.nr);
+  return `<div class="pz-leiste"><span><b>${esc(b.nr)}</b> ${esc(a && a.titel || '')} · ${tagName(b.tag)} ${kurzDatum(b.tag)} ${esc(b.von)}–${esc(b.bis)} · ${esc(stunden(dauer(b)))}</span>
+    <button class="knopf klein leer" type="button" data-a="pz-bearb">Bearbeiten</button><button class="knopf klein leer" type="button" data-a="pz-kopieren" title="Ctrl+C, dann Ctrl+V wo die Maus steht">Kopieren</button>
+    <button class="knopf klein leer t-fehler" type="button" data-a="pz-loeschen" title="Entf">Löschen</button>${rk}<button class="textknopf" type="button" data-a="pz-abwaehlen" aria-label="Auswahl aufheben">✕</button>
+    <span class="sehrklein matt pz-tasten">Entf = löschen · Ctrl+C / Ctrl+V = kopieren · Kanten ziehen = Zeit ändern · Doppelklick = bearbeiten</span></div>`;
+}
+
 // ---------- Seite «Planung» (Admin, Projektleitung) ----------
 function seitePlanung(args, q){
   if (!F.woche) F.woche = montag(heute());
   const werk = !darfPlanen() || F.ansicht === 'werkstatt';
   if (werk) return seiteWerkstatt();
   const info = auftragInfo(), offen = einzuplanen(info);
+  const sx = ($('#beta .pz-scroll') || {}).scrollLeft || 0, sy = ($('#beta .pz-offen') || {}).scrollTop || 0, fq = ($('#beta [data-pz-filter]') || {}).value || '';
   $('#b-app').innerHTML = `<div class="bw bw-breit">
   ${H.seitenkopf('Produktion und Montage', 'Planung', `<button class="knopf leer" type="button" data-a="pz-abw-neu">+ Abwesenheit</button><button class="knopf leer" type="button" data-a="pz-ma">Mitarbeiter</button><button class="knopf leer" type="button" data-a="pz-fz">Fahrzeuge</button><button class="knopf leer" type="button" data-a="pz-ansicht" data-wert="werkstatt">Werkstatt-Anzeige</button>`)}
   ${H.keinRepoHinweis()}
   <div class="zwischen" style="flex-wrap:wrap;gap:10px;margin-bottom:10px">${wochenNav()}${legende(info)}</div>
   <div class="pz-layout">
-    <aside class="pz-offen"><h3>Einzuplanen</h3><p class="sehrklein matt" style="margin:0 0 8px">Auftrag packen und in die Terminplanung ziehen (Maus oder Finger). Dauer = Rest der kalkulierten Zeit, im Fenster änderbar.</p>
-      ${offen.map(a => { const s = (P.soll || {})[a.nr] || {}, g = geplant(a.nr);
-        const balken = k => { const z = zahl(s[k]); return z ? `<div class="pz-soll"><span>${ARTEN[k]}</span><span class="pz-bar"><i style="width:${Math.min(100, g[k] / z * 100).toFixed(0)}%"></i></span><span class="matt">${Math.round(g[k] / z * 100)} %</span></div>` : ''; };
-        return `<div class="pz-auftrag${F.gewaehlt === a.nr ? ' gewaehlt' : ''}" data-pz-auftrag="${esc(a.nr)}" style="border-left-color:${info.farbe(a.nr)}">
-          <span class="pz-griff" aria-hidden="true" title="Ziehen">⠿</span>          <button type="button" class="pz-a-titel" data-a="pz-waehlen" data-nr="${esc(a.nr)}"><b>${esc(a.nr)}</b> ${esc(a.titel || '')}<br><span class="sehrklein matt">${esc(H.PHASEN[H.phase(a)])}${H.pl(a) ? ' · ' + esc(H.pl(a)) : ''}</span></button>
-          ${balken('avor')}${balken('prod')}${balken('mont')}
-          <button class="textknopf sehrklein" type="button" data-a="pz-soll" data-nr="${esc(a.nr)}">Kalkulierte Zeit ✎${!(s.avor || s.prod || s.mont) ? ' <span class="t-pruefen">fehlt</span>' : ''}</button></div>`; }).join('') || '<p class="klein matt">Keine aktiven Aufträge.</p>'}
-    </aside>
-    <div class="pz-haupt">${F.gewaehlt ? `<div class="hilfebox" style="margin:0 0 8px">Auftrag <b>${esc(F.gewaehlt)}</b> gewählt – jetzt im Plan auf Mitarbeiter und Zeit tippen. <button class="textknopf" type="button" data-a="pz-waehlen" data-nr="">Abbrechen</button></div>` : ''}
+    ${offenListe(info, offen)}
+    <div class="pz-haupt">${auswahlLeiste(info)}${F.gewaehlt ? `<div class="hilfebox" style="margin:0 0 8px">Auftrag <b>${esc(F.gewaehlt)}</b> gewählt – jetzt im Plan auf Mitarbeiter und Zeit tippen. <button class="textknopf" type="button" data-a="pz-waehlen" data-nr="">Abbrechen</button></div>` : ''}
       ${raster(info, true)}</div>
   </div></div>`;
+  const sc = $('#beta .pz-scroll'); if (sc) sc.scrollLeft = sx; const of = $('#beta .pz-offen'); if (of) of.scrollTop = sy;
+  if (fq) { const f = $('#beta [data-pz-filter]'); f.value = fq; offenFiltern(fq); }
 }
 
 // ---------- Werkstatt-Anzeige ----------
@@ -244,12 +282,11 @@ function blockFenster(b, vor){
   const info = auftragInfo(), x = b || Object.assign({von:'07:00', tag:heute()}, vor || {});
   const ma = (P.mitarbeiter || {})[x.ma] || mitarbeiter()[0];
   if (!b) { x.ma = ma && ma.id; x.art = x.art || artFuer(ma); }
-  const auftr = [...info.m.values()].filter(a => !a.archiv || a.nr === x.nr).sort((p, q) => String(q.nr).localeCompare(String(p.nr), 'de', {numeric:true}));
   const a = info.m.get(x.nr), vorschlag = b ? dauer(b) : (x.nr && rest(x.nr, x.art)) || 2;
   modal(`<h3>${b ? 'Eingeplant' : 'Einplanen'}</h3>
     <form data-form="pz-block" data-id="${esc(b ? b.id : '')}">
       <div class="raster r2">
-        <label class="feld"><span>Auftrag</span><select name="nr" required data-pz-feld="nr"><option value="">– wählen –</option>${auftr.map(o => `<option value="${esc(o.nr)}" ${o.nr === x.nr ? 'selected' : ''}>${esc(o.nr)} ${esc(o.titel || '')}</option>`).join('')}</select></label>
+        ${auftragSuche(x.nr)}
         <label class="feld"><span>Art</span><select name="art" data-pz-feld="art">${Object.entries(ARTEN).map(([k, t]) => `<option value="${k}" ${x.art === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       </div>
       <label class="feld"><span>Beschreibung</span><input name="text" list="pz-vorschlaege" value="${esc(x.text || '')}" placeholder="z. B. Zuschnitt, CNC, Bankraum"></label>
@@ -268,15 +305,30 @@ function blockFenster(b, vor){
         <button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">${b ? 'Speichern' : 'Einplanen'}</button></div>
     </form>`);
 }
+// Auftrag suchen (11.12., Wunsch Mathias: Suche nach Name und Kommissionsnummer, Haken «auch archivierte»)
+function treffer(q, archiv){
+  q = String(q || '').trim().toLowerCase();
+  const l = H.auftraege().filter(a => (archiv || !a.archiv) && (!q || [a.nr, a.titel, a.kunde].join(' ').toLowerCase().includes(q)))
+    .sort((x, y) => (x.archiv ? 1 : 0) - (y.archiv ? 1 : 0) || String(y.nr).localeCompare(String(x.nr), 'de', {numeric:true})).slice(0, 12);
+  return l.map(a => `<button type="button" class="pz-treffer" data-a="pz-such-wahl" data-nr="${esc(a.nr)}"><b>${esc(a.nr)}</b> ${esc(a.titel || '')}<span class="matt"> ${esc(a.kunde || '')}${a.archiv ? ' · Archiv' : ''}</span></button>`).join('')
+    || '<p class="klein matt" style="margin:6px 0">Kein Auftrag gefunden.</p>';
+}
+function auftragSuche(nr){
+  const a = nr && auftragInfo().m.get(nr);
+  return `<div class="feld pz-suchfeld"><span>Auftrag</span><input type="hidden" name="nr" value="${esc(nr || '')}">
+    <div class="pz-gewaehlt" ${nr ? '' : 'hidden'}><b>${esc(nr || '')}</b> ${esc(a && a.titel || '')} <button class="textknopf" type="button" data-a="pz-such-neu">ändern</button></div>
+    <div class="pz-suchbox" ${nr ? 'hidden' : ''}><input type="search" data-pz-q placeholder="Kommissionsnummer oder Name" autocomplete="off">
+      <label class="sehrklein"><input type="checkbox" data-pz-archiv> auch archivierte</label><div class="pz-trefferliste" data-pz-treffer>${nr ? '' : treffer('', false)}</div></div></div>`;
+}
+function sucheAuffrischen(f){ const q = f.querySelector('[data-pz-q]'), ar = f.querySelector('[data-pz-archiv]'), l = f.querySelector('[data-pz-treffer]'); if (l) l.innerHTML = treffer(q.value, ar.checked); }
 // Fahrzeug einplanen: Auftrag, Tag(e), Von/Bis – zählt nicht zur kalkulierten Zeit
 function fzFenster(b, vor){
   const info = auftragInfo(), x = b || Object.assign({von:'07:00', bis:'17:00', tag:heute()}, vor || {});
-  const auftr = [...info.m.values()].filter(a => !a.archiv || a.nr === x.nr).sort((p, q) => String(q.nr).localeCompare(String(p.nr), 'de', {numeric:true}));
   modal(`<h3>${b ? 'Fahrzeug eingeplant' : 'Fahrzeug einplanen'}</h3>
     <form data-form="pz-fzblock" data-id="${esc(b ? b.id : '')}">
       <div class="raster r2">
         <label class="feld"><span>Fahrzeug</span><select name="ma" required>${fahrzeuge().map(f => `<option value="${esc(f.id)}" ${f.id === x.ma ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>
-        <label class="feld"><span>Auftrag</span><select name="nr" required><option value="">– wählen –</option>${auftr.map(o => `<option value="${esc(o.nr)}" ${o.nr === x.nr ? 'selected' : ''}>${esc(o.nr)} ${esc(o.titel || '')}</option>`).join('')}</select></label>
+        ${auftragSuche(x.nr)}
       </div>
       <label class="feld"><span>Wofür / wer fährt</span><input name="text" value="${esc(x.text || '')}" placeholder="z. B. Montage, Lieferung – Toni"></label>
       <label class="feld"><span>Notiz</span><textarea name="notiz" rows="2">${esc(x.notiz || '')}</textarea></label>
@@ -463,61 +515,157 @@ async function sollSpeichern(f){
   modalZu(); toast('Kalkulierte Zeit gespeichert.'); await speichern(`Planung: kalkulierte Zeit ${nr}`);
 }
 
-// ---------- Ziehen (Maus) und Antippen (Tablet) ----------
-const zeitAus = (el, clientX) => { const r = el.getBoundingClientRect(); return Math.min(T1 - .5, Math.max(T0, runde(T0 + (clientX - r.left) / r.width * SPANNE - .25))); };
-// Ziehen mit Maus UND Finger (Pointer-Ereignisse; HTML5-Drag geht am Tablet nicht). Auftrag seitlich packen → in die Terminplanung legen.
-let zieh = null;
+// ---------- Ziehen, Kanten, Auswahl, Tasten (11.12., Mathias: «Drag and Drop nicht flüssig», Entf, Ctrl+C/V, Zeit an der Kante schieben) ----------
+const istPlan = () => darfPlanen() && F.ansicht !== 'werkstatt' && /^#\/planung/.test(location.hash) && !!$('#beta .pz-raster');
+const zeitBei = (zelle, x) => { const r = zelle.getBoundingClientRect(); return T0 + (x - r.left) / r.width * SPANNE; };
+const grenze = (h, a, b) => Math.min(b, Math.max(a, h));
+const endeFuer = (art, start, d) => art === 'fz' ? start + d : endeNach(start, d);
 const zielBei = (x, y) => { const e = document.elementFromPoint(x, y); return e && e.closest && e.closest('#beta [data-pz-ziel]'); };
+const passt = (art, ma) => (art === 'fz') === istFz(ma);
+function merke(ids){ RUECK.push(ids.map(id => [id, (P.bloecke || {})[id] ? JSON.parse(JSON.stringify(P.bloecke[id])) : null])); if (RUECK.length > 30) RUECK.shift(); }
+async function rueckgaengig(){
+  const e = RUECK.pop(); if (!e) return; const z = jetztIso();
+  e.forEach(([id, alt]) => { if (alt) P.bloecke[id] = Object.assign(alt, {zeit:z}); else if (P.bloecke[id]) Object.assign(P.bloecke[id], {weg:true, zeit:z}); });
+  toast('Rückgängig gemacht.'); H.render(); await speichern('Planung: rückgängig');
+}
+async function loeschen(b){
+  merke([b.id]); Object.assign(b, {weg:true, zeit:jetztIso()}); F.sel = '';
+  toast(`${b.nr} gelöscht – Ctrl+Z oder «Rückgängig».`); H.render(); await speichern(`Planung: ${b.nr} ${b.tag} gelöscht`);
+}
+async function einfuegen(ort){
+  const k = F.kopie; if (!k || !ort) return;
+  if (!passt(k.art, ort.ma)) { toast(k.art === 'fz' ? 'Fahrzeug-Kopie nur in eine Fahrzeug-Zeile.' : 'Arbeit nur bei einem Mitarbeiter einfügen.'); return; }
+  const d = dauer(k), start = s2h(ort.von), ende = Math.min(T1, endeFuer(k.art, start, d)), id = neueId();
+  merke([id]);
+  P.bloecke[id] = Object.assign(JSON.parse(JSON.stringify(k)), {id, gruppe:neueId(), ma:ort.ma, tag:ort.tag, von:h2s(start), bis:h2s(Math.max(start + .5, ende)), erledigt:null, weg:false, von_name:ichName(), zeit:jetztIso()});
+  F.sel = id; toast(`Eingefügt: ${k.nr} ${tagName(ort.tag)} ${h2s(start)}–${h2s(ende)}${ende < endeFuer(k.art, start, d) - .01 ? ' (gekürzt bis 17:00)' : ''}.`);
+  H.render(); await speichern(`Planung: ${k.nr} kopiert auf ${ort.tag}`);
+}
+// Info-Feld beim Ziehen: Tag, von–bis, Stunden an diesem Tag
+function info(x, y, text){
+  let el = $('#beta .pz-info'); if (!el) { el = document.createElement('div'); el.className = 'pz-info'; document.getElementById('beta').appendChild(el); }
+  el.innerHTML = text; el.style.left = Math.min(innerWidth - 230, x + 16) + 'px'; el.style.top = Math.max(8, y - 58) + 'px';
+}
+function vorschau(zelle, von, bis, schlecht){
+  let v = $('#beta .pz-vorschau'); if (!v) { v = document.createElement('div'); v.className = 'pz-vorschau'; }
+  if (v.parentNode !== zelle) zelle.appendChild(v);
+  v.classList.toggle('schlecht', !!schlecht); v.style.cssText = pos(Math.max(T0, von), Math.min(T1, bis));
+}
+const aufraeumen = () => { ['.pz-info', '.pz-vorschau'].forEach(k => { const e = $('#beta ' + k); if (e) e.remove(); }); $$('#beta .pz-zieht').forEach(e => e.classList.remove('pz-zieht')); document.body.classList.remove('pz-ziehen'); };
+const tagText = (ma, tag) => `${esc(resName(ma))} · ${tagName(tag)} ${kurzDatum(tag)}`;
+
+let zieh = null, sperrKlick = false, rafId = 0, letztes = null;
 document.addEventListener('pointerdown', ev => {
-  if (ev.button > 0 || !darfPlanen()) return;
-  const a = ev.target.closest && ev.target.closest('#beta [data-pz-auftrag]'), b = !a && ev.target.closest && ev.target.closest('#beta [data-pz-block]');
-  if (!a && !b) return;
-  if (a && ev.target.closest('[data-a=pz-soll]')) return;
-  if (a && ev.pointerType === 'touch' && !ev.target.closest('.pz-griff')) return;   // Finger: nur am Griff ziehen, sonst scrollt die Liste
-  zieh = {nr:a ? a.dataset.pzAuftrag : null, id:b ? b.dataset.pzBlock : null, el:a || b, x:ev.clientX, y:ev.clientY, aktiv:false, dx:0, pid:ev.pointerId};
-  if (b) { const r = b.getBoundingClientRect(), t = b.closest('.pz-tag').getBoundingClientRect(); zieh.dx = (ev.clientX - r.left) / t.width * SPANNE; }
-});
-document.addEventListener('pointermove', ev => {
-  if (!zieh || ev.pointerId !== zieh.pid) return;
-  if (!zieh.aktiv) {
-    if (Math.hypot(ev.clientX - zieh.x, ev.clientY - zieh.y) < 8) return;
-    zieh.aktiv = true;
-    const g = document.createElement('div'); g.className = 'pz-geist'; g.textContent = zieh.nr ? zieh.nr + ' einplanen' : 'verschieben';
-    document.getElementById('beta').appendChild(g); zieh.geist = g; zieh.el.classList.add('pz-zieht');
-    try { zieh.el.setPointerCapture(ev.pointerId); } catch(e){}
+  if (ev.button > 0 || !istPlan()) return;
+  const t = ev.target.closest ? ev.target : null; if (!t) return;
+  const blk = t.closest('#beta .pz-blk[data-pz-block]'), kante = blk && t.closest('.pz-kante');
+  const a = !blk && t.closest('#beta [data-pz-auftrag]');
+  if (!blk && !a) return;
+  if (a && (t.closest('[data-a=pz-soll]') || (ev.pointerType !== 'mouse' && !t.closest('.pz-griff')))) return;   // Finger: nur am Griff, sonst scrollt die Liste
+  const b = blk && (P.bloecke || {})[blk.dataset.pzBlock]; if (blk && !b) return;
+  zieh = {modus:kante ? 'kante' : blk ? 'block' : 'auftrag', seite:kante && kante.dataset.kante, b, nr:a && a.dataset.pzAuftrag, el:blk || a, x:ev.clientX, y:ev.clientY, pid:ev.pointerId, aktiv:false, dx:0};
+  if (blk) { const z = blk.closest('.pz-tag'); zieh.zelle = z; zieh.dx = zeitBei(z, ev.clientX) - s2h(b.von); }
+  if (kante) { ev.preventDefault(); ev.stopPropagation(); }
+}, true);
+function bewegen(ev){
+  const z0 = zieh;
+  if (!z0.aktiv) {
+    if (Math.hypot(ev.clientX - z0.x, ev.clientY - z0.y) < 4) return;
+    z0.aktiv = true; document.body.classList.add('pz-ziehen');
+    if (z0.modus !== 'kante') z0.el.classList.add('pz-zieht');
+    try { z0.el.setPointerCapture(ev.pointerId); } catch(e){}
   }
-  ev.preventDefault();
-  zieh.geist.style.left = ev.clientX + 12 + 'px'; zieh.geist.style.top = ev.clientY + 12 + 'px';
+  // am Rand automatisch scrollen
+  if (ev.clientY < 70) scrollBy(0, -14); else if (ev.clientY > innerHeight - 50) scrollBy(0, 14);
+  const sc = $('#beta .pz-scroll'); if (sc) { const r = sc.getBoundingClientRect(); if (ev.clientX > r.right - 40) sc.scrollLeft += 14; else if (ev.clientX < r.left + 170 && ev.clientX > r.left) sc.scrollLeft -= 14; }
+  if (z0.modus === 'kante') {
+    const b = z0.b, t = runde(zeitBei(z0.zelle, ev.clientX)); let von = s2h(b.von), bis = s2h(b.bis);
+    if (z0.seite === 'l') von = grenze(t, T0, bis - .5); else bis = grenze(t, von + .5, T1);
+    z0.neu = {von, bis}; z0.el.style.left = pos(von, bis).split(';')[0].slice(5); z0.el.style.width = pos(von, bis).split(';')[1].slice(6);
+    info(ev.clientX, ev.clientY, `<b>${h2s(von)} – ${h2s(bis)}</b><br>${stunden(dauer({art:b.art, von:h2s(von), bis:h2s(bis)}))} an diesem Tag`);
+    return;
+  }
   const z = zielBei(ev.clientX, ev.clientY);
-  $$('#beta .pz-tag.drop').forEach(x => { if (x !== z) x.classList.remove('drop'); }); if (z) z.classList.add('drop');
+  if (!z) { const v = $('#beta .pz-vorschau'); if (v) v.remove(); info(ev.clientX, ev.clientY, z0.modus === 'auftrag' ? `<b>${esc(z0.nr)}</b><br>in den Plan ziehen` : 'in den Plan ziehen'); z0.ziel = null; return; }
+  const ma = z.dataset.pzMa, tag = z.dataset.pzTag, m = (P.mitarbeiter || {})[ma];
+  const art = z0.modus === 'block' ? z0.b.art : (istFz(ma) ? 'fz' : artFuer(m));
+  const start = z0.modus === 'block' ? grenze(runde(zeitBei(z, ev.clientX) - z0.dx), T0, T1 - .5) : grenze(runde(zeitBei(z, ev.clientX) - .25), T0, T1 - .5);
+  const d = z0.modus === 'block' ? dauer(z0.b) : (art === 'fz' ? 10 : (rest(z0.nr, art) || 2));
+  const ende = Math.min(T1, art === 'fz' && z0.modus !== 'block' ? T1 : endeFuer(art, start, d)), ok = passt(art, ma) || z0.modus === 'auftrag';
+  z0.ziel = {ma, tag, start, ende, ok};
+  vorschau(z, start, ende, !ok);
+  info(ev.clientX, ev.clientY, ok ? `<b>${tagText(ma, tag)}</b><br>${h2s(start)} – ${h2s(ende)} · ${stunden(dauer({art, von:h2s(start), bis:h2s(ende)}))}${z0.modus === 'auftrag' && d > dauer({art, von:h2s(start), bis:h2s(ende)}) + .01 ? `<br><span class="matt">Rest ${stunden(d)} → wird auf die nächsten Tage verteilt</span>` : ''}`
+    : (art === 'fz' ? 'Fahrzeug nur in Fahrzeug-Zeilen' : 'Hier nur Fahrzeuge'));
+}
+document.addEventListener('pointermove', ev => {
+  if (!zieh) {   // Feld unter der Maus merken (Ctrl+V)
+    if (ev.pointerType !== 'mouse' || !F.kopie) return;
+    const z = ev.target.closest && ev.target.closest('#beta [data-pz-ziel]');
+    F.maus = z ? {ma:z.dataset.pzMa, tag:z.dataset.pzTag, von:h2s(grenze(runde(zeitBei(z, ev.clientX) - .25), T0, T1 - .5))} : null; return;
+  }
+  if (ev.pointerId !== zieh.pid) return;
+  ev.preventDefault(); letztes = ev;
+  if (!rafId) rafId = requestAnimationFrame(() => { rafId = 0; if (zieh && letztes) bewegen(letztes); });
 }, {passive:false});
-function ziehEnde(){ if (!zieh) return; if (zieh.geist) zieh.geist.remove(); if (zieh.el) zieh.el.classList.remove('pz-zieht'); $$('#beta .pz-tag.drop').forEach(x => x.classList.remove('drop')); }
-document.addEventListener('pointercancel', () => { ziehEnde(); zieh = null; });
+document.addEventListener('pointercancel', () => { aufraeumen(); zieh = null; H.render(); });
 document.addEventListener('pointerup', async ev => {
   if (!zieh || ev.pointerId !== zieh.pid) return;
-  const was = zieh; ziehEnde(); zieh = null;
+  if (rafId) { cancelAnimationFrame(rafId); rafId = 0; if (letztes) bewegen(letztes); }
+  const was = zieh; zieh = null; letztes = null; aufraeumen();
   if (!was.aktiv) return;                              // nur angetippt → normales Klicken
-  sperrKlick = true; setTimeout(() => { sperrKlick = false; }, 50);
-  const z = zielBei(ev.clientX, ev.clientY); if (!z) return;
-  const ma = z.dataset.pzMa, tag = z.dataset.pzTag, v = zeitAus(z, ev.clientX);
-  if (was.nr) { if (istFz(ma)) { fzFenster(null, {nr:was.nr, ma, tag}); return; } const m = (P.mitarbeiter || {})[ma]; blockFenster(null, {nr:was.nr, ma, tag, von:h2s(v), art:artFuer(m)}); return; }
-  const b = (P.bloecke || {})[was.id]; if (!b) return;
-  if ((b.art === 'fz') !== istFz(ma)) { toast(b.art === 'fz' ? 'Fahrzeug-Blöcke nur in eine Fahrzeug-Zeile ziehen.' : 'In die Fahrzeug-Zeile einen Auftrag von links ziehen.'); return; }
-  const d = dauer(b), start = Math.max(T0, runde(T0 + (ev.clientX - z.getBoundingClientRect().left) / z.getBoundingClientRect().width * SPANNE - was.dx));
-  const ende = Math.min(T1, b.art === 'fz' ? start + d : endeNach(start, d));
-  Object.assign(b, {ma, tag, von:h2s(start), bis:h2s(Math.max(start + .5, ende)), zeit:jetztIso()});
-  H.render(); await speichern(`Planung: ${b.nr} verschoben auf ${tag} ${h2s(start)}`);
+  sperrKlick = true; setTimeout(() => { sperrKlick = false; }, 60);
+  if (was.modus === 'kante') {
+    const b = was.b, n = was.neu; if (!n || (h2s(n.von) === b.von && h2s(n.bis) === b.bis)) { H.render(); return; }
+    merke([b.id]); Object.assign(b, {von:h2s(n.von), bis:h2s(n.bis), zeit:jetztIso()}); F.sel = b.id;
+    H.render(); await speichern(`Planung: ${b.nr} ${b.tag} ${b.von}–${b.bis}`); return;
+  }
+  const z = was.ziel; if (!z) { H.render(); return; }
+  if (was.modus === 'auftrag') {
+    if (istFz(z.ma)) { fzFenster(null, {nr:was.nr, ma:z.ma, tag:z.tag, von:h2s(z.start)}); return; }
+    blockFenster(null, {nr:was.nr, ma:z.ma, tag:z.tag, von:h2s(z.start), art:artFuer((P.mitarbeiter || {})[z.ma])}); return;
+  }
+  const b = was.b;
+  if (!z.ok) { toast(b.art === 'fz' ? 'Fahrzeug-Blöcke nur in eine Fahrzeug-Zeile ziehen.' : 'In die Fahrzeug-Zeile einen Auftrag von links ziehen.'); H.render(); return; }
+  merke([b.id]); Object.assign(b, {ma:z.ma, tag:z.tag, von:h2s(z.start), bis:h2s(Math.max(z.start + .5, z.ende)), zeit:jetztIso()}); F.sel = b.id;
+  H.render(); await speichern(`Planung: ${b.nr} verschoben auf ${z.tag} ${b.von}`);
 });
-let sperrKlick = false;
-document.addEventListener('click', ev => { if (sperrKlick && ev.target.closest && ev.target.closest('#beta .pz-blk,#beta [data-pz-auftrag]')) { ev.stopPropagation(); ev.preventDefault(); } }, true);
-// Tablet ohne Ziehen: gewählten Auftrag mit Antippen eines Tages einplanen
+document.addEventListener('click', ev => { if (sperrKlick && ev.target.closest && ev.target.closest('#beta .pz-blk,#beta [data-pz-auftrag],#beta [data-pz-ziel]')) { ev.stopPropagation(); ev.preventDefault(); } }, true);
+// Freies Feld antippen → neuer Eintrag mit Auftragssuche (oder Kopie einfügen / gewählten Auftrag einplanen)
 document.addEventListener('click', ev => {
-  if (!F.gewaehlt) return;
-  const z = ev.target.closest && ev.target.closest('#beta [data-pz-ziel]'); if (!z || ev.target.closest('.pz-blk,.pz-abw,.pz-frei,.pz-ausn')) return;
-  if (istFz(z.dataset.pzMa)) { fzFenster(null, {nr:F.gewaehlt, ma:z.dataset.pzMa, tag:z.dataset.pzTag}); return; }
-  const m = (P.mitarbeiter || {})[z.dataset.pzMa];
-  blockFenster(null, {nr:F.gewaehlt, ma:z.dataset.pzMa, tag:z.dataset.pzTag, von:h2s(zeitAus(z, ev.clientX)), art:artFuer(m)});
+  if (sperrKlick || !istPlan()) return;
+  const z = ev.target.closest && ev.target.closest('#beta [data-pz-ziel]'); if (!z || ev.target.closest('.pz-blk,.pz-abw,.pz-frei,.pz-ausn,button')) return;
+  const ort = {ma:z.dataset.pzMa, tag:z.dataset.pzTag, von:h2s(grenze(runde(zeitBei(z, ev.clientX) - .25), T0, T1 - .5))};
+  if (F.tippEinf && F.kopie) { einfuegen(ort); return; }
+  if (F.sel) { F.sel = ''; H.render(); return; }
+  const nr = F.gewaehlt || '';
+  if (istFz(ort.ma)) fzFenster(null, Object.assign({nr}, ort)); else blockFenster(null, Object.assign({nr, art:artFuer((P.mitarbeiter || {})[ort.ma])}, ort));
+  if (!nr) setTimeout(() => { const q = $('#b-modal [data-pz-q]'); if (q) q.focus(); }, 60);
 });
+document.addEventListener('dblclick', ev => {
+  if (!istPlan() || H.modalOffen()) return;
+  const blk = ev.target.closest && ev.target.closest('#beta .pz-blk[data-id]'); if (!blk) return;
+  const b = (P.bloecke || {})[blk.dataset.id]; if (b) { if (b.art === 'fz') fzFenster(b); else blockFenster(b); }
+});
+document.addEventListener('keydown', ev => {
+  const t = ev.target;
+  if (t && t.matches && t.matches('[data-pz-q]') && ev.key === 'Enter') { ev.preventDefault(); const e = t.form && t.form.querySelector('.pz-treffer'); if (e) e.click(); return; }
+  if (!istPlan() || H.modalOffen()) return;
+  if (t && t.closest && t.closest('input,textarea,select,[contenteditable="true"]')) return;
+  const ctrl = ev.ctrlKey || ev.metaKey, k = ev.key.toLowerCase();
+  const b = F.sel && (P.bloecke || {})[F.sel] && !P.bloecke[F.sel].weg ? P.bloecke[F.sel] : null;
+  if ((k === 'delete' || k === 'backspace') && b) { ev.preventDefault(); loeschen(b); }
+  else if (ctrl && k === 'c' && b) { ev.preventDefault(); F.kopie = JSON.parse(JSON.stringify(b)); toast(`${b.nr} kopiert – Maus an die gewünschte Stelle, dann Ctrl+V.`); }
+  else if (ctrl && k === 'v' && F.kopie) { ev.preventDefault(); if (F.maus) einfuegen(F.maus); else toast('Maus über die Stelle im Plan halten, wo die Kopie hin soll, dann Ctrl+V.'); }
+  else if (ctrl && k === 'z' && RUECK.length) { ev.preventDefault(); rueckgaengig(); }
+  else if (k === 'escape' && (F.sel || F.tippEinf)) { F.sel = ''; F.tippEinf = false; H.render(); }
+});
+// Gruppen der Liste links merken
+document.addEventListener('toggle', ev => {
+  const d = ev.target; if (!d || !d.dataset || d.dataset.pzGruppe == null) return;
+  const f = $('#beta [data-pz-filter]'); if (f && f.value.trim()) return;
+  const zu = new Set(gruppeZu()); if (d.open) zu.delete(d.dataset.pzGruppe); else zu.add(d.dataset.pzGruppe);
+  ls.set('pz-gruppen-zu', JSON.stringify([...zu]));
+}, true);
 // Fenster «Einplanen»: Art folgt der Abteilung des Mitarbeiters, Dauer dem Rest der kalkulierten Zeit (solange nicht von Hand geändert)
 function fensterNachfuehren(f, feld){
   const art = f.elements.art, ma = (P.mitarbeiter || {})[f.elements.ma.value], du = f.querySelector('[data-pz-dauer]');
@@ -538,7 +686,20 @@ B.erweitern({
     'pz-waehlen'(el){ if (!darfPlanen()) return; F.gewaehlt = F.gewaehlt === el.dataset.nr ? '' : el.dataset.nr; H.render(); },
     'pz-block'(el){ const b = (P.bloecke || {})[el.dataset.id]; if (!b) return;
       if (!darfPlanen() || F.ansicht === 'werkstatt') { kurzFenster(b); return; }   // Werkstatt: Zusammenfassung, ✕ = zurück zur Übersicht
+      if (F.sel !== b.id) { F.sel = b.id; F.tippEinf = false; H.render(); return; }   // 1. Klick = auswählen, 2. Klick / Doppelklick = bearbeiten
       if (b.art === 'fz') fzFenster(b); else blockFenster(b); },
+    'pz-bearb'(){ const b = (P.bloecke || {})[F.sel]; if (b) { if (b.art === 'fz') fzFenster(b); else blockFenster(b); } },
+    'pz-kopieren'(){ const b = (P.bloecke || {})[F.sel]; if (!b) return; F.kopie = JSON.parse(JSON.stringify(b)); F.tippEinf = true; F.sel = ''; H.render(); },
+    'pz-einf-ende'(){ F.tippEinf = false; H.render(); },
+    'pz-loeschen'(){ const b = (P.bloecke || {})[F.sel]; if (b && darfPlanen()) loeschen(b); },
+    'pz-abwaehlen'(){ F.sel = ''; H.render(); },
+    'pz-rueck'(){ if (darfPlanen()) rueckgaengig(); },
+    'pz-such-wahl'(el){ const f = el.closest('form'), nr = el.dataset.nr, a = H.auftraege().find(x => x.nr === nr); if (!f) return;
+      f.elements.nr.value = nr; const g = f.querySelector('.pz-gewaehlt'); g.hidden = false; g.querySelector('b').textContent = nr;
+      g.childNodes[1].textContent = ' ' + (a && a.titel || '') + ' '; f.querySelector('.pz-suchbox').hidden = true;
+      if (f.dataset.form === 'pz-block') fensterNachfuehren(f, 'nr'); },
+    'pz-such-neu'(el){ const f = el.closest('form'); if (!f) return; f.querySelector('.pz-gewaehlt').hidden = true; f.querySelector('.pz-suchbox').hidden = false;
+      sucheAuffrischen(f); const q = f.querySelector('[data-pz-q]'); q.focus(); },
     'pz-fz'(el){ if (darfPlanen()) fzVerwalten(el.dataset.id || null); },
     async 'pz-fz-weg'(el){ const f = (P.fahrzeuge || {})[el.dataset.id]; if (!f || !darfPlanen() || !confirm(`«${f.name}» löschen?`)) return;
       f.weg = true; f.zeit = jetztIso(); fzVerwalten(null); await speichern(`Planung: Fahrzeug ${f.name} gelöscht`); },
@@ -563,8 +724,14 @@ B.erweitern({
     async 'pz-ma-weg'(el){ const m = (P.mitarbeiter || {})[el.dataset.id]; if (!m || !darfPlanen() || !confirm(`«${m.name}» löschen? Eingeplante Blöcke bleiben gespeichert, erscheinen aber nicht mehr.`)) return;
       m.weg = true; m.zeit = jetztIso(); maFenster(null); await speichern(`Planung: Mitarbeiter ${m.name} gelöscht`); },
   },
-  aenderungen:[ev => { const t = ev.target; if (t.dataset && t.dataset.pzFeld && t.form) fensterNachfuehren(t.form, t.dataset.pzFeld); }],
-  eingaben:[ev => { const t = ev.target; if (t.dataset && t.dataset.pzDauer !== undefined) delete t.dataset.auto; }],
+  aenderungen:[ev => { const t = ev.target; if (!t.dataset) return;
+    if (t.dataset.pzFeld && t.form) fensterNachfuehren(t.form, t.dataset.pzFeld);
+    if (t.dataset.pzArchiv !== undefined && t.form) sucheAuffrischen(t.form);
+    if (t.dataset.pzAlle !== undefined) { F.alleOffen = t.checked; H.render(); } }],
+  eingaben:[ev => { const t = ev.target; if (!t.dataset) return;
+    if (t.dataset.pzDauer !== undefined) delete t.dataset.auto;
+    if (t.dataset.pzQ !== undefined && t.form) sucheAuffrischen(t.form);
+    if (t.dataset.pzFilter !== undefined) offenFiltern(t.value); }],
   formulare:{'pz-fzblock':fzBlockSpeichern, 'pz-fz':fzSpeichern, 'pz-ausnahme':ausnahmeSpeichern, 'pz-block':blockSpeichern, 'pz-abw':abwSpeichern, 'pz-ma':maSpeichern, 'pz-soll':sollSpeichern},
 });
 })();

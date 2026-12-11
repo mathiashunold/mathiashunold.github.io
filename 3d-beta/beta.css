@@ -567,3 +567,34 @@ html.beta[data-bthema="dunkel"] #beta .pz-aus{background:rgba(255,255,255,.04)}
 #beta .pz-blk.fz{background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.12) 0 6px,transparent 6px 12px)}
 #beta .pz-blk.konflikt{outline:3px solid #c62828;outline-offset:-3px}
 #beta .pz-legende i.fz{background:transparent;outline:3px solid #c62828;outline-offset:-3px}
+/* Planung 5. Runde (11.12.): Auswahl, Kanten, Vorschau beim Ziehen, Suche, Liste links kompakt */
+#beta .pz-raster{user-select:none;-webkit-user-select:none}
+body.pz-ziehen,body.pz-ziehen *{cursor:grabbing !important}
+#beta .pz-blk.sel{outline:3px solid var(--b-stark);outline-offset:1px;z-index:3;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+#beta .pz-kante{position:absolute;top:0;bottom:0;width:8px;cursor:ew-resize;z-index:2;touch-action:none}
+#beta .pz-kante.l{left:0}#beta .pz-kante.r{right:0}
+#beta .pz-blk:hover .pz-kante,#beta .pz-blk.sel .pz-kante{background:rgba(255,255,255,.35)}
+#beta .pz-blk.sel .pz-kante{width:12px}
+#beta .pz-vorschau{position:absolute;top:5px;height:42px;background:rgba(142,120,97,.35);border:2px dashed var(--b-akzent);pointer-events:none;z-index:4}
+#beta .pz-vorschau.schlecht{background:rgba(198,40,40,.15);border-color:#c62828}
+#beta .pz-info{position:fixed;z-index:10000;pointer-events:none;background:var(--b-stark);color:#fff;padding:7px 11px;font-size:13px;line-height:1.35;box-shadow:0 4px 14px rgba(0,0,0,.3);max-width:240px}
+#beta .pz-info .matt{color:#ddd}
+#beta .pz-tag[data-pz-ziel]{cursor:copy}
+#beta .pz-leiste{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:7px 10px;margin:0 0 8px;background:var(--b-f1);border:1px solid var(--b-linie2);font-size:13.5px}
+#beta .pz-leiste .pz-tasten{flex-basis:100%}
+#beta .pz-filter{width:100%;margin:4px 0 6px;padding:7px 9px;font:inherit;font-size:14px;border:1px solid var(--b-linie2);background:var(--b-f1);color:var(--b-text)}
+#beta .pz-alle{display:block;margin-bottom:8px}
+#beta .pz-gruppe{margin-bottom:6px}
+#beta .pz-gruppe > summary{cursor:pointer;font-family:var(--b-titel);letter-spacing:.08em;text-transform:uppercase;font-size:13px;color:var(--b-stark);padding:5px 0;border-bottom:1px solid var(--b-linie)}
+#beta .pz-zeile{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:2px 6px;padding:5px 36px 5px 8px;margin:5px 0;border-left-width:5px}
+#beta .pz-zeile .pz-a-titel{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+#beta .pz-rest{font-size:11.5px;color:var(--b-matt);white-space:nowrap}
+#beta .pz-stift{border:0;background:none;cursor:pointer;color:var(--b-matt);font-size:14px;padding:2px 4px}
+#beta .pz-zeile[hidden],#beta .pz-gruppe[hidden]{display:none}
+#beta .pz-tipp{margin-top:10px}
+#beta .pz-suchfeld .pz-gewaehlt{padding:8px 10px;background:var(--b-f2);border:1px solid var(--b-linie)}
+#beta .pz-suchbox input[type=search]{width:100%}
+#beta .pz-trefferliste{max-height:220px;overflow:auto;border:1px solid var(--b-linie);margin-top:6px}
+#beta .pz-treffer{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--b-linie);background:var(--b-f1);padding:8px 10px;font:inherit;font-size:14px;cursor:pointer;color:var(--b-text)}
+#beta .pz-treffer:hover,#beta .pz-treffer:focus{background:var(--b-f2)}
+@media (pointer:coarse){ #beta .pz-kante{width:16px} #beta .pz-blk.sel .pz-kante{width:20px} }
