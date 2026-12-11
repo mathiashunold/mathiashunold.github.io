@@ -15,12 +15,15 @@ const ARTEN = {avor:'AVOR', prod:'Produktion', mont:'Montage'};
 const ART_TEXT = {...{avor:'AVOR', prod:'Produktion', mont:'Montage'}, fz:'Fahrzeug'};
 const STD = 9;                                                // Standard 07:00–17:00 mit Pause 12–13 (11.12., Mathias)
 const stdBasis = m => { const h = zahl(m && m.std); return !h || (h === 8.5 && !m.tage) ? STD : h; };   // 8,5 war der alte Standard
-const ABW_ARTEN = ['Ferien', 'Kurs', 'Krank', 'Berufsschule', 'Kompensation', 'Militär/Zivildienst', 'Andere'];
+const ABW_ARTEN = ['Ferien', 'Betriebsferien', 'Sitzung', 'Kurs', 'Krank', 'Berufsschule', 'Kompensation', 'Militär/Zivildienst', 'Andere'];
+// Abwesenheit für mehrere (11.12., Wunsch Mathias: Betriebsferien, Sitzung): x.alle = alle (auch später erfasste), sonst x.mas = [ids]; altes x.ma gilt weiter
+const betrifft = (x, maId) => x.alle || (Array.isArray(x.mas) && x.mas.length ? x.mas.includes(maId) : x.ma === maId);
+const werText = x => x.alle ? 'alle' : (Array.isArray(x.mas) && x.mas.length ? x.mas : [x.ma]).map(resName).join(', ');
 const VORSCHLAEGE = ['Werkstattplanung', 'Zuschnitt', 'CNC', 'Kanten', 'Bankraum', 'Zusammenbau', 'Oberfläche', 'Beschläge', 'Verpacken', 'Montage', 'Ausmessen'];
 const FARBEN = ['#8E7861', '#3f7a9c', '#6f8a3c', '#b5651d', '#7b5aa6', '#2f8f83', '#a0485d', '#5b6f8f'];
 const LEER = () => ({v:1, mitarbeiter:{}, fahrzeuge:{}, bloecke:{}, abw:{}, soll:{}});
 let P = Object.assign(LEER(), ls.json('beta-planung', {}));
-const F = {woche:null, ansicht:null, tag:null, werkWoche:false, gewaehlt:'', sel:'', kopie:null, tippEinf:false, maus:null, alleOffen:false};   // sel = ausgewählter Block, kopie = Ctrl+C, maus = Feld unter der Maus (Ctrl+V)
+const F = {woche:null, ansicht:null, tag:null, werkWoche:true, gewaehlt:'', sel:'', kopie:null, tippEinf:false, maus:null, alleOffen:false};   // sel = ausgewählter Block, kopie = Ctrl+C, maus = Feld unter der Maus (Ctrl+V)
 const RUECK = [];                                               // Rückgängig: [[id, Kopie|null] …]   // gewaehlt = Auftrag zum Einplanen per Antippen (Tablet)
 
 // ---------- Hilfen Datum/Zeit ----------
@@ -151,7 +154,7 @@ function geplant(nr){ const g = {avor:0, prod:0, mont:0}; bloecke().forEach(b =>
 
 // ---------- Abwesenheiten ----------
 function abwAm(maId, tag){
-  return liste('abw').filter(x => x.ma === maId && (x.woche
+  return liste('abw').filter(x => betrifft(x, maId) && (x.woche
     ? tag >= x.von && (!x.bis || tag <= x.bis) && ddate(tag).getDay() === ddate(x.von).getDay()
     : tag >= x.von && tag <= (x.bis || x.von)));
 }
@@ -166,7 +169,7 @@ function blockHtml(b, info, ziehbar){
   const kf = b.art === 'fz' && ueberlappt(b).length;
   return `<button type="button" class="pz-blk${b.erledigt ? ' fertig' : ''}${b.art === 'fz' ? ' fz' : ''}${kf ? ' konflikt' : ''}${F.sel === b.id ? ' sel' : ''}" style="${pos(Math.max(T0, von), Math.min(T1, bis))};background:${info.farbe(b.nr)}" data-a="pz-block" data-id="${esc(b.id)}"
     ${ziehbar ? `data-pz-block="${esc(b.id)}"` : ''} title="${esc(`${b.von}–${b.bis} · ${b.nr}${a && a.titel ? ' ' + a.titel : ''} · ${b.text || ART_TEXT[b.art] || ''}${b.notiz ? ' · Notiz: ' + b.notiz : ''}${kf ? ' · doppelt belegt!' : ''}`)}">
-    ${ziehbar ? '<i class="pz-kante l" data-kante="l" title="Ziehen = Beginn ändern"></i><i class="pz-kante r" data-kante="r" title="Ziehen = Ende ändern"></i>' : ''}${b.notiz ? '<i class="pz-notizmark" aria-label="mit Notiz">📝</i>' : ''}<b>${esc(b.nr)}${a && a.titel ? ' ' + esc(a.titel) : ''}</b><span>${esc(b.text || ART_TEXT[b.art] || '')}</span></button>`;
+    ${ziehbar ? '<i class="pz-kante l" data-kante="l" title="Ziehen = Beginn ändern"></i><i class="pz-kante r" data-kante="r" title="Ziehen = Ende ändern"></i>' : ''}${b.notiz ? '<i class="pz-notizmark" aria-label="mit Notiz">📝</i>' : ''}<small class="pz-blkzeit">${esc(b.von)}–${esc(b.bis)}</small><b>${esc(b.nr)}${a && a.titel ? ' ' + esc(a.titel) : ''}</b><span>${esc(b.text || ART_TEXT[b.art] || '')}</span></button>`;
 }
 function raster(info, ziehbar){
   const tage = wocheTage(), ma = mitarbeiter(), h = heute();
@@ -178,7 +181,7 @@ function raster(info, ziehbar){
         return `<div class="pz-tag${t === h ? ' heute' : ''}" data-pz-ma="${esc(m.id)}" data-pz-tag="${t}" ${ziehbar ? 'data-pz-ziel="1"' : ''}>
           ${stdAm(m, t) <= 0 ? `<button type="button" class="pz-frei" data-a="pz-ausnahme" data-ma="${esc(m.id)}" data-tag="${t}" title="Kein Arbeitstag laut Pensum – antippen für Ausnahme">${istAusnahme(m, t) ? 'frei (Ausnahme)' : 'frei'}</button>`
             : `${feierabendAm(m, t) < T1 ? `<div class="pz-aus" style="${pos(feierabendAm(m, t), T1)}"></div>` : ''}${istAusnahme(m, t) ? `<button type="button" class="pz-ausn" data-a="pz-ausnahme" data-ma="${esc(m.id)}" data-tag="${t}" title="Ausnahme: ${esc(stunden(stdAm(m, t)))} statt ${esc(stunden(stdNormal(m, t)))}">Ausnahme</button>` : ''}`}
-          ${ab.map(x => { const [v, z] = abwSpanne(x); return `<button type="button" class="pz-abw" style="${pos(Math.max(T0, v), Math.min(T1, z))}" data-a="pz-abw" data-id="${esc(x.id)}" title="${esc(x.art + ' · ' + abwZeit(x) + (x.notiz ? ': ' + x.notiz : ''))}"><span>${esc(x.art)}</span></button>`; }).join('')}
+          ${ab.map(x => { const [v, z] = abwSpanne(x); return `<button type="button" class="pz-abw" style="${pos(Math.max(T0, v), Math.min(T1, z))}" data-a="pz-abw" data-id="${esc(x.id)}" title="${esc(x.art + ' · ' + abwZeit(x) + (x.alle || (x.mas || []).length > 1 ? ' · ' + werText(x) : '') + (x.notiz ? ': ' + x.notiz : ''))}"><span>${esc(x.art)}</span></button>`; }).join('')}
           ${bl.sort((x, y) => s2h(x.von) - s2h(y.von)).map(b => blockHtml(b, info, ziehbar)).join('')}
           <div class="pz-last${q > 1.05 ? ' zuviel' : q >= .95 ? ' voll' : ''}" title="${esc(`${stunden(last)} von ${stunden(kap)} geplant`)}"><span style="width:${Math.min(100, q * 100).toFixed(0)}%"></span></div></div>`; }).join('')}`).join('')}
     ${fzZeilen(info, ziehbar, tage, h)}
@@ -211,6 +214,13 @@ function restInfo(nr){
   const rest = arten.reduce((x, k) => x + Math.max(0, zahl(s[k]) - g[k]), 0);
   return {rest, fertig:rest < .01, titel:arten.map(k => `${ARTEN[k]}: ${stunden(g[k])} von ${stunden(zahl(s[k]))} eingeplant`).join(' · ')};
 }
+// Balken je Art (11.12., Wunsch Mathias): AVOR / Produktion / Montage, bis 80 % grün, dann orange, ab 100 % rot
+function balken(nr){
+  const s = (P.soll || {})[nr] || {}, g = geplant(nr), arten = Object.keys(ARTEN).filter(k => zahl(s[k]));
+  if (!arten.length) return '';
+  return `<div class="pz-balken">${arten.map(k => { const q = g[k] / zahl(s[k]), f = q >= 1 ? 'rot' : q >= .8 ? 'orange' : 'gruen';
+    return `<span class="pz-b ${f}" title="${esc(`${ARTEN[k]}: ${stunden(g[k])} von ${stunden(zahl(s[k]))} eingeplant`)}"><em>${ARTEN[k] === 'Produktion' ? 'Prod.' : ARTEN[k] === 'Montage' ? 'Mont.' : 'AVOR'}</em><i><u style="width:${Math.min(100, q * 100).toFixed(0)}%"></u></i><small>${Math.round(q * 100)} %</small></span>`; }).join('')}</div>`;
+}
 function offenListe(info, offen){
   const zu = gruppeZu();
   const zeile = a => { const ri = restInfo(a.nr), such = [a.nr, a.titel, a.kunde, H.pl(a)].join(' ').toLowerCase();
@@ -218,13 +228,13 @@ function offenListe(info, offen){
       <button type="button" class="pz-a-titel" data-a="pz-waehlen" data-nr="${esc(a.nr)}" title="${esc(ri.titel)}"><b>${esc(a.nr)}</b> ${esc(a.titel || '')}</button>
       <span class="pz-rest" title="${esc(ri.titel)}">${ri.ohne ? '<span class="t-pruefen">Zeit fehlt</span>' : ri.fertig ? '<span class="t-gut">eingeplant ✓</span>' : esc(stunden(ri.rest)) + ' offen'}</span>
       <button class="pz-stift" type="button" data-a="pz-soll" data-nr="${esc(a.nr)}" title="Kalkulierte Zeit" aria-label="Kalkulierte Zeit ${esc(a.nr)}">✎</button>
-      <span class="pz-griff" aria-hidden="true" title="Ziehen">⠿</span></div>`; };
+      ${balken(a.nr)}<span class="pz-griff" aria-hidden="true" title="Ziehen">⠿</span></div>`; };
   return `<aside class="pz-offen"><h3>Einzuplanen</h3>
     <input type="search" class="pz-filter" data-pz-filter placeholder="Nr., Objekt oder Kunde" autocomplete="off">
     <label class="sehrklein pz-alle"><input type="checkbox" data-pz-alle ${F.alleOffen ? 'checked' : ''}> auch fertig eingeplante</label>
     ${GRUPPEN.map(([ph, t]) => { const l = offen.filter(a => H.phase(a) === ph); if (!l.length) return '';
       return `<details class="pz-gruppe" data-pz-gruppe="${ph}" ${zu.includes(String(ph)) ? '' : 'open'}><summary>${t} <span class="matt">(${l.length})</span></summary>${l.map(zeile).join('')}</details>`; }).join('') || '<p class="klein matt">Keine aktiven Aufträge.</p>'}
-    <p class="sehrklein matt pz-tipp">Auftrag am ⠿ packen und in den Plan ziehen – oder im Plan auf ein freies Feld tippen.</p></aside>`;
+    <p class="sehrklein matt pz-tipp">Auftrag am ⠿ in den Plan ziehen = sofort eingeplant (Rest der kalkulierten Zeit). Block anklicken = ändern. Freies Feld antippen = Auftrag suchen.</p></aside>`;
 }
 function offenFiltern(q){
   q = q.trim().toLowerCase();
@@ -398,8 +408,11 @@ function abwFenster(x, vor){
   const v = x || Object.assign({art:'Ferien', von:heute(), bis:heute(), teil:'ganz'}, vor || {});
   modal(`<h3>${x ? 'Abwesenheit' : '+ Abwesenheit'}</h3>
     <form data-form="pz-abw" data-id="${esc(x ? x.id : '')}">
+      <div class="feld"><span>Wer ist betroffen?</span><div class="pz-wer">
+        <label class="pz-wer-alle"><input type="checkbox" name="alle" data-pz-alleabw ${v.alle ? 'checked' : ''}> <b>Alle</b> <span class="matt sehrklein">(z. B. Betriebsferien – gilt auch für später erfasste)</span></label>
+        ${mitarbeiter().map(m => { const an = v.alle || (Array.isArray(v.mas) && v.mas.length ? v.mas.includes(m.id) : v.ma === m.id);
+          return `<label><input type="checkbox" name="mas" value="${esc(m.id)}" ${an ? 'checked' : ''} ${v.alle ? 'disabled' : ''}> ${esc(m.name)}</label>`; }).join('')}</div></div>
       <div class="raster r2">
-        <label class="feld"><span>Mitarbeiter</span><select name="ma" required>${mitarbeiter().map(m => `<option value="${esc(m.id)}" ${m.id === v.ma ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
         <label class="feld"><span>Art</span><select name="art">${ABW_ARTEN.map(a => `<option ${a === v.art ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
         <label class="feld"><span>Von</span><input type="date" name="von" value="${esc(v.von)}" required></label>
         <label class="feld"><span>Bis</span><input type="date" name="bis" value="${esc(v.bis || v.von)}"></label>
@@ -508,12 +521,14 @@ async function fzSpeichern(f){
 }
 async function abwSpeichern(f){
   if (!darfPlanen()) return;
-  const d = Object.fromEntries(new FormData(f).entries()), id = f.dataset.id || neueId();
+  const fd = new FormData(f), d = Object.fromEntries(fd.entries()), id = f.dataset.id || neueId();
+  const alle = !!d.alle, mas = alle ? [] : fd.getAll('mas');
+  if (!alle && !mas.length) { toast('Mindestens eine Person wählen (oder «Alle»).'); return; }
   const bis = d.bis && d.bis >= d.von ? d.bis : d.von;
   const teil = d.teil || 'ganz';
   if (teil === 'zeit' && s2h(d.zbis) <= s2h(d.zvon)) { toast('Uhrzeit «bis» muss nach «von» liegen.'); return; }
-  P.abw[id] = {id, ma:d.ma, art:d.art, von:d.von, bis, teil, woche:!!d.woche, notiz:String(d.notiz || '').trim(), zeit:jetztIso(), ...(teil === 'zeit' ? {zvon:d.zvon, zbis:d.zbis} : {})};
-  modalZu(); toast('Abwesenheit gespeichert.'); await speichern(`Planung: Abwesenheit ${d.art} ${d.von}`);
+  P.abw[id] = {id, alle, mas, ma:mas[0] || '', art:d.art, von:d.von, bis, teil, woche:!!d.woche, notiz:String(d.notiz || '').trim(), zeit:jetztIso(), ...(teil === 'zeit' ? {zvon:d.zvon, zbis:d.zbis} : {})};
+  modalZu(); toast(`Abwesenheit gespeichert (${alle ? 'alle' : mas.length === 1 ? resName(mas[0]) : mas.length + ' Personen'}).`); await speichern(`Planung: Abwesenheit ${d.art} ${d.von}`);
 }
 async function maSpeichern(f){
   if (!darfPlanen()) return;
@@ -554,6 +569,22 @@ async function einfuegen(ort){
   P.bloecke[id] = Object.assign(JSON.parse(JSON.stringify(k)), {id, gruppe:neueId(), ma:ort.ma, tag:ort.tag, von:h2s(start), bis:h2s(Math.max(start + .5, ende)), erledigt:null, weg:false, von_name:ichName(), zeit:jetztIso()});
   F.sel = id; toast(`Eingefügt: ${k.nr} ${tagName(ort.tag)} ${h2s(start)}–${h2s(ende)}${ende < endeFuer(k.art, start, d) - .01 ? ' (gekürzt bis 17:00)' : ''}.`);
   H.render(); await speichern(`Planung: ${k.nr} kopiert auf ${ort.tag}`);
+}
+// Auftrag aus der Liste hineinziehen → sofort einplanen: Dauer = Rest der kalkulierten Zeit (sonst 2 h), auf Arbeitstage verteilt; Fahrzeug = dieser Tag 07–17
+async function direktEinplanen(nr, z){
+  const gruppe = neueId(), basis = {nr, text:'', notiz:'', ma:z.ma, erledigt:null, von_name:ichName()}, neu = [];
+  let meldung;
+  if (istFz(z.ma)) {
+    const id = neueId(); P.bloecke[id] = Object.assign({id, gruppe, art:'fz', tag:z.tag, von:h2s(z.start), bis:h2s(T1), zeit:jetztIso()}, basis); neu.push(id);
+    meldung = `${resName(z.ma)} eingeplant: ${tagName(z.tag)} ${h2s(z.start)}–17:00.`;
+  } else {
+    const m = (P.mitarbeiter || {})[z.ma], art = artFuer(m), r0 = rest(nr, art), h = r0 || 2, teile = verteilen(m, z.tag, z.start, h);
+    if (!teile.length) { toast('Keine freie Arbeitszeit gefunden (Abwesenheit?).'); H.render(); return; }
+    teile.forEach(t => { const id = neueId(); P.bloecke[id] = Object.assign({id, gruppe, art, tag:t.tag, von:h2s(t.von), bis:h2s(t.bis), zeit:jetztIso()}, basis); neu.push(id); });
+    meldung = `${nr} eingeplant: ${stunden(h)}${teile.length > 1 ? ` auf ${teile.length} Tage` : ''}${r0 ? '' : ' (keine kalkulierte Zeit → 2 h)'} – anklicken zum Ändern.`;
+  }
+  RUECK.push(neu.map(id => [id, null])); F.sel = neu[0]; F.gewaehlt = '';
+  toast(meldung); H.render(); await speichern(`Planung: ${nr} eingeplant ab ${z.tag}`);
 }
 // Info-Feld beim Ziehen: Tag, von–bis, Stunden an diesem Tag
 function info(x, y, text){
@@ -634,10 +665,7 @@ document.addEventListener('pointerup', async ev => {
     H.render(); await speichern(`Planung: ${b.nr} ${b.tag} ${b.von}–${b.bis}`); return;
   }
   const z = was.ziel; if (!z) { H.render(); return; }
-  if (was.modus === 'auftrag') {
-    if (istFz(z.ma)) { fzFenster(null, {nr:was.nr, ma:z.ma, tag:z.tag, von:h2s(z.start)}); return; }
-    blockFenster(null, {nr:was.nr, ma:z.ma, tag:z.tag, von:h2s(z.start), art:artFuer((P.mitarbeiter || {})[z.ma])}); return;
-  }
+  if (was.modus === 'auftrag') { direktEinplanen(was.nr, z); return; }   // 11.12., Mathias: beim Hineinziehen kein Fenster – Fenster nur nach Anklicken
   const b = was.b;
   if (!z.ok) { toast(b.art === 'fz' ? 'Fahrzeug-Blöcke nur in eine Fahrzeug-Zeile ziehen.' : 'In die Fahrzeug-Zeile einen Auftrag von links ziehen.'); H.render(); return; }
   merke([b.id]); Object.assign(b, {ma:z.ma, tag:z.tag, von:h2s(z.start), bis:h2s(Math.max(z.start + .5, z.ende)), zeit:jetztIso()}); F.sel = b.id;
@@ -718,7 +746,7 @@ B.erweitern({
     async 'pz-fz-weg'(el){ const f = (P.fahrzeuge || {})[el.dataset.id]; if (!f || !darfPlanen() || !confirm(`«${f.name}» löschen?`)) return;
       f.weg = true; f.zeit = jetztIso(); fzVerwalten(null); await speichern(`Planung: Fahrzeug ${f.name} gelöscht`); },
     'pz-abw'(el){ if (!darfPlanen()) return; const x = (P.abw || {})[el.dataset.id]; if (x) abwFenster(x); },
-    'pz-abw-neu'(){ if (!mitarbeiter().length) { toast('Zuerst Mitarbeiter erfassen.'); maFenster(null); return; } abwFenster(null, {ma:mitarbeiter()[0].id}); },
+    'pz-abw-neu'(){ if (!mitarbeiter().length) { toast('Zuerst Mitarbeiter erfassen.'); maFenster(null); return; } abwFenster(null); },
     'pz-ma'(el){ maFenster(el.dataset.id || null); },
     'pz-soll'(el){ sollFenster(el.dataset.nr); },
     'pz-ausnahme'(el){ if (darfPlanen()) ausnahmeFenster(el.dataset.ma, el.dataset.tag); },
@@ -741,7 +769,9 @@ B.erweitern({
   aenderungen:[ev => { const t = ev.target; if (!t.dataset) return;
     if (t.dataset.pzFeld && t.form) fensterNachfuehren(t.form, t.dataset.pzFeld);
     if (t.dataset.pzArchiv !== undefined && t.form) sucheAuffrischen(t.form);
-    if (t.dataset.pzAlle !== undefined) { F.alleOffen = t.checked; H.render(); } }],
+    if (t.dataset.pzAlle !== undefined) { F.alleOffen = t.checked; H.render(); }
+    if (t.dataset.pzAlleabw !== undefined && t.form) t.form.querySelectorAll('[name=mas]').forEach(c => { c.disabled = t.checked; if (t.checked) c.checked = true; });
+    if (t.name === 'von' && t.type === 'date' && t.form) { const b = t.form.querySelector('input[type=date][name=bis], input[type=date][name=bistag]'); if (b && t.value && (!b.value || b.value < t.value)) b.value = t.value; } }],
   eingaben:[ev => { const t = ev.target; if (!t.dataset) return;
     if (t.dataset.pzDauer !== undefined) delete t.dataset.auto;
     if (t.dataset.pzQ !== undefined && t.form) sucheAuffrischen(t.form);

@@ -598,3 +598,22 @@ body.pz-ziehen,body.pz-ziehen *{cursor:grabbing !important}
 #beta .pz-treffer{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--b-linie);background:var(--b-f1);padding:8px 10px;font:inherit;font-size:14px;cursor:pointer;color:var(--b-text)}
 #beta .pz-treffer:hover,#beta .pz-treffer:focus{background:var(--b-f2)}
 @media (pointer:coarse){ #beta .pz-kante{width:16px} #beta .pz-blk.sel .pz-kante{width:20px} }
+/* Planung 6. Runde (11.12.): Zeit am Block, Info dunkel lesbar, Balken je Art, Abwesenheit für mehrere */
+html.beta[data-bthema="dunkel"] #beta,html.beta[data-bthema="dunkel"] #beta input,html.beta[data-bthema="dunkel"] #beta select{color-scheme:dark}
+#beta .pz-tag{height:70px}
+#beta .pz-blk,#beta .pz-abw,#beta .pz-vorschau{height:50px}
+#beta .pz-blk .pz-blkzeit{display:block;font-size:10.5px;line-height:1.15;opacity:.95;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+#beta .pz-info{background:#211c16;color:#fff;border:1px solid #8E7861}
+#beta .pz-info b{color:#fff}
+#beta .pz-info .matt{color:#cfc6b8}
+#beta .pz-balken{grid-column:1 / -1;display:grid;gap:2px;margin-top:2px}
+#beta .pz-b{display:grid;grid-template-columns:38px 1fr 34px;gap:5px;align-items:center;font-size:10.5px;color:var(--b-matt)}
+#beta .pz-b em{font-style:normal}
+#beta .pz-b i{height:5px;background:var(--b-f3);position:relative;display:block}
+#beta .pz-b u{position:absolute;inset:0 auto 0 0;text-decoration:none;background:#4e8a3a}
+#beta .pz-b.orange u{background:#d9822b}#beta .pz-b.rot u{background:#c62828}
+#beta .pz-b.orange small{color:#d9822b}#beta .pz-b.rot small{color:#c62828}
+#beta .pz-b small{text-align:right;font-variant-numeric:tabular-nums}
+#beta .pz-wer{display:flex;flex-wrap:wrap;gap:6px 16px;padding:8px 10px;border:1px solid var(--b-linie);background:var(--b-f2)}
+#beta .pz-wer label{display:flex;align-items:center;gap:6px;font-size:14px;text-transform:none;letter-spacing:0;color:var(--b-text)}
+#beta .pz-wer .pz-wer-alle{flex-basis:100%;border-bottom:1px solid var(--b-linie);padding-bottom:6px}
