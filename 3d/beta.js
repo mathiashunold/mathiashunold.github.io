@@ -352,9 +352,10 @@ const aufgabenOffen = () => (ERW.daten.aufgaben ? ERW.daten.aufgaben() : []);
 const meinName = () => { const i = ICH(); return (i && !i.not && i.name) || ls.get('beta-name') || ''; };
 function auftragDringend(a){ return aufgabenOffen().some(t => t.nr === a.nr && t.wp === 'A'); }   // Tickets zählen nicht mehr (Ticket #3)
 function uebRang(x, y){
-  const r = a => [auftragDringend(a) ? 0 : 1, montage(a) || '9999-99-99', hatStern(a) ? 0 : 1];
+  // ★ angeheftet zuoberst (11.12., Wunsch Mathias «markiert, aber nicht angepinnt»), dann rot (Aufgabe A) → Montagetermin
+  const r = a => [hatStern(a) ? 0 : 1, auftragDringend(a) ? 0 : 1, montage(a) || '9999-99-99'];
   const rx = r(x), ry = r(y);
-  return rx[0] - ry[0] || rx[1].localeCompare(ry[1]) || rx[2] - ry[2] || String((y.m && y.m.zeit) || '').localeCompare(String((x.m && x.m.zeit) || '')) || String(y.nr).localeCompare(String(x.nr), 'de', {numeric:true});
+  return rx[0] - ry[0] || rx[1] - ry[1] || rx[2].localeCompare(ry[2]) || String((y.m && y.m.zeit) || '').localeCompare(String((x.m && x.m.zeit) || '')) || String(y.nr).localeCompare(String(x.nr), 'de', {numeric:true});
 }
 function montageText(a){
   const m = montage(a); if (!m) return '';
