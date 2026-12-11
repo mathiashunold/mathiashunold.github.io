@@ -1751,7 +1751,7 @@ window.BETA = {
   },
   // für Erweiterungsmodule
   erweitern(e){ for (const k of Object.keys(e)) { if (Array.isArray(ERW[k])) ERW[k].push(...[].concat(e[k])); else Object.assign(ERW[k], e[k]); } },
-  h: {$, $$, esc, ls, mz, zuKnopf:(t, k) => zuKnopf(t, k), toast, modal, modalZu, modalOffen, kurz, jetztIso, neueId, PFEIL, W:() => W, repoBereit, render:() => render(false), aktuell, auftrag, auftraege, seitenkopf,
+  h: {$, $$, esc, ls, mz, zuKnopf:(t, k) => zuKnopf(t, k), toast, modal, modalZu, modalOffen, nachFenster:() => { nachModal = true; }, kurz, jetztIso, neueId, PFEIL, W:() => W, repoBereit, render:() => render(false), aktuell, auftrag, auftraege, seitenkopf,
     kontrolleSchreiben, dateiSchreiben, fotoUrl, bildVerkleinern, keinRepoHinweis, personenListe, firma:() => FIRMA, logoVon, BETA_SEITE, ticketFormular,
     recht, ich:ICH, personen, plName, istAdmin, posTitel, phase, pl, PHASEN, montage},
   stop(){

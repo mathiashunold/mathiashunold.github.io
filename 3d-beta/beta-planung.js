@@ -63,12 +63,26 @@ function mischen(a, b){
   }
   return m;
 }
+// Speichern nacheinander (11.12., Mathias «nach dem Verschieben erst nach ~5 s sichtbar»): mehrere schnelle Änderungen liefen parallel, kamen sich in die Quere
+// (Konflikt → Wiederholung mit Wartezeit) und eine ältere Antwort überschrieb die neuere Lage am Bildschirm. Jetzt: eine Speicherung zur Zeit, weitere werden
+// zusammengefasst; das Ergebnis wird mit dem aktuellen Stand gemischt (neuere lokale Änderungen bleiben).
+let speichertGerade = null, nochmal = null;
 async function speichern(nachricht){
   ls.set('beta-planung', JSON.stringify(P));
   if (!H.repoBereit()) { toast('Nur auf diesem Gerät gespeichert – Gerät unter Verwaltung → Gerät freischalten.'); H.render(); return; }
-  try { P = await H.kontrolleSchreiben(PFAD, P, mischen, nachricht); ls.set('beta-planung', JSON.stringify(P)); }
-  catch(e){ toast('Speichern im Repo fehlgeschlagen: ' + e.message); }
-  if (!H.modalOffen()) H.render();
+  if (speichertGerade) { nochmal = nachricht; return speichertGerade; }
+  speichertGerade = (async () => {
+    let n = nachricht;
+    while (n) {
+      nochmal = null;
+      try { const r = await H.kontrolleSchreiben(PFAD, P, mischen, n); P = mischen(r, P); ls.set('beta-planung', JSON.stringify(P)); }
+      catch(e){ toast('Speichern im Repo fehlgeschlagen: ' + e.message); }
+      n = nochmal;
+    }
+  })();
+  try { await speichertGerade; } finally { speichertGerade = null; }
+  if (zieh) return;                                    // nicht mitten im Ziehen neu zeichnen
+  if (!H.modalOffen()) H.render(); else if (H.nachFenster) H.nachFenster();   // Fenster offen → nach dem Schliessen neu zeichnen
 }
 async function laden(){
   const f = await W().holeKontrolle(PFAD);
