@@ -56,6 +56,65 @@ async function linkAendern(k, aenderung, text){
   await H.betaSync();      // Kundenseiten neu schreiben (Workflow «Beta-Seite veröffentlichen»)
 }
 
+// Gleiches Gerät: Stand für die Kundenseite sofort bereitlegen (viewer/kunde.html liest localStorage «kunde-<id>-sys»)
+function kundeLokal(k){
+  const L = link(k), r = RUECK[k]; if (!L || !r) return;
+  const nur = (x, ks) => { const o = {}; ks.forEach(q => { if (x[q] !== undefined) o[q] = x[q]; }); return o; };
+  try { localStorage.setItem('kunde-' + L.id + '-sys', JSON.stringify({zeit:jetztIso(),
+    wuensche:Object.values(r.wuensche || {}).map(w => nur(w, ['id', 'text', 'name', 'zeit', 'ort', 'teil', 'code', 'status', 'antwort', 'weg', 'aenderung'])),
+    freigaben:Object.values(r.freigaben || {}).filter(f => !f.weg).map(f => nur(f, ['id', 'name', 'bemerkung', 'zeit', 'code', 'stand']))})); } catch(e){}
+}
+// Demo (Präsentation, 12.12. Wunsch Mathias «sofort»): Rückmeldungen, die die Kundenseite auf DIESEM Gerät gesendet hat, direkt übernehmen
+// (gleiche Ablage und gleiche Aufgaben-IDs wie tools/kunden.py abholen – kommt das Issue später an, wird nichts doppelt angelegt).
+let importLaeuft = false;
+const heutePlus = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+async function kundeImport(){
+  if (!H.DEMO || importLaeuft || !H.repoBereit()) return;
+  importLaeuft = true;
+  try {
+    for (const [k, L] of Object.entries(IDX.links || {})) {
+      if (!L || !L.id || L.gesperrt) continue;
+      let ws = {}, fs = [];
+      try { ws = JSON.parse(localStorage.getItem('kunde-' + L.id + '-w') || '{}') || {}; fs = JSON.parse(localStorage.getItem('kunde-' + L.id + '-f') || '[]') || []; } catch(e){ continue; }
+      if (!Object.keys(ws).length && !fs.length) continue;
+      await rueckLaden(k);
+      const r = RUECK[k] || {}, z = jetztIso();
+      const neuW = Object.values(ws).filter(w => w && w.id && !(r.wuensche || {})[w.id]);
+      const neuF = fs.filter(f => f && f.id && !(r.freigaben || {})[f.id]);
+      if (!neuW.length && !neuF.length) continue;
+      const patch = {wuensche:{}, freigaben:{}};
+      neuW.forEach(w => { patch.wuensche[w.id] = {id:w.id, text:String(w.text || '').slice(0, 2000), name:String(w.name || '').slice(0, 120), zeit:w.zeit, ort:w.ort || null,
+        teil:w.teil || null, code:w.code || '', status:'offen', eingang:z, aenderung:z}; });
+      neuF.forEach(f => { patch.freigaben[f.id] = {id:f.id, name:String(f.name || '').slice(0, 120), bemerkung:String(f.bemerkung || '').slice(0, 1000), zeit:f.zeit, code:f.code || '', stand:f.stand || '', eingang:z}; });
+      RUECK[k] = await H.kontrolleSchreiben(r_pfad(k), patch, (a, l) => rueckMischen(rueckMischen(a, RUECK[k]), l), `Kundenlink ${k}: ${neuW.length + neuF.length} Rückmeldung(en) übernommen (Demo, gleiches Gerät)`);
+      kundeLokal(k);
+      const a = H.auftrag(k) || {}, nr = a.auftrag ? a.auftrag.nr : k, pos = a.position ? a.position.id : '';
+      const aufg = neuW.map(w => ({id:'k' + w.id, nr, pos, titel:'Kundenwunsch: ' + (w.text.length > 70 ? w.text.slice(0, 70) + '…' : w.text),
+          notiz:`${w.text}\n\nVon ${w.name}${w.teil ? ' · ' + (w.teil.pos + ' ' + w.teil.bez).trim() : ''} · Planstand-Code ${w.code} (Kundenlink ${k})`, prio:'B', faellig:heutePlus(2),
+          zust:'', erledigt:null, fotos:[], erstellt:z, von:w.name + ' (Kunde)', zeit:z, kunde:{schluessel:k, wunsch:w.id}}))
+        .concat(neuF.map(f => ({id:'k' + f.id, nr, pos, titel:`Kunde hat freigegeben (Planstand ${f.stand}, Code ${f.code})`,
+          notiz:`${f.name}${f.bemerkung ? '\nBemerkung: ' + f.bemerkung : ''}\n(Kundenlink ${k})`, prio:'A', faellig:heutePlus(0),
+          zust:'', erledigt:null, fotos:[], erstellt:z, von:f.name + ' (Kunde)', zeit:z, kunde:{schluessel:k, freigabe:f.id}})));
+      if (window.BETA.aufgabenNeu) await window.BETA.aufgabenNeu(aufg, `Kundenlink ${k}: Aufgaben aus Rückmeldungen`);
+      toast(`Kunde: ${neuW.length ? mz(neuW.length, 'neuer Wunsch', 'neue Wünsche') : ''}${neuW.length && neuF.length ? ' und ' : ''}${neuF.length ? 'Freigabe' : ''} übernommen`);
+      H.render();
+    }
+  } catch(e){ toast('Kundenrückmeldung nicht übernommen: ' + e.message); }
+  importLaeuft = false;
+}
+addEventListener('storage', e => { if (e.key && /kunde-[0-9a-f]+-(w|f)$/.test(e.key)) kundeImport(); });
+
+// Wunsch-Status setzen (Aufgabe abgehakt → «erledigt», 12.12. Wunsch Mathias). Mischt in die aktuelle Datei, Kundenseiten werden neu geschrieben.
+async function wunschStatus(k, id, status){
+  const z = jetztIso(), ich = (H.ich() || {}).name || '';
+  RUECK[k] = await H.kontrolleSchreiben(r_pfad(k), {}, a => { const m = rueckMischen(a, RUECK[k]); const w = m.wuensche[id];
+    if (w && w.status !== status) m.wuensche[id] = Object.assign({}, w, {status, aenderung:z, von:ich}); return m; }, `Kundenlink ${k}: Wunsch ${STATUS[status]} (Aufgabe)`);
+  kundeLokal(k);
+  await H.betaSync();
+  H.render();
+}
+window.BETA.kunde = {wunschStatus};
+
 // ---------- Kachel ----------
 function kachelKunde(d){
   if (!H.BETA_SEITE || !d.job) return null;          // Kundenseiten gibt es (vorerst) nur in der Testumgebung, und nur mit 3D-Ansicht
@@ -111,7 +170,7 @@ function fensterOeffnen(k){ modal(`<div class="k-modal">${fenster(k)}</div><div 
 
 B.erweitern({
   kacheln:[kachelKunde],
-  laden:[idxLaden],
+  laden:[() => idxLaden().then(kundeImport)],
   aktionen:{
     'kachel-mehr-kunde'(el){ const k = el.dataset.k; fensterOeffnen(k); rueckLaden(k).then(() => { if (document.querySelector('.k-modal')) fensterOeffnen(k); }); },
     async 'kunde-erzeugen'(el){
@@ -145,6 +204,8 @@ B.erweitern({
       const knopf = f.querySelector('[type=submit]'); knopf.disabled = true;
       try {
         RUECK[k] = await H.kontrolleSchreiben(r_pfad(k), {wuensche:{[id]:neu}}, (a, l) => rueckMischen(a, l), `Kundenlink ${k}: Wunsch ${STATUS[neu.status]}`);
+        kundeLokal(k);
+        if ((alt.status === 'erledigt') !== (neu.status === 'erledigt') && window.BETA.aufgabeKunde) await window.BETA.aufgabeKunde(id, neu.status === 'erledigt').catch(() => {});
         await H.betaSync();
         toast('Gespeichert – der Kunde sieht es in 1–2 Minuten.');
       } catch(e){ toast('Nicht gespeichert: ' + e.message); }
