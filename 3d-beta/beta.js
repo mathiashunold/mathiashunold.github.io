@@ -30,7 +30,7 @@ function kurz(iso){
 const repoBereit = () => { const s = W.S(); return !!(s.token && s.repo); };
 const BETA_SEITE = /\/3d-beta\//.test(location.pathname);   // separate Testumgebung …/3d-beta/ (Branch «beta»)
 // Erweiterungsmodule (beta-raum.js, beta-cnc.js) melden Seiten, Aktionen, Formulare, Navigation und Karten der Auftragsseite an
-const MODULDATEIEN = ['beta-raum.js', 'beta-cnc.js', 'beta-aufgaben.js', 'beta-planung.js'];
+const MODULDATEIEN = ['beta-raum.js', 'beta-cnc.js', 'beta-aufgaben.js', 'beta-planung.js', 'beta-kunde.js'];
 const ERW = {seiten:{}, aktionen:{}, formulare:{}, eingaben:[], aenderungen:[], nav:[], auftragKarten:[], kacheln:[], auftragSeite:[], aufmassZeilen:[], chips:[], laden:[], inhalt:[], hat:{}, daten:{}};
 function toast(t){ const el = $('#b-toast'); if (!el) return; el.textContent = t; el.classList.add('an'); clearTimeout(toast.z); toast.z = setTimeout(() => el.classList.remove('an'), 3500); }
 function modal(html){ const m = $('#b-modal'); m.innerHTML = '<div class="modal-box">' + html + '</div>'; m.classList.add('offen'); const f = $('input:not([type=radio]):not([type=checkbox]):not([type=file]),textarea,select', m); if (f) f.focus(); }
@@ -1753,7 +1753,7 @@ window.BETA = {
   erweitern(e){ for (const k of Object.keys(e)) { if (Array.isArray(ERW[k])) ERW[k].push(...[].concat(e[k])); else Object.assign(ERW[k], e[k]); } },
   h: {$, $$, esc, ls, mz, zuKnopf:(t, k) => zuKnopf(t, k), toast, modal, modalZu, modalOffen, plFeld:w => plFeld(w), nachFenster:() => { nachModal = true; }, kurz, jetztIso, neueId, PFEIL, W:() => W, repoBereit, render:() => render(false), aktuell, auftrag, auftraege, seitenkopf,
     kontrolleSchreiben, dateiSchreiben, fotoUrl, bildVerkleinern, keinRepoHinweis, personenListe, firma:() => FIRMA, logoVon, BETA_SEITE, ticketFormular,
-    recht, ich:ICH, personen, plName, istAdmin, posTitel, phase, pl, PHASEN, montage},
+    recht, ich:ICH, personen, plName, istAdmin, posTitel, phase, pl, PHASEN, montage, betaSync:() => betaSync(), ausloesen:(b, p, t) => ausloesen(b, p, t)},
   stop(){
     uploadParken();
     removeEventListener('hashchange', route);
