@@ -1,0 +1,20 @@
+/* Beta-Erscheinungsbild für tueren.html und planaufmass.html (geladen von beta-look.js, nur mit Beta-Anmeldung) */
+@import url('https://fonts.googleapis.com/css2?family=Khand:wght@500;600&family=Roboto:wght@400;500;700&display=swap');
+html.beta-look[data-theme="light"]{
+  --bg:#f5f3ef; --surface:#ffffff; --surface-2:#f3f0ea; --ink:#1c1916; --muted:#6b645a; --line:#e3ded5;
+  --on-accent:#ffffff; --warn:#c2412f; --warn-bg:#fbebe7; --ok:#4a8436; --ok-bg:#ecf3e7; --run:#8a5a00; --run-bg:#fbf1dc;
+  --shadow:none; --font:Roboto,system-ui,-apple-system,"Segoe UI",sans-serif; color-scheme:light;
+}
+html.beta-look[data-theme="dark"]{
+  --bg:#000000; --surface:#0b0a09; --surface-2:#131110; --ink:#e6e1d9; --muted:#8d877d; --line:#2a2725;
+  --on-accent:#ffffff; --warn:#e0604f; --warn-bg:#2a1410; --ok:#86b06f; --ok-bg:#142010; --run:#dba341; --run-bg:#2a1f0a;
+  --shadow:none; --font:Roboto,system-ui,-apple-system,"Segoe UI",sans-serif; color-scheme:dark;
+}
+html.beta-look body{font-family:var(--font)}
+html.beta-look h1,html.beta-look h2{font-family:Khand,'Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.06em;font-weight:500}
+html.beta-look h1{font-size:26px}
+html.beta-look h2{letter-spacing:.14em;color:var(--muted)}
+html.beta-look .card,html.beta-look .btn,html.beta-look .field,html.beta-look .eintrag{border-radius:0}
+html.beta-look .btn{font-family:Khand,'Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.08em;font-weight:500}
+html.beta-look .btn.primary,html.beta-look .btn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+html.beta-look .card{border-color:var(--line)}
