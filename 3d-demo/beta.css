@@ -701,3 +701,23 @@ html.beta[data-bthema="dunkel"] #beta,html.beta[data-bthema="dunkel"] #beta inpu
 @media (max-width:700px){#beta .zt-uhr{font-size:30px}}
 #beta .zt-lauf.pause{border-left-color:var(--b-pruefen)}
 #beta .zt-lauf.pause .zt-uhr{color:var(--b-pruefen)}
+/* Adressen: Formular in Abschnitten (14.12.) */
+#beta .ad-abschnitt{border-top:1px solid var(--b-linie);padding-top:10px;margin-top:6px}
+#beta .ad-abschnitt h4{font-family:var(--b-titel);text-transform:uppercase;letter-spacing:.12em;font-size:14px;color:var(--b-akzent);margin:0 0 10px;font-weight:500}
+#beta .ad-abschnitt .feld{margin-bottom:10px}
+#beta .ad-artwahl{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+#beta .ad-artwahl label{border:1px solid var(--b-linie2);padding:6px 12px;cursor:pointer;font-size:14px;background:var(--b-f1)}
+#beta .ad-artwahl label.an{border-color:var(--b-akzent);background:var(--b-akzent);color:#fff}
+#beta .ad-artwahl input{position:absolute;opacity:0;pointer-events:none}
+#beta .ad-artwahl label:focus-within{outline:2px solid var(--b-akzent);outline-offset:2px}
+#beta .ad-plzort{display:grid;grid-template-columns:110px minmax(0,1fr) 150px;gap:16px}
+@media (max-width:700px){#beta .ad-plzort{grid-template-columns:96px minmax(0,1fr)} #beta .ad-plzort>label:last-child{grid-column:1/-1}}
+#beta .ad-kontakt{border:1px solid var(--b-linie);background:var(--b-f1);padding:10px 12px 4px;margin-bottom:10px}
+#beta .ad-kontakt .raster{gap:0 16px}
+#beta .ad-kweg{display:block;margin:-4px 0 6px auto;font-size:13px}
+#beta .ad-schnell{flex-wrap:wrap;gap:6px;margin-bottom:10px}
+#beta .ad-maps{text-decoration:none;white-space:nowrap}
+#beta .ad-maps.aus{opacity:.45;pointer-events:none}
+#beta .ad-suchzeile{gap:8px;flex:1 1 320px;justify-content:flex-end}
+#beta .ad-suchzeile .suche{flex:1;max-width:360px}
+#beta .ad-abschnitt .raster{gap:0 16px}
