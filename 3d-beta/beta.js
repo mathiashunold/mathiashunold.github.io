@@ -1411,7 +1411,7 @@ const HOLZ_RE = [[/eiche|(^|[_\s])ei([_\s]|$)/i,'eiche'],[/esche/i,'esche'],[/ah
   [/teak/i,'teak'],[/weng/i,'wenge'],[/birke|multiplex|sperrholz|(^|_)ski(_|$)/i,'birke']];
 const UNI_RE = [[/schwarz|(^|_)sw(_|$)|black|nero/i,'#26262A','schwarz'],[/anthrazit/i,'#3D4045','anthrazit'],[/weiss|weiß|(^|_)ws(_|$)|white/i,'#F2F1EC','weiss'],
   [/grau|grey|gray/i,'#9A9C9E','grau'],[/granit|stein|beton|marmor/i,'#8E9196','Stein'],[/(^|_)alu|chrom|stahl|inox|metall/i,'#B8BCC0','Metall'],
-  [/mdf(?!.*lack)/i,'#B79A73','MDF roh'],[/((^|_)spa_\d|spanplatte|(^|_)sp\d)(?!.*lack)/i,'#CDB27E','Spanplatte roh']];
+  [/mdf(?!.*lack)/i,'#B79A73','MDF roh'],[/((^|_)spa_\d|spanplatte|(^|_)sp\d)(?!.*(lack|beschicht|melamin|furn))/i,'#CDB27E','Spanplatte roh']];
 function matErkannt(code, label){
   const t = (code || '') + ' ' + (label || '');
   if (/glas/i.test(t)) return {art:'glas', farbe:'#5DA9E9', text:'Glas'};
@@ -1441,7 +1441,7 @@ async function matLaden(){
 function vMaterialien(neuLaden = true){
   if (neuLaden) matLaden().then(() => { if (aktuell().name === 'verwaltung' && aktuell().args[0] === 'materialien') vMaterialien(false); });
   const codes = Object.assign({}, ...Object.keys(MATL.mat).map(k => ({[k]:{label:''}})), MATC.codes || {});
-  const alle = Object.entries(codes).filter(([k]) => k && !/^__/.test(k)).map(([code, c]) => ({code, label:c.label || '', n:(c.auftraege || []).length, w:matWirkt(code, c.label)}));
+  const alle = Object.entries(codes).filter(([k, c]) => k && !/^__/.test(k) && !/^(Beschläge|Elektro|Bearbeitungen|Bestand \(Gruppe 0\)|Ohne Listeneintrag|Nicht eindeutig)$/.test(c.label || '') && !/glas/i.test(k + ' ' + (c.label || ''))).map(([code, c]) => ({code, label:c.label || '', n:(c.auftraege || []).length, w:matWirkt(code, c.label)}));
   alle.sort((x, y) => (!!x.w - !!y.w) || x.label.localeCompare(y.label, 'de') || x.code.localeCompare(y.code));
   const q = MATF.q.toLowerCase(), offen = alle.filter(x => !x.w).length;
   const zeigen = alle.filter(x => (!MATF.offen || !x.w) && (!q || (x.code + ' ' + x.label).toLowerCase().includes(q)));
