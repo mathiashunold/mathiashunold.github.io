@@ -1090,6 +1090,7 @@ async function benutzerVeroeffentlichtLaden(){
   if (ich && !ich.not && ich.name) { ls.set('beta-name', ich.name); ls.set('kuerzel', ich.kuerzel || ich.name); }
   ls.set('protokoll-wer', ich ? (ich.not ? (ls.get('beta-name') ? ls.get('beta-name') + ' (Admin)' : 'Admin') : (ich.name || ich.id)) : null);
   ls.set('beta-bearb', recht('bearbeitungen') >= 1 ? null : '0');     // 3D-Ansicht: Bearbeitungen nur mit Recht
+  ls.set('beta-recht-3d', String(recht('3d')));                       // 3D-Ansicht: Farbe je Teil ändern nur mit «Bearbeiten» (14.12.)
   if (ls.get('beta-sync-offen')) spaeterVeroeffentlichen();          // beim letzten Mal nicht mehr veröffentlicht → nachholen
 }
 // Modul, das nach dem Speichern der Rechte dazukam (z. B. Aufgaben 03.12.): Standard der Gruppe, sonst kein Zugriff
@@ -1483,7 +1484,9 @@ function vMaterialien(neuLaden = true){
 // verwaltung/materialien.json auftrag:{<Auftrags-Nr.>:{code:{art auto|holz|uni, holz, farbe, ral, ncs, zeit}}} – gilt nur für diesen Auftrag (alle Positionen),
 // geht vor der Festlegung in der Verwaltung. RAL/NCS → Farbe über lib/farben.js (Näherung am Bildschirm).
 let FARBEN_LADEN = null;
-const farbenLaden = () => window.FARBEN ? Promise.resolve() : (FARBEN_LADEN = FARBEN_LADEN || new Promise(ok => { const sc = document.createElement('script'); sc.src = 'lib/farben.js'; sc.onload = sc.onerror = () => ok(); document.head.appendChild(sc); }));
+// lib/farben.js (RAL/NCS → Farbe) + lib/farbwahl.js (Farbfächer, gemeinsam mit der 3D-Ansicht)
+const skriptLaden = src => new Promise(ok => { const sc = document.createElement('script'); sc.src = src; sc.onload = sc.onerror = () => ok(); document.head.appendChild(sc); });
+const farbenLaden = () => (window.FARBEN && window.FARBWAHL) ? Promise.resolve() : (FARBEN_LADEN = FARBEN_LADEN || Promise.all([window.FARBEN ? 0 : skriptLaden('lib/farben.js'), window.FARBWAHL ? 0 : skriptLaden('lib/farbwahl.js')]));
 const matBasis = nr => String(nr).split('-')[0];
 const MAT_INTERN = /^(Beschläge|Elektro|Bearbeitungen|Bestand \(Gruppe 0\)|Ohne Listeneintrag|Nicht eindeutig)$/;
 function matCodesVon(nr){
@@ -1546,45 +1549,6 @@ function beizeLesen(z){
   if (b === 'ral') { const r = window.FARBEN && FARBEN.ral(w); return r ? {art:'ral', wert:r.code, farbe:r.hex, name:r.name} : {fehler:'unbekannte RAL-Nummer (Beize)'}; }
   const h = window.FARBEN && FARBEN.ncs(w); return h ? {art:'ncs', wert:w.toUpperCase().replace(/^NCS\s*/, ''), farbe:h} : {fehler:'NCS nicht lesbar (Beize)'};
 }
-// ---------- Farbfächer (14.12., Wunsch Mathias «bei NCS oder RAL ein Farbkreis, auch für die Beize») ----------
-// RAL: Farbgruppen (1 Gelb … 9 Weiss/Schwarz) als Muster; NCS: Farbkreis mit 40 Bunttönen (+ Unbunt N), danach Dreieck Schwarzanteil × Buntanteil.
-const RAL_GRUPPEN = [['1', 'Gelb/Beige'], ['2', 'Orange'], ['3', 'Rot'], ['4', 'Violett'], ['5', 'Blau'], ['6', 'Grün'], ['7', 'Grau'], ['8', 'Braun'], ['9', 'Weiss/Schwarz']];
-const NCS_TOENE = (() => { const l = []; for (const [a, b] of [['Y', 'R'], ['R', 'B'], ['B', 'G'], ['G', 'Y']]) { l.push(a); for (let i = 10; i <= 90; i += 10) l.push(a + i + b); } return l; })();
-const NCS_STUFEN = ['05', '10', '20', '30', '40', '50', '60', '70', '80'];
-const FF = {zeile:null, feld:'', art:'', ton:'', gruppe:'7'};
-function ffArt(z, feld){ return feld === 'bcode' ? $('[data-mta-beize]', z).value : $('[data-mta-art]', z).value; }
-function ffZeigen(){
-  const box = $('#b-modal .modal-box'); if (!box || !FF.zeile) return;
-  let p = $('.ff-pop', box); if (!p) { p = document.createElement('div'); p.className = 'ff-pop'; box.appendChild(p); }
-  const F = window.FARBEN, titel = (FF.feld === 'bcode' ? 'Beize · ' : '') + (FF.art === 'ral' ? 'RAL-Farbfächer' : 'NCS-Farbkreis');
-  let inhalt = '';
-  if (FF.art === 'ral') {
-    const codes = Object.keys(F.RAL).filter(k => k[0] === FF.gruppe);
-    inhalt = `<div class="ff-reiter">${RAL_GRUPPEN.map(([g, t]) => `<button type="button" class="${g === FF.gruppe ? 'an' : ''}" data-a="ff-gruppe" data-g="${g}"><span style="background:${F.RAL[Object.keys(F.RAL).find(k => k[0] === g)][0]}"></span>${t}</button>`).join('')}</div>
-      <div class="ff-raster">${codes.map(k => `<button type="button" class="ff-muster" data-a="ff-wahl" data-wert="${k}" title="RAL ${k} ${esc(F.RAL[k][1])}" style="--c:${F.RAL[k][0]}"><b>${k}</b><small>${esc(F.RAL[k][1])}</small></button>`).join('')}</div>`;
-  } else {
-    const n = NCS_TOENE.length, r1 = 96, r0 = 58, seg = (i) => { const a0 = (i - .5) / n * 2 * Math.PI - Math.PI / 2, a1 = (i + .5) / n * 2 * Math.PI - Math.PI / 2, P = (r, a) => `${(110 + r * Math.cos(a)).toFixed(1)},${(110 + r * Math.sin(a)).toFixed(1)}`;
-      return `M${P(r0, a0)} L${P(r1, a0)} A${r1},${r1} 0 0 1 ${P(r1, a1)} L${P(r0, a1)} A${r0},${r0} 0 0 0 ${P(r0, a0)} Z`; };
-    const kreis = `<svg class="ff-kreis" viewBox="0 0 220 220" role="group" aria-label="NCS-Farbkreis">${NCS_TOENE.map((t, i) => `<path d="${seg(i)}" fill="${F.ncs('S 1060-' + t) || '#ccc'}" data-a="ff-ton" data-ton="${t}" class="${t === FF.ton ? 'an' : ''}"><title>${t}</title></path>`).join('')}
-      <circle cx="110" cy="110" r="50" fill="#9a9a9a" data-a="ff-ton" data-ton="N" class="${FF.ton === 'N' ? 'an' : ''}"><title>N (unbunt)</title></circle><text x="110" y="115" text-anchor="middle" data-a="ff-ton" data-ton="N">N</text>
-      ${['Y', 'R', 'B', 'G'].map((t, i) => { const a = i / 4 * 2 * Math.PI - Math.PI / 2; return `<text x="${(110 + 106 * Math.cos(a)).toFixed(0)}" y="${(114 + 106 * Math.sin(a)).toFixed(0)}" text-anchor="middle" class="ff-achse">${t}</text>`; }).join('')}</svg>`;
-    let drei = '<p class="klein matt">Im Kreis einen Farbton wählen (Y gelb, R rot, B blau, G grün, Mitte N = grau).</p>';
-    if (FF.ton === 'N') drei = `<div class="ff-raster ff-ncs">${['0300', '0500', '1000', '1500', '2000', '2500', '3000', '4000', '5000', '6000', '7000', '8000', '8500', '9000'].map(sv => { const w = 'S ' + sv + '-N', c = F.ncs(w); return c ? `<button type="button" class="ff-muster" data-a="ff-wahl" data-wert="${w}" title="${w}" style="--c:${c}"><b>${sv}-N</b></button>` : ''; }).join('')}</div>`;
-    else if (FF.ton) drei = `<p class="sehrklein matt" style="margin:6px 0">${esc(FF.ton)} · nach unten dunkler (Schwarzanteil), nach rechts bunter (Buntanteil)</p><table class="ff-dreieck"><tbody>${NCS_STUFEN.map(sv => `<tr><th>${sv}</th>${NCS_STUFEN.map(cv => { if (+sv + +cv > 90) return '<td></td>';
-        const w = `S ${sv}${cv}-${FF.ton}`, c = F.ncs(w); return `<td>${c ? `<button type="button" class="ff-zelle" data-a="ff-wahl" data-wert="${w}" title="${w}" style="--c:${c}"></button>` : ''}</td>`; }).join('')}</tr>`).join('')}
-        <tr><th></th>${NCS_STUFEN.map(cv => `<th>${cv}</th>`).join('')}</tr></tbody></table>`;
-    inhalt = `<div class="ff-ncsbox">${kreis}<div class="ff-ncsrechts">${drei}</div></div>`;
-  }
-  p.innerHTML = `<div class="zwischen"><b>${titel}</b><button class="textknopf" type="button" data-a="ff-zu">✕ schliessen</button></div>${inhalt}
-    <p class="sehrklein matt" style="margin:8px 0 0">Bildschirmfarben sind Näherungen – verbindlich ist der echte Farbfächer.</p>`;
-}
-function ffWahl(wert){
-  const z = FF.zeile; if (!z) return;
-  const inp = $(FF.feld === 'bcode' ? '[data-mta-bcode]' : '[data-mta-code]', z);
-  inp.value = wert; inp.dispatchEvent(new Event('input', {bubbles:true}));
-  ffSchliessen();
-}
-function ffSchliessen(){ const p = $('#b-modal .ff-pop'); if (p) p.remove(); FF.zeile = null; }
 function mtAuftragFenster(nr){
   const l = matCodesVon(nr), a = auftraege().find(x => x.nr === nr);
   modal(`<h3>Materialien · ${esc(nr)}${a && a.titel ? ' ' + esc(a.titel) : ''}</h3>
@@ -1856,15 +1820,9 @@ const AKTION = {
   'mt-auftrag'(el){ const nr = el.dataset.nr; if (Object.keys(MATC.codes || {}).length) mtAuftragFenster(nr); matLaden().then(() => { if (!$('#mta-liste')) mtAuftragFenster(nr); }); },
   'mt-auftrag-speichern'(el){ mtAuftragSpeichern(el.dataset.nr); },
   'ff-oeffnen'(el){ const z = el.closest('[data-mta]'); if (!z) return; farbenLaden().then(() => {
-    FF.zeile = z; FF.feld = el.dataset.feld; FF.art = ffArt(z, FF.feld);
-    const w = $(FF.feld === 'bcode' ? '[data-mta-bcode]' : '[data-mta-code]', z).value.trim().toUpperCase();
-    if (FF.art === 'ral') { const r = window.FARBEN.ral(w); FF.gruppe = r ? r.code[0] : (FF.feld === 'bcode' ? '8' : '9'); }
-    else { const m = w.match(/-(N|[YRBG](\d0[YRBG])?)$/); FF.ton = m ? m[1] : ''; }
-    ffZeigen(); }); },
-  'ff-gruppe'(el){ FF.gruppe = el.dataset.g; ffZeigen(); },
-  'ff-ton'(el){ FF.ton = el.dataset.ton; ffZeigen(); },
-  'ff-wahl'(el){ ffWahl(el.dataset.wert); },
-  'ff-zu'(){ ffSchliessen(); },
+    const feld = el.dataset.feld, art = feld === 'bcode' ? $('[data-mta-beize]', z).value : $('[data-mta-art]', z).value, inp = $(feld === 'bcode' ? '[data-mta-bcode]' : '[data-mta-code]', z);
+    window.FARBWAHL.oeffnen({art, wert:inp.value, gruppe: feld === 'bcode' ? '8' : '9', titel:(feld === 'bcode' ? 'Beize · ' : '') + (art === 'ral' ? 'RAL-Farbfächer' : 'NCS-Farbkreis'),
+      wahl: w => { inp.value = w; inp.dispatchEvent(new Event('input', {bubbles:true})); }}); }); },
   'mt-auto'(el){ MATL.mat[el.dataset.code] = {art:'auto', zeit:jetztIso()}; matSpeichern(); vMaterialien(false); },
   'farbe-standard'(){ ENTWURF.akzent = FIRMA_STANDARD.akzent; const i = $('[data-entwurf=akzent]'); if (i) i.value = ENTWURF.akzent.toLowerCase(); vorschau(); },
   'rechte-standard'(){ if (!confirm('Alle Rechte auf den Standard zurücksetzen?')) return; RECHTE.gruppen = JSON.parse(JSON.stringify(GRUPPEN_STANDARD)); rechteSpeichern(); vGruppen(); },

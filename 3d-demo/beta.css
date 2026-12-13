@@ -741,27 +741,4 @@ html.beta[data-bthema="dunkel"] #beta,html.beta[data-bthema="dunkel"] #beta inpu
 #beta .mta-beize select{flex:1 1 170px;padding:6px 8px;font-size:14px}
 #beta .mta-beize [data-mta-bcode]{flex:0 1 130px;padding:6px 8px;font-size:14px}
 #beta .mta-beize input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--b-linie2);background:var(--b-f1)}
-/* Farbfächer RAL/NCS (14.12.) */
-#beta .modal-box{position:relative}
-#beta .ff-pop{position:fixed;top:4vh;left:50%;transform:translateX(-50%);width:min(660px,96vw);max-height:92vh;z-index:50;background:var(--b-f1);border:1px solid var(--b-linie2);box-shadow:0 10px 40px rgba(0,0,0,.25);padding:14px;overflow:auto}
-#beta .ff-reiter{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
-#beta .ff-reiter button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--b-linie2);background:var(--b-f1);padding:5px 9px;font-size:13px;cursor:pointer;color:inherit}
-#beta .ff-reiter button.an{border-color:var(--b-akzent);box-shadow:inset 0 0 0 1px var(--b-akzent)}
-#beta .ff-reiter span{width:14px;height:14px;display:inline-block;border:1px solid rgba(0,0,0,.2)}
-#beta .ff-raster{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px}
-#beta .ff-muster{display:flex;flex-direction:column;justify-content:flex-end;min-height:64px;padding:6px;border:1px solid rgba(0,0,0,.15);background:var(--c);cursor:pointer;text-align:left}
-#beta .ff-muster b,#beta .ff-muster small{display:block;background:rgba(255,255,255,.85);color:#222;padding:1px 4px;font-size:11px;line-height:1.3;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#beta .ff-muster small{font-weight:400}
-#beta .ff-muster:hover,#beta .ff-zelle:hover{outline:2px solid var(--b-akzent);outline-offset:1px}
-#beta .ff-ncsbox{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;margin-top:10px}
-#beta .ff-kreis{width:220px;max-width:100%;flex:0 0 auto}
-#beta .ff-kreis path,#beta .ff-kreis circle,#beta .ff-kreis text[data-a]{cursor:pointer}
-#beta .ff-kreis path.an,#beta .ff-kreis circle.an{stroke:#111;stroke-width:2.5}
-#beta .ff-kreis text{font-size:13px;font-weight:700;fill:#fff;user-select:none;pointer-events:none}
-#beta .ff-kreis .ff-achse{fill:var(--b-stark);font-size:12px}
-#beta .ff-ncsrechts{flex:1 1 260px;min-width:0}
-#beta .ff-dreieck{border-collapse:separate;border-spacing:3px}
-#beta .ff-dreieck th{font-size:10px;color:var(--b-matt);font-weight:400;padding:0 2px}
-#beta .ff-zelle{width:28px;height:28px;border:1px solid rgba(0,0,0,.15);background:var(--c);cursor:pointer;display:block}
-#beta .ff-ncs{grid-template-columns:repeat(auto-fill,minmax(70px,1fr))}
 #beta .ff-knopf{white-space:nowrap}
