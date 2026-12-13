@@ -721,3 +721,11 @@ html.beta[data-bthema="dunkel"] #beta,html.beta[data-bthema="dunkel"] #beta inpu
 #beta .ad-suchzeile{gap:8px;flex:1 1 320px;justify-content:flex-end}
 #beta .ad-suchzeile .suche{flex:1;max-width:360px}
 #beta .ad-abschnitt .raster{gap:0 16px}
+/* Verwaltung → Materialien (14.12.) */
+#beta .mt-muster{display:inline-block;width:34px;height:34px;border:1px solid var(--b-linie2);background:var(--mf)}
+#beta .mt-muster.holz{background:repeating-linear-gradient(100deg,color-mix(in srgb,var(--mf) 82%,#000) 0 2px,var(--mf) 2px 7px,color-mix(in srgb,var(--mf) 90%,#fff) 7px 9px,var(--mf) 9px 13px)}
+#beta .mt-muster.leer{display:inline-flex;align-items:center;justify-content:center;color:var(--b-matt);border-style:dashed;background:none}
+#beta #mt-liste select{min-width:190px;padding:6px 8px;font-size:14px}
+#beta #mt-liste input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--b-linie2);background:var(--b-f1)}
+#beta #mt-liste input[type=color]:disabled{opacity:.35}
+#beta .mt-chk{display:inline-flex;align-items:center;gap:6px;font-size:14px;white-space:nowrap}
