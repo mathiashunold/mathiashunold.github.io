@@ -699,3 +699,5 @@ html.beta[data-bthema="dunkel"] #beta,html.beta[data-bthema="dunkel"] #beta inpu
 #beta .ad-imp select{font-size:12px;padding:3px}
 #beta .ad-kontakt{border-top:1px dashed var(--b-linie);padding-top:6px}
 @media (max-width:700px){#beta .zt-uhr{font-size:30px}}
+#beta .zt-lauf.pause{border-left-color:var(--b-pruefen)}
+#beta .zt-lauf.pause .zt-uhr{color:var(--b-pruefen)}
