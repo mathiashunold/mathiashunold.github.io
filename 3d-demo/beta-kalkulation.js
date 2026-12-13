@@ -21,6 +21,12 @@ const KST = [['avor', 'AVOR', 'avor'], ['bank', 'Werkstatt / Bank', 'prod'], ['m
   ['hilf', 'Hilfsschreiner', 'prod'], ['lief', 'Lieferung', 'mont']];
 const KST_NAME = Object.fromEntries(KST.map(k => [k[0], k[1]]));
 // Beispielwerte, bis eigene Ansätze gespeichert sind (Vorlage ist leer; MWST 8,1 % aus der Vorlage)
+// Regieansätze 2026 aus Mathias' Kalkulation Welcome Desk (Regie = Verrechnung, NAKA = Kalkulationssatz); in «Ansätze» bearbeitbar (einst.regie)
+const REGIE_STD = [['r-gl', 'Geschäftsleitung / Beratung', 148, 134], ['r-pl', 'Projektleiter', 142, 129], ['r-avor', 'Arbeitsvorbereitung', 142, 122],
+  ['r-moebel', 'Möbelschreiner inkl. Maschinennutzung', 135, 122], ['r-kunde', 'Kundenschreiner inkl. Handmaschinen', 128, 116],
+  ['r-l1', 'Lehrling 1. Lehrjahr', 43, 45], ['r-l2', 'Lehrling 2. Lehrjahr', 53, 45], ['r-l3', 'Lehrling 3. Lehrjahr', 68, 65], ['r-l4', 'Lehrling 4. Lehrjahr', 76, 65]]
+  .map(([id, name, regie, naka]) => ({id, name, regie, naka}));
+const SATZ_ART = {naka:'NAKA-Kalkulationssätze', regie:'Regiesätze'};
 const EINST_STD = {saetze:{avor:110, bank:95, masch:105, spez:115, cnc:130, ober:95, mont:95, hilf:75, lief:85}, mgkA:10, mgkL:15, vvgk:15, rg:8, sok:10, mwst:8.1, zeit:''};
 // Bereiche der Kalkulation (wohin ein Baustein zählt)
 const ARTEN = {
@@ -77,7 +83,10 @@ const std = x => (Math.round(x * 100) / 100).toLocaleString('de-CH', {maximumFra
 const fz = v => v === '' || v == null ? '' : String(v);
 const darf = () => H.recht('kalkulation') >= 2;
 const ichName = () => { const i = H.ich(); return (i && !i.not && i.name) || ls.get('beta-name') || ''; };
-const einst = () => { const e = K.einst || {}; return Object.assign({}, EINST_STD, e, {saetze:Object.assign({}, EINST_STD.saetze, e.saetze || {})}); };
+const einst = () => { const e = K.einst || {}; return Object.assign({}, EINST_STD, e, {saetze:Object.assign({}, EINST_STD.saetze, e.saetze || {}), regie:(e.regie && e.regie.length ? e.regie : REGIE_STD)}); };
+const satzArt = k => (k && k.satzArt === 'regie') ? 'regie' : 'naka';
+const regieVon = id => einst().regie.find(r => r.id === id);
+const regieSatz = (id, art) => { const r = regieVon(id); return r ? zahl(r[art]) : null; };
 // Zuschläge je Kalkulation überschreibbar (k.zuschl, leer = Ansatz aus «Ansätze»)
 const ZU_FELDER = [['mgkA', 'MGK auftragsbedingt %'], ['mgkL', 'MGK Lager %'], ['vvgk', 'VVGK %'], ['rg', 'Risiko + Gewinn %'], ['sok', 'Zuschlag Sonderkosten %'], ['mwst', 'MWST %']];
 const einstFuer = k => { const E = einst(), z = (k && k.zuschl) || {}; for (const [f] of ZU_FELDER) if (z[f] !== '' && z[f] != null && isFinite(parseFloat(String(z[f]).replace(',', '.')))) E[f] = zahl(z[f]); return E; };
@@ -188,7 +197,7 @@ function zeileHtml(z, i){
     <td>${inp('st', 46, '1')}</td>
     <td class="kk-mass">${dims ? `${inp('l', 58, 'L')}${z.einheit !== 'm1' ? inp('b', 58, 'B') : ''}${z.einheit === 'm3' ? inp('d', 46, 'D') : ''}` : ''}</td>
     <td class="re" style="white-space:nowrap" data-kk-mcell="${i}">${mengeZelle(z, i)}</td>
-    <td class="re">${arbeit ? `<input class="eingabe kk-in" data-kk-z="${i}" data-f="ansatz" value="${esc(fz(z.ansatz))}" inputmode="decimal" style="width:70px" placeholder="${esc(std(zahl(einstFuer(aktuelleKalk()).saetze[Object.keys(z.zeiten || {})[0]])))}" title="Ansatz CHF/h (leer = Satz der Kostenstelle)" aria-label="Ansatz">` : inp('preis', 70)}</td>
+    <td class="re" style="white-space:nowrap">${arbeit ? `<select class="eingabe kk-regie" data-kk-regie="${i}" aria-label="Regieansatz" title="Regieansatz wählen (${esc(SATZ_ART[satzArt(aktuelleKalk())])})"><option value="">Satz …</option>${einst().regie.map(r => `<option value="${esc(r.id)}" ${r.id === z.regie ? 'selected' : ''}>${esc(r.name)} · ${std(zahl(r[satzArt(aktuelleKalk())]))}</option>`).join('')}</select> <input class="eingabe kk-in" data-kk-z="${i}" data-f="ansatz" value="${esc(fz(z.ansatz))}" inputmode="decimal" style="width:70px" placeholder="${esc(std(zahl(einstFuer(aktuelleKalk()).saetze[Object.keys(z.zeiten || {})[0]])))}" title="Ansatz CHF/h (leer = Satz der Kostenstelle)" aria-label="Ansatz">` : inp('preis', 70)}</td>
     <td class="re">${arbeit || z.art === 'preis' ? '' : inp('vs', 42)}</td>
     <td class="re"><b data-kk-betrag="${i}">${arbeit ? chf(arbeitKosten(z, einstFuer(aktuelleKalk()))) : chf(betragVon(z))}</b></td>
     <td class="re"><button type="button" class="textknopf" data-a="kk-zeiten" data-i="${i}" title="Stunden je Einheit und Kostenstelle">${stdProEinh(z) ? std(stdProEinh(z)) + ' h' : 'Std.'}</button><div class="sehrklein matt" data-kk-std="${i}">${stdProEinh(z) ? '= ' + std(m * stdProEinh(z)) + ' h' : ''}</div></td>
@@ -251,6 +260,7 @@ function seiteEditor(id){
     <div class="raster r4">${kopfFeld('stueck', 'Stück / Serie', 0, 'inputmode="decimal"')}
       <label class="feld"><span>Ausmass B × H × T (mm)</span><span class="zeile">${['b', 'h', 't'].map(x => `<input class="eingabe" data-kk-mass="${x}" value="${esc(fz(m[x]))}" inputmode="decimal" style="width:70px" aria-label="${x}">`).join(' × ')}</span></label>
       ${kopfFeld('sachb', 'Sachbearbeiter')}
+      <label class="feld"><span>Regieansätze</span><select class="eingabe" data-kk-satzart>${Object.entries(SATZ_ART).map(([v, t]) => `<option value="${v}" ${v === satzArt(k) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="feld"><span>Status</span><select class="eingabe" data-kk-k="status">${STATUS.map(s => `<option ${s === (k.status || 'Entwurf') ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div>
     <div class="raster r2"><label class="feld"><span>Auftrag (optional, für Planung und Auftragsseite)</span><select class="eingabe" data-kk-k="auftrag"><option value="">– noch keiner –</option>${auftr.map(a => `<option value="${esc(a.nr)}" ${a.nr === k.auftrag ? 'selected' : ''}>${esc(a.nr)}${a.titel ? ' ' + esc(a.titel) : ''}</option>`).join('')}</select></label>
       <label class="feld"><span>Notiz</span><input class="eingabe" data-kk-k="notiz" value="${esc(k.notiz || '')}"></label></div>
@@ -346,13 +356,22 @@ function seiteAnsaetze(){
   <div class="karte"><h3 style="margin-top:0">Zuschläge in %</h3><div class="raster r3">
     ${feld('mgkA', 'MGK Material auftragsbedingt', E.mgkA)}${feld('mgkL', 'MGK Material ab Lager', E.mgkL)}${feld('vvgk', 'Verwaltung + Vertrieb (VVGK)', E.vvgk)}
     ${feld('rg', 'Risiko + Gewinn', E.rg)}${feld('sok', 'Zuschlag Sonderkosten', E.sok)}${feld('mwst', 'Mehrwertsteuer', E.mwst)}</div></div>
+  <div class="karte"><h3 style="margin-top:0">Regieansätze (CHF / h)</h3><p class="klein matt" style="margin-top:0">Zur Auswahl je Arbeitszeile. Je Kalkulation gilt entweder die Spalte NAKA (Kalkulationssatz) oder Regie. Leerer Name = Zeile entfernen.</p>
+    <div class="tw"><table class="tabelle" id="kk-regie"><thead><tr><th>Bezeichnung</th><th class="re">Regie</th><th class="re">NAKA</th></tr></thead><tbody>
+    ${E.regie.map((r, i) => regieZeile(r, i, ro)).join('')}</tbody></table></div>
+    ${darf() ? '<button class="knopf klein leer" type="button" data-a="kk-regie-neu" style="margin-top:8px">+ Regieansatz</button>' : ''}</div>
   ${darf() ? '<div class="zeile"><button class="knopf" type="submit">Ansätze speichern</button></div>' : ''}</form>
   <p class="klein matt" style="margin-top:14px">Gelten für alle Kalkulationen (auch bestehende rechnen mit den aktuellen Ansätzen). Rundung wie in der Vorlage auf 5 Rappen.</p></div>`;
+}
+function regieZeile(r, i, ro){
+  return `<tr><td><input type="hidden" name="rid_${i}" value="${esc(r.id || '')}"><input class="eingabe" name="rname_${i}" value="${esc(r.name || '')}" style="width:100%" ${ro || ''}></td>
+    <td class="re"><input class="eingabe" name="rregie_${i}" value="${esc(fz(r.regie))}" inputmode="decimal" style="width:80px" ${ro || ''}></td><td class="re"><input class="eingabe" name="rnaka_${i}" value="${esc(fz(r.naka))}" inputmode="decimal" style="width:80px" ${ro || ''}></td></tr>`;
 }
 async function ansaetzeSpeichern(f){
   if (!darf()) return;
   const d = Object.fromEntries(new FormData(f).entries());
-  K.einst = {saetze:Object.fromEntries(KST.map(([x]) => [x, zahl(d['s_' + x])])), mgkA:zahl(d.mgkA), mgkL:zahl(d.mgkL), vvgk:zahl(d.vvgk), rg:zahl(d.rg), sok:zahl(d.sok), mwst:zahl(d.mwst), von:ichName(), zeit:jetztIso()};
+  const regie = []; for (let i = 0; ('rname_' + i) in d; i++) { const n = String(d['rname_' + i] || '').trim(); if (n) regie.push({id:d['rid_' + i] || 'r-' + neueId(), name:n, regie:zahl(d['rregie_' + i]), naka:zahl(d['rnaka_' + i])}); }
+  K.einst = {saetze:Object.fromEntries(KST.map(([x]) => [x, zahl(d['s_' + x])])), mgkA:zahl(d.mgkA), mgkL:zahl(d.mgkL), vvgk:zahl(d.vvgk), rg:zahl(d.rg), sok:zahl(d.sok), mwst:zahl(d.mwst), regie, von:ichName(), zeit:jetztIso()};
   toast('Ansätze gespeichert.'); H.render(); await speichern('Kalkulation: Ansätze');
 }
 
@@ -362,7 +381,7 @@ function druckHtml(k){
   const zeilen = ART_REIHE.map(art => { const l = (k.zeilen || []).filter(z => z.art === art); if (!l.length) return '';
     return `<tr class="g"><td colspan="7">${ARTEN[art].t}</td></tr>${l.map(z => { const mm = [z.l, z.b, z.d].filter(x => zahl(x)).join(' × ');
       return `<tr><td>${esc(z.name)}${z.kurz ? ` <span class="m">${esc(z.kurz)}</span>` : ''}</td><td class="r">${esc(fz(z.st) || '1')}</td><td>${esc(mm)}</td><td class="r">${std(mengeVon(z))} ${EINH_TEXT[z.einheit] || ''}</td>
-        <td class="r">${z.art === 'arbeit' ? (hatAnsatz(z) ? chf(zahl(z.ansatz)) + ' /h' : '') : chf(zahl(z.preis))}${zahl(z.vs) ? ` <span class="m">+${std(zahl(z.vs))} %</span>` : ''}</td><td class="r">${z.art === 'arbeit' ? chf(arbeitKosten(z, E)) : chf(betragVon(z))}</td><td class="r">${stdProEinh(z) ? std(mengeVon(z) * stdProEinh(z)) : ''}</td></tr>`; }).join('')}`; }).join('');
+        <td class="r">${z.art === 'arbeit' ? (hatAnsatz(z) ? chf(zahl(z.ansatz)) + ' /h' + (z.regie && regieVon(z.regie) ? ` <span class="m">${esc(regieVon(z.regie).name)}</span>` : '') : '') : chf(zahl(z.preis))}${zahl(z.vs) ? ` <span class="m">+${std(zahl(z.vs))} %</span>` : ''}</td><td class="r">${z.art === 'arbeit' ? chf(arbeitKosten(z, E)) : chf(betragVon(z))}</td><td class="r">${stdProEinh(z) ? std(mengeVon(z) * stdProEinh(z)) : ''}</td></tr>`; }).join('')}`; }).join('');
   const z = (t, w, c) => `<tr class="${c || ''}"><td>${t}</td><td class="r">${w}</td></tr>`;
   return `<!doctype html><html lang="de-CH"><head><meta charset="utf-8"><title>Kalkulation ${esc(k.nr)}</title><style>
     @page{size:A4;margin:14mm} body{font:9.5pt/1.35 Roboto,Arial,sans-serif;color:#222;margin:0} h1{font:600 17pt Khand,'Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.05em;margin:0}
@@ -434,6 +453,7 @@ B.erweitern({
       location.hash = '#/kalkulation/' + encodeURIComponent(id);
       await speichern(`Kalkulation ${K.kalk[id].nr}: neu`);
     },
+    'kk-regie-neu'(){ const tb = $('#kk-regie tbody'); if (tb) tb.insertAdjacentHTML('beforeend', regieZeile({}, tb.rows.length, '')); const f = tb && $('tr:last-child input[name^=rname]', tb); if (f) f.focus(); },
     'kk-status-filter'(el){ F.status = el.dataset.wert; H.render(); },
     'kk-einfuegen'(el){
       const k = aktuelleKalk(), b = bausteine()[el.dataset.id]; if (!k || !b || !darf()) return;
@@ -479,7 +499,9 @@ B.erweitern({
     if (t.dataset.kk === 'bq') { F.bq = t.value; const q = t.value.toLowerCase();
       filtern('[data-kk-btext]', 'data-kk-btext', q); $$('#kk-bausteine [data-kk-gruppe]').forEach(g => { g.hidden = !$$('[data-kk-btext]', g).some(b => !b.hidden); if (q) g.open = true; }); return; }
     const k = aktuelleKalk(); if (!k || !darf()) return;
-    if (t.dataset.kkZ != null) { const z = k.zeilen[+t.dataset.kkZ]; if (!z) return; z[t.dataset.f] = t.value; spaeterSpeichern(k); nachfuehren(k); return; }
+    if (t.dataset.kkZ != null) { const z = k.zeilen[+t.dataset.kkZ]; if (!z) return; z[t.dataset.f] = t.value;
+      if (t.dataset.f === 'ansatz' && z.regie) { z.regie = ''; const sel = $(`[data-kk-regie="${t.dataset.kkZ}"]`); if (sel) sel.value = ''; }
+      spaeterSpeichern(k); nachfuehren(k); return; }
     if (t.dataset.kkK) { k[t.dataset.kkK] = t.value; spaeterSpeichern(k); if (t.dataset.kkK === 'stueck') nachfuehren(k); return; }
     if (t.dataset.kkMass) { k.mass = Object.assign({}, k.mass, {[t.dataset.kkMass]:t.value}); spaeterSpeichern(k); nachfuehren(k); return; }
     if (t.dataset.kkRuest) { k.ruest = Object.assign({}, k.ruest, {[t.dataset.kkRuest]:t.value}); spaeterSpeichern(k); nachfuehren(k); return; }
@@ -488,7 +510,13 @@ B.erweitern({
   aenderungen:[ev => { const t = ev.target; if (!t.dataset) return;
     if (t.dataset.kk === 'bgruppe') { F.bgruppe = t.value; H.render(); return; }
     const k = aktuelleKalk(); if (!k || !darf()) return;
-    if (t.dataset.kkK === 'status' || t.dataset.kkK === 'auftrag') { k[t.dataset.kkK] = t.value; spaeterSpeichern(k); } }],
+    if (t.dataset.kkK === 'status' || t.dataset.kkK === 'auftrag') { k[t.dataset.kkK] = t.value; spaeterSpeichern(k); }
+    if (t.dataset.kkRegie != null) { const i = +t.dataset.kkRegie, z = k.zeilen[i]; if (!z) return; z.regie = t.value;
+      if (t.value) { z.ansatz = fz(regieSatz(t.value, satzArt(k))); const a = $(`[data-kk-zeile="${i}"] [data-f=ansatz]`); if (a) a.value = z.ansatz; }
+      spaeterSpeichern(k); nachfuehren(k); }
+    if ('kkSatzart' in t.dataset) { k.satzArt = t.value;   // alle gewählten Regieansätze auf die andere Spalte umstellen
+      for (const z of k.zeilen || []) if (z.art === 'arbeit' && z.regie && regieVon(z.regie)) z.ansatz = fz(regieSatz(z.regie, k.satzArt));
+      spaeterSpeichern(k); H.render(); } }],
 });
 // für Tests
 B.kalkulation = {rechne, mengeVon, STD_BAUSTEINE, KST, einst};
