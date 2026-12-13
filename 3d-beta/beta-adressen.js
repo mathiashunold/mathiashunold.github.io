@@ -23,9 +23,6 @@ const darf = () => H.recht('adressen') >= 2;
 const suchText = a => [titel(a), person(a), a.strasse, a.plz, a.ort, a.tel, a.mobil, a.email, a.nrErp, ...(a.kontakte || []).map(k => k.name)].join(' ').toLowerCase();
 const telLink = t => t ? `<a href="tel:${esc(String(t).replace(/[^\d+]/g, ''))}">${esc(t)}</a>` : '';
 const mailLink = m => m ? `<a href="mailto:${esc(m)}">${esc(m)}</a>` : '';
-const mapsUrl = q => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
-const mapsText = a => [a.firma || [a.vorname, a.name].filter(Boolean).join(' '), a.strasse, [a.plz, a.ort].filter(Boolean).join(' '), a.land && !/^(ch|schweiz)$/i.test(a.land) ? a.land : ''].filter(Boolean).join(', ');
-const mapsLink = (q, text, attr) => `<a class="knopf klein leer ad-maps" href="${esc(mapsUrl(q))}" target="_blank" rel="noopener" ${attr || ''}>📍 ${esc(text)}</a>`;
 const zuordnungen = nr => Object.values(A.zuordnung || {}).filter(z => z && !z.weg && (!nr || z.nr === nr));
 
 // ---------- Speichern ----------
@@ -44,50 +41,6 @@ async function speichern(nachricht){
 }
 async function laden(){ const f = await W().holeKontrolle(PFAD); if (f.d) { A = mischen(f.d, A); ls.set('beta-adressen', JSON.stringify(A)); } }
 
-// ---------- PLZ ↔ Ort (lib/plz-ch.txt: «PLZ|Ort,Kanton;Ort,Kanton», Quelle GeoNames, siehe lib/README.txt) ----------
-let PLZ = null, PLZ_LADEN = null;
-function plzLaden(){
-  if (PLZ || PLZ_LADEN) return PLZ_LADEN;
-  PLZ_LADEN = fetch('lib/plz-ch.txt').then(r => r.ok ? r.text() : '').then(t => {
-    const nachPlz = new Map(), nachOrt = new Map();
-    for (const z of t.split('\n')) { const [plz, rest] = z.split('|'); if (!rest) continue;
-      const orte = rest.split(';').map(x => { const i = x.lastIndexOf(','); return {ort:x.slice(0, i), kt:x.slice(i + 1)}; })
-        .sort((a, b) => (a.ort.includes('(') ? 1 : 0) - (b.ort.includes('(') ? 1 : 0));
-      nachPlz.set(plz, orte);
-      for (const o of orte) { const k = o.ort.toLowerCase(); if (!nachOrt.has(k)) nachOrt.set(k, {ort:o.ort, plz:[]}); nachOrt.get(k).plz.push(plz); } }
-    PLZ = {nachPlz, nachOrt, namen:[...nachOrt.values()].map(x => x.ort).sort((a, b) => a.localeCompare(b, 'de'))};
-  }).catch(() => { PLZ_LADEN = null; });
-  return PLZ_LADEN;
-}
-const istSchweiz = f => { const l = f.elements.land && f.elements.land.value.trim(); return !l || /^(ch|schweiz|suisse|svizzera|switzerland)$/i.test(l); };
-function plzOrtEingabe(t){
-  const f = t.form; if (!f || !PLZ || !istSchweiz(f)) return;
-  const plz = f.elements.plz, ort = f.elements.ort, dlPlz = $('#ad-plz-dl'), dlOrt = $('#ad-ort-dl');
-  const setze = (el, v) => { if (!el.value.trim() || el.dataset.auto === '1') { el.value = v; el.dataset.auto = '1'; } };
-  if (t === plz) {
-    plz.dataset.auto = ''; const p = plz.value.trim(), orte = /^\d{4}$/.test(p) ? PLZ.nachPlz.get(p) : null;
-    if (dlOrt) dlOrt.innerHTML = (orte || []).map(o => `<option value="${esc(o.ort)}">`).join('');
-    if (orte && orte.length) setze(ort, orte[0].ort);
-    else if (/^\d{1,3}$/.test(p) && dlPlz) dlPlz.innerHTML = [...PLZ.nachPlz].filter(([z]) => z.startsWith(p)).slice(0, 30).map(([z, o]) => `<option value="${z}" label="${esc(o[0].ort)}">${esc(o[0].ort)}</option>`).join('');
-  } else if (t === ort) {
-    ort.dataset.auto = ''; const q = ort.value.trim().toLowerCase(), hit = PLZ.nachOrt.get(q);
-    if (dlOrt && q.length >= 2 && !hit) dlOrt.innerHTML = PLZ.namen.filter(n => n.toLowerCase().startsWith(q)).slice(0, 30).map(n => `<option value="${esc(n)}">`).join('');
-    if (hit) {
-      if (dlPlz) dlPlz.innerHTML = hit.plz.map(z => `<option value="${z}" label="${esc(hit.ort)}">${esc(hit.ort)}</option>`).join('');
-      if (hit.plz.length === 1) setze(plz, hit.plz[0]);
-      else if (!plz.value.trim() || plz.dataset.auto === '1') { plz.value = ''; plz.dataset.auto = ''; plz.placeholder = hit.plz[0] + ' – ' + hit.plz[hit.plz.length - 1]; }
-    }
-  }
-  const h = $('[data-ad-plzhinweis]', f);
-  if (h) { const o = PLZ.nachPlz.get(plz.value.trim()); h.textContent = o && ort.value.trim() && !o.some(x => x.ort.toLowerCase() === ort.value.trim().toLowerCase()) ? `PLZ ${plz.value.trim()} gehört zu ${o.map(x => x.ort).join(', ')}` : ''; }
-}
-function mapsNachfuehren(f){
-  const a = $('[data-ad-mapslink]', f); if (!a) return;
-  const d = Object.fromEntries(['firma', 'vorname', 'name', 'strasse', 'plz', 'ort', 'land'].map(k => [k, f.elements[k] ? f.elements[k].value.trim() : '']));
-  const q = mapsText(d); a.href = mapsUrl(q || ' '); a.classList.toggle('aus', !q);
-  a.textContent = '📍 ' + (d.strasse ? 'Auf Google Maps zeigen' : 'Adresse in Google Maps suchen');
-}
-
 // ---------- Liste ----------
 function seiteListe(){
   const q = F.q.toLowerCase(), l = alle().filter(a => !F.art || a.art === F.art).sort((x, y) => titel(x).localeCompare(titel(y), 'de'));
@@ -95,9 +48,7 @@ function seiteListe(){
   $('#b-app').innerHTML = `<div class="bw">${H.seitenkopf('Kunden, Planer, Lieferanten', 'Adressen', darf() ? `<div class="zeile" style="flex-wrap:wrap"><button class="knopf leer" type="button" data-a="ad-import">CSV-Import</button><button class="knopf" type="button" data-a="ad-neu">+ Adresse</button></div>` : '')}
   ${H.keinRepoHinweis()}
   <div class="zwischen" style="margin-bottom:14px;gap:10px;flex-wrap:wrap"><div class="filter">${[['', 'Alle (' + alle().length + ')'], ...Object.entries(ARTEN).map(([k, t]) => [k, `${t} (${anz(k)})`])].map(([v, t]) => `<button type="button" class="${F.art === v ? 'an' : ''}" data-a="ad-art" data-wert="${v}">${esc(t)}</button>`).join('')}</div>
-    <div class="zeile ad-suchzeile"><input class="eingabe suche" type="search" placeholder="Name, Ort, Telefon, Nr. suchen" data-ad="q" value="${esc(F.q)}" aria-label="Adressen suchen">
-      <a class="knopf leer ad-maps${F.q ? '' : ' aus'}" data-ad-gsuche href="${esc(mapsUrl(F.q || ' '))}" target="_blank" rel="noopener" title="Suchbegriff in Google Maps suchen">📍 Google Maps</a></div></div>
-  <div class="leerhinweis" data-ad-keine hidden>Keine Adresse gefunden. <a href="${esc(mapsUrl(F.q || ' '))}" target="_blank" rel="noopener" data-ad-gsuche>«<span data-ad-qtext>${esc(F.q)}</span>» in Google Maps suchen</a>${darf() ? ' · <a href="#" data-a="ad-neu">als neue Adresse erfassen</a>' : ''}</div>
+    <input class="eingabe suche" type="search" placeholder="Name, Ort, Telefon, Nr. suchen" data-ad="q" value="${esc(F.q)}" aria-label="Adressen suchen"></div>
   ${l.length ? `<div class="tw"><table class="tabelle mkarten" id="ad-liste"><thead><tr><th>Name</th><th>Art</th><th>Adresse</th><th>Telefon / E-Mail</th><th>Aufträge</th></tr></thead><tbody>
     ${l.map(a => { const n = zuordnungen().filter(z => z.adr === a.id).length;
       return `<tr class="klickbar" data-a="ad-zeigen" data-id="${esc(a.id)}" data-ad-text="${esc(suchText(a))}"${q && !suchText(a).includes(q) ? ' hidden' : ''}><td class="m-haupt"><b>${esc(titel(a))}</b>${person(a) ? `<div class="sehrklein matt">${esc(person(a))}</div>` : ''}${(a.kontakte || []).length ? `<div class="sehrklein matt">${esc(mz(a.kontakte.length, 'Ansprechperson', 'Ansprechpersonen'))}</div>` : ''}</td>
@@ -107,49 +58,35 @@ function seiteListe(){
 
 // ---------- Erfassen / Ansehen ----------
 function kontaktZeile(k, i, ro){
-  return `<div class="ad-kontakt" data-ad-kontakt="${i}"><input type="hidden" name="k_id_${i}" value="${esc(k.id || '')}">
-    <div class="raster r2"><label class="feld"><span>Name</span><input name="k_name_${i}" value="${esc(k.name || '')}" ${ro}></label><label class="feld"><span>Funktion</span><input name="k_funktion_${i}" value="${esc(k.funktion || '')}" placeholder="z. B. Bauleitung" ${ro}></label>
-    <label class="feld"><span>Telefon</span><input name="k_tel_${i}" type="tel" value="${esc(k.tel || '')}" ${ro}></label><label class="feld"><span>E-Mail</span><input name="k_email_${i}" type="email" value="${esc(k.email || '')}" ${ro}></label></div>
-    ${ro ? '' : '<button class="textknopf ad-kweg" type="button" data-a="ad-kontakt-weg" title="Ansprechperson entfernen">✕ entfernen</button>'}</div>`;
+  return `<div class="raster r4 ad-kontakt" data-ad-kontakt="${i}"><input type="hidden" name="k_id_${i}" value="${esc(k.id || '')}">
+    <label class="feld"><span>Ansprechperson</span><input name="k_name_${i}" value="${esc(k.name || '')}" ${ro}></label><label class="feld"><span>Funktion</span><input name="k_funktion_${i}" value="${esc(k.funktion || '')}" ${ro}></label>
+    <label class="feld"><span>Telefon</span><input name="k_tel_${i}" value="${esc(k.tel || '')}" ${ro}></label><label class="feld"><span>E-Mail</span><input name="k_email_${i}" value="${esc(k.email || '')}" ${ro}></label></div>`;
 }
 function fenster(a){
   const neu = !a, x = a || {art:F.art || 'kunde', kontakte:[]}, ro = darf() ? '' : 'disabled';
   const f = (n, t, extra) => `<label class="feld"><span>${t}</span><input name="${n}" value="${esc(x[n] || '')}" ${ro} ${extra || ''}></label>`;
   const auftr = neu ? [] : zuordnungen().filter(z => z.adr === x.id);
-  const schnell = neu ? '' : [x.tel && `<a class="knopf klein leer" href="tel:${esc(String(x.tel).replace(/[^\d+]/g, ''))}">📞 ${esc(x.tel)}</a>`,
-    x.mobil && `<a class="knopf klein leer" href="tel:${esc(String(x.mobil).replace(/[^\d+]/g, ''))}">📱 ${esc(x.mobil)}</a>`,
-    x.email && `<a class="knopf klein leer" href="mailto:${esc(x.email)}">✉ E-Mail</a>`,
-    x.web && `<a class="knopf klein leer" href="${esc(/^https?:/i.test(x.web) ? x.web : 'https://' + x.web)}" target="_blank" rel="noopener">🌐 Web</a>`,
-    mapsText(x) && mapsLink(mapsText(x), 'Karte')].filter(Boolean).join('');
-  const abschnitt = (t, inhalt) => `<section class="ad-abschnitt"><h4>${t}</h4>${inhalt}</section>`;
   modal(`<h3>${neu ? 'Neue Adresse' : esc(titel(x))}</h3>
-    ${!neu ? `<p class="klein matt" style="margin:-4px 0 8px">${esc(ARTEN[x.art] || '')}${person(x) ? ' · ' + esc(person(x)) : ''}${ortZeile(x) ? ' · ' + esc(ortZeile(x)) : ''}</p>${schnell ? `<div class="zeile ad-schnell">${schnell}</div>` : ''}` : ''}
-    <form data-form="ad" data-id="${esc(x.id || '')}" autocomplete="off">
-    ${abschnitt('Wer', `<div class="ad-artwahl" role="radiogroup" aria-label="Art">${Object.entries(ARTEN).map(([k, t]) => `<label class="${k === x.art ? 'an' : ''}"><input type="radio" name="art" value="${k}" ${k === x.art ? 'checked' : ''} ${ro}>${t}</label>`).join('')}</div>
-      ${f('firma', 'Firma', 'placeholder="leer lassen bei Privatpersonen"')}
-      <div class="raster r2">${f('vorname', 'Vorname')}${f('name', 'Name')}</div>`)}
-    ${abschnitt('Adresse', `${f('strasse', 'Strasse, Nr.')}
-      <div class="ad-plzort"><label class="feld"><span>PLZ</span><input name="plz" value="${esc(x.plz || '')}" inputmode="numeric" maxlength="6" list="ad-plz-dl" data-ad-plz ${ro}></label>
-        <label class="feld"><span>Ort</span><input name="ort" value="${esc(x.ort || '')}" list="ad-ort-dl" data-ad-ort ${ro}></label>
-        <label class="feld"><span>Land</span><input name="land" value="${esc(x.land || '')}" placeholder="Schweiz" ${ro}></label></div>
-      <datalist id="ad-plz-dl"></datalist><datalist id="ad-ort-dl"></datalist>
-      <div class="zwischen" style="gap:8px;flex-wrap:wrap;margin-top:-6px"><span class="sehrklein" style="color:var(--b-pruefen)" data-ad-plzhinweis></span>
-        <a class="knopf klein leer ad-maps" data-ad-mapslink href="#" target="_blank" rel="noopener">📍 Google Maps</a></div>`)}
-    ${abschnitt('Telefon und E-Mail', `<div class="raster r2">${f('tel', 'Telefon', 'type="tel"')}${f('mobil', 'Mobile', 'type="tel"')}${f('email', 'E-Mail', 'type="email"')}${f('web', 'Web', 'placeholder="www.…"')}</div>`)}
-    ${abschnitt('Ansprechpersonen', `<div data-ad-kontakte>${(x.kontakte || []).map((k, i) => kontaktZeile(k, i, ro)).join('')}</div>
-      ${darf() ? '<button class="knopf klein leer" type="button" data-a="ad-kontakt-neu">+ Ansprechperson</button>' : (x.kontakte || []).length ? '' : '<p class="sehrklein matt">Keine</p>'}`)}
-    ${abschnitt('Weitere Angaben', `<div class="raster r2">${f('nrErp', 'Nr. im ERP')}</div><label class="feld"><span>Notiz</span><textarea name="notiz" ${ro}>${esc(x.notiz || '')}</textarea></label>`)}
-    ${auftr.length ? abschnitt('Aufträge', `<ul class="klein" style="margin:0">${auftr.map(z => { const au = H.auftraege().find(y => y.nr === z.nr);
-      return `<li><a href="#/auftrag/${esc(encodeURIComponent(z.nr))}" data-a="zu">${esc(z.nr)}${au && au.titel ? ' ' + esc(au.titel) : ''}</a> · ${esc(z.rolle)}</li>`; }).join('')}</ul>`) : ''}
+    ${!neu ? `<p class="klein" style="margin-top:0">${[telLink(x.tel), telLink(x.mobil), mailLink(x.email)].filter(Boolean).join(' · ')}</p>` : ''}
+    <form data-form="ad" data-id="${esc(x.id || '')}">
+    <div class="raster r3"><label class="feld"><span>Art</span><select name="art" ${ro}>${Object.entries(ARTEN).map(([k, t]) => `<option value="${k}" ${k === x.art ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      ${f('firma', 'Firma')}${f('nrErp', 'Nr. im ERP')}</div>
+    <div class="raster r3">${f('vorname', 'Vorname')}${f('name', 'Name')}${f('email', 'E-Mail', 'type="email"')}</div>
+    <div class="raster r3">${f('strasse', 'Strasse')}${f('plz', 'PLZ')}${f('ort', 'Ort')}</div>
+    <div class="raster r3">${f('tel', 'Telefon')}${f('mobil', 'Mobile')}${f('web', 'Web')}</div>
+    <label class="feld"><span>Notiz</span><textarea name="notiz" ${ro}>${esc(x.notiz || '')}</textarea></label>
+    <p class="klein" style="margin:6px 0 4px"><b>Ansprechpersonen</b></p><div data-ad-kontakte>${(x.kontakte || []).map((k, i) => kontaktZeile(k, i, ro)).join('')}</div>
+    ${darf() ? '<button class="textknopf" type="button" data-a="ad-kontakt-neu">+ Ansprechperson</button>' : ''}
+    ${auftr.length ? `<p class="klein" style="margin:10px 0 4px"><b>Aufträge</b></p><ul class="klein" style="margin:0">${auftr.map(z => { const au = H.auftraege().find(y => y.nr === z.nr);
+      return `<li><a href="#/auftrag/${esc(encodeURIComponent(z.nr))}" data-a="zu">${esc(z.nr)}${au && au.titel ? ' ' + esc(au.titel) : ''}</a> · ${esc(z.rolle)}</li>`; }).join('')}</ul>` : ''}
     ${!neu ? `<p class="sehrklein matt">Erfasst ${esc(kurz(x.erstellt))} · geändert ${esc(kurz(x.zeit))}</p>` : ''}
     <div class="modal-fuss">${darf() ? `<button class="knopf" type="submit">${neu ? 'Anlegen' : 'Speichern'}</button>` : ''}${!neu && darf() ? `<button class="textknopf" type="button" data-a="ad-weg" data-id="${esc(x.id)}">Löschen</button>` : ''}<button class="knopf leer" type="button" data-a="zu">Schliessen</button></div></form>`);
-  const form = $('form[data-form="ad"]'); if (form) { mapsNachfuehren(form); plzLaden(); }
 }
 async function absenden(f){
   if (!darf()) return;
   const d = Object.fromEntries(new FormData(f).entries()), id = f.dataset.id || neueId(), alt = A.adressen[id], z = jetztIso();
-  const kontakte = []; for (const i of Object.keys(d).filter(k => /^k_name_\d+$/.test(k)).map(k => k.slice(7))) { const n = String(d['k_name_' + i] || '').trim(); if (n) kontakte.push({id:d['k_id_' + i] || neueId(), name:n, funktion:d['k_funktion_' + i] || '', tel:d['k_tel_' + i] || '', email:d['k_email_' + i] || ''}); }
-  const a = Object.assign({}, alt || {id, erstellt:z}, {art:d.art || (alt && alt.art) || 'kunde', kontakte, zeit:z});
+  const kontakte = []; for (let i = 0; ('k_name_' + i) in d; i++) { const n = String(d['k_name_' + i] || '').trim(); if (n) kontakte.push({id:d['k_id_' + i] || neueId(), name:n, funktion:d['k_funktion_' + i] || '', tel:d['k_tel_' + i] || '', email:d['k_email_' + i] || ''}); }
+  const a = Object.assign({}, alt || {id, erstellt:z}, {art:d.art, kontakte, zeit:z});
   for (const [k] of FELDER) if (k !== 'art') a[k] = String(d[k] || '').trim();
   if (!a.firma && !a.name && !a.vorname) { toast('Bitte Firma oder Name eintragen.'); return; }
   A.adressen[id] = a; modalZu(); toast(alt ? 'Adresse gespeichert.' : 'Adresse angelegt.'); H.render(); await speichern(`Adresse: ${titel(a)}`);
@@ -237,10 +174,9 @@ B.erweitern({
   daten:{adressen:() => alle().map(a => ({id:a.id, art:a.art, titel:titel(a), ort:a.ort || ''}))},
   aktionen:{
     'ad-art'(el){ F.art = el.dataset.wert; H.render(); },
-    'ad-neu'(el, ev){ if (ev && ev.preventDefault) ev.preventDefault(); fenster(null); },
+    'ad-neu'(){ fenster(null); },
     'ad-zeigen'(el, ev){ if (ev && ev.preventDefault) ev.preventDefault(); const a = A.adressen[el.dataset.id]; if (a) fenster(a); },
-    'ad-kontakt-weg'(el){ const k = el.closest('[data-ad-kontakt]'); if (k) k.remove(); },
-    'ad-kontakt-neu'(){ const c = $('[data-ad-kontakte]'); if (c) { const n = Math.max(-1, ...$$('[data-ad-kontakt]', c).map(e => +e.dataset.adKontakt)) + 1; c.insertAdjacentHTML('beforeend', kontaktZeile({}, n, '')); const f = $$('[data-ad-kontakt] input[name^=k_name]', c); if (f.length) f[f.length - 1].focus(); } },
+    'ad-kontakt-neu'(){ const c = $('[data-ad-kontakte]'); if (c) { c.insertAdjacentHTML('beforeend', kontaktZeile({}, $$('[data-ad-kontakt]', c).length, '')); const f = $$('[data-ad-kontakt] input[name^=k_name]', c); if (f.length) f[f.length - 1].focus(); } },
     async 'ad-weg'(el){ const a = A.adressen[el.dataset.id]; if (!a || !darf() || !confirm(`Adresse «${titel(a)}» löschen?`)) return; a.weg = true; a.zeit = jetztIso(); modalZu(); H.render(); await speichern(`Adresse gelöscht: ${titel(a)}`); },
     'ad-import'(){ const i = document.createElement('input'); i.type = 'file'; i.accept = '.csv,.txt,text/csv'; i.onchange = () => { if (i.files[0]) importDatei(i.files[0]).catch(e => toast('Import: ' + e.message)); }; i.click(); },
     'ad-import-los'(){ importAusfuehren(); },
@@ -253,21 +189,10 @@ B.erweitern({
     if (!a) { toast('Adresse nicht gefunden.'); return; }
     A.zuordnung[nr + '|' + a.id] = {nr, adr:a.id, rolle:d.rolle, zeit:jetztIso()}; modalZu(); toast(`${titel(a)} als ${d.rolle} zugeordnet.`); H.render(); await speichern(`Auftrag ${nr}: Kontakt ${titel(a)}`);
   }},
-  eingaben:[ev => { const t = ev.target; if (!t.dataset) return;
-    if (t.dataset.ad === 'q') { F.q = t.value; const q = t.value.trim().toLowerCase(); let n = 0;
-      $$('#ad-liste [data-ad-text]').forEach(r => { r.hidden = !!q && !r.dataset.adText.includes(q); if (!r.hidden) n++; });
-      $$('[data-ad-gsuche]').forEach(a => { a.href = mapsUrl(t.value.trim() || ' '); a.classList.toggle('aus', !q); });
-      $$('[data-ad-qtext]').forEach(e => { e.textContent = t.value.trim(); });
-      const k = $('[data-ad-keine]'); if (k) k.hidden = !q || n > 0; return; }
-    if (t.form && t.form.dataset.form === 'ad') {
-      if (t.type === 'radio' && t.name === 'art') $$('.ad-artwahl label', t.form).forEach(l => l.classList.toggle('an', l.contains(t) ? t.checked : false));
-      if (t.name === 'plz' || t.name === 'ort') { if (PLZ) plzOrtEingabe(t); else plzLaden().then(() => plzOrtEingabe(t)); }
-      mapsNachfuehren(t.form); } }],
-  aenderungen:[ev => { const t = ev.target; if (!t.dataset) return;
-    if (t.type === 'radio' && t.name === 'art' && t.form) $$('.ad-artwahl label', t.form).forEach(l => l.classList.toggle('an', l.contains(t) ? t.checked : false));
-    if (!F.imp) return;
+  eingaben:[ev => { const t = ev.target; if (t.dataset && t.dataset.ad === 'q') { F.q = t.value; const q = t.value.toLowerCase(); $$('#ad-liste [data-ad-text]').forEach(r => { r.hidden = !!q && !r.dataset.adText.includes(q); }); } }],
+  aenderungen:[ev => { const t = ev.target; if (!t.dataset || !F.imp) return;
     if (t.dataset.adMap != null) F.imp.map[+t.dataset.adMap] = t.value;
     if ('adStd' in t.dataset) F.imp.std = t.value; }],
 });
-B.adressen = {csvParsen, spalteErkennen, artAus, mapsUrl, mapsText, plzLaden, plz:() => PLZ};
+B.adressen = {csvParsen, spalteErkennen, artAus};
 })();

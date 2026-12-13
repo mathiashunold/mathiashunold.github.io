@@ -1042,7 +1042,7 @@ function gtestText(){ return [...GTEST.liste, ...(GTEST.bosch ? [{name:'Bosch-Me
   .map(x => `${x.ok === true ? '✓' : x.ok === false ? '✗' : '·'} ${x.name}: ${x.text}`).join('\n') + '\n\n' + navigator.userAgent; }
 
 // ---------- Verwaltung ----------
-const V_REITER = [['benutzer','Benutzer'],['gruppen','Gruppen und Rechte'],['protokoll','Protokoll'],['firma','Firma und Logo'],['materialien','Materialien'],['geraet','Gerät']];
+const V_REITER = [['benutzer','Benutzer'],['gruppen','Gruppen und Rechte'],['protokoll','Protokoll'],['firma','Firma und Logo'],['geraet','Gerät']];
 const STUFE = ['Kein Zugriff','Ansehen','Bearbeiten'];
 const MODULE = [
   {k:'uebersicht', t:'Übersicht', d:'aktuelle Aufträge', stufen:[0,1]},
@@ -1310,7 +1310,7 @@ function seiteVerwaltung(args){
   const r = reiter.some(x => x[0] === args[0]) ? args[0] : reiter[0][0];
   $('#b-app').innerHTML = `<div class="bw">${seitenkopf(admin ? 'Benutzer · Rechte · Protokoll · Firma · Gerät' : 'Dieses Gerät', admin ? 'Verwaltung' : 'Gerät')}
     ${reiter.length > 1 ? `<nav class="reiter">${reiter.map(x => `<a href="#/verwaltung/${x[0]}" class="${x[0] === r ? 'an' : ''}">${x[1]}</a>`).join('')}</nav>` : ''}<div id="b-v"></div></div>`;
-  ({firma:vFirma, gruppen:vGruppen, geraet:vGeraet, benutzer:vBenutzer, protokoll:vProtokoll, materialien:vMaterialien})[r]();
+  ({firma:vFirma, gruppen:vGruppen, geraet:vGeraet, benutzer:vBenutzer, protokoll:vProtokoll})[r]();
 }
 function logoSlot(slot, titel, wo){
   return `<div class="logo-slot"><div class="logo-vorschau ${slot}"><img data-entwurf-logo="${slot}" alt="Logo für ${slot === 'hell' ? 'hellen' : 'dunklen'} Grund"></div>
@@ -1398,93 +1398,6 @@ async function firmaSpeichern(){
     FIRMA = Object.assign({}, FIRMA_STANDARD, neu); ls.set('beta-firma', JSON.stringify(FIRMA)); firmaAnwenden();
     toast('Gespeichert – Logo und Farbe gelten jetzt auf allen Geräten.');
   } catch(e){ toast('Speichern im Repo fehlgeschlagen: ' + e.message); }
-}
-// ---------- Materialien: echtes Aussehen im 3D (14.12., Wunsch Mathias «Eiche sieht nach Eiche aus») ----------
-// verwaltung/materialcodes.json = alle Codes aus den 3D-Ansichten (schreibt beta-seite.yml), verwaltung/materialien.json = Festlegung je Code
-// {v, mat:{code:{art 'auto'|'holz'|'uni', holz, farbe, zeit}}}. Wird beim Veröffentlichen in die 3D-Seiten und Kundenlinks eingesetzt;
-// auf diesem Gerät sofort über localStorage «beta-materialien». Tabellen gleich wie viewer/template.html und tools/material_aussehen.py.
-const HOLZ = {eiche:['Eiche','#B48A5C'], esche:['Esche','#D9C4A0'], ahorn:['Ahorn','#EADBB9'], buche:['Buche','#D8A878'], nussbaum:['Nussbaum','#6E4C35'],
-  kirschbaum:['Kirschbaum','#A5653F'], fichte:['Fichte/Tanne','#E2C792'], kiefer:['Kiefer/Oregon','#D49C62'], laerche:['Lärche','#C98F58'], arve:['Arve','#DDBE8D'],
-  ulme:['Ulme','#A57B55'], teak:['Teak','#9C6B3F'], wenge:['Wengé','#3F2D22'], birke:['Birke/Sperrholz','#E6CFA5']};
-const HOLZ_RE = [[/eiche|(^|[_\s])ei([_\s]|$)/i,'eiche'],[/esche/i,'esche'],[/ahorn/i,'ahorn'],[/buche/i,'buche'],[/nuss|(^|_)nb_/i,'nussbaum'],[/kirsch/i,'kirschbaum'],
-  [/fichte|(^|_)fi(_|$)|tanne/i,'fichte'],[/kiefer|oregon|pine|f(oe|ö)hre/i,'kiefer'],[/l(ae|ä)rche/i,'laerche'],[/arve/i,'arve'],[/ulme|r(ue|ü)ster/i,'ulme'],
-  [/teak/i,'teak'],[/weng/i,'wenge'],[/birke|multiplex|sperrholz|(^|_)ski(_|$)/i,'birke']];
-const UNI_RE = [[/schwarz|(^|_)sw(_|$)|black|nero/i,'#26262A','schwarz'],[/anthrazit/i,'#3D4045','anthrazit'],[/weiss|weiß|(^|_)ws(_|$)|white/i,'#F2F1EC','weiss'],
-  [/grau|grey|gray/i,'#9A9C9E','grau'],[/granit|stein|beton|marmor/i,'#8E9196','Stein'],[/(^|_)alu|chrom|stahl|inox|metall/i,'#B8BCC0','Metall'],
-  [/mdf(?!.*lack)/i,'#B79A73','MDF roh'],[/((^|_)spa_\d|spanplatte|(^|_)sp\d)(?!.*(lack|beschicht|melamin|furn))/i,'#CDB27E','Spanplatte roh']];
-function matErkannt(code, label){
-  const t = (code || '') + ' ' + (label || '');
-  if (/glas/i.test(t)) return {art:'glas', farbe:'#5DA9E9', text:'Glas'};
-  for (const [re, h] of HOLZ_RE) if (re.test(t)) return {art:'holz', holz:h, farbe:HOLZ[h][1], text:HOLZ[h][0]};
-  for (const [re, f, n] of UNI_RE) if (re.test(t)) return {art:'uni', farbe:f, text:n};
-  return null;
-}
-let MATL = ls.json('beta-materialien', {v:1, mat:{}}), MATC = ls.json('beta-materialcodes', {v:1, codes:{}});
-const MATF = {q:'', offen:false};
-const matMischen = (a, b) => { const m = {v:1, mat:{}}; for (const q of [a, b]) for (const [k, x] of Object.entries((q && q.mat) || {})) if (!m.mat[k] || String(x.zeit || '') > String(m.mat[k].zeit || '')) m.mat[k] = x; return m; };
-function matWirkt(code, label){
-  const e = MATL.mat[code];
-  if (e && e.art === 'holz' && HOLZ[e.holz]) return {art:'holz', holz:e.holz, farbe:e.farbe || HOLZ[e.holz][1], text:HOLZ[e.holz][0], fest:true};
-  if (e && e.art === 'uni' && e.farbe) return {art:'uni', farbe:e.farbe, text:'Farbe', fest:true};
-  return matErkannt(code, label);
-}
-const matMuster = w => !w ? '<span class="mt-muster leer" title="nicht festgelegt">?</span>'
-  : `<span class="mt-muster${w.art === 'holz' ? ' holz' : ''}" style="--mf:${esc(w.farbe)}"></span>`;
-async function matLaden(){
-  if (!repoBereit()) return;
-  try {
-    const [a, b] = await Promise.all([W.holeKontrolle('verwaltung/materialien.json'), W.holeKontrolle('verwaltung/materialcodes.json')]);
-    if (a.d) { MATL = matMischen(a.d, MATL); ls.set('beta-materialien', JSON.stringify(MATL)); }
-    if (b.d) { MATC = b.d; ls.set('beta-materialcodes', JSON.stringify(MATC)); }
-  } catch(e){}
-}
-function vMaterialien(neuLaden = true){
-  if (neuLaden) matLaden().then(() => { if (aktuell().name === 'verwaltung' && aktuell().args[0] === 'materialien') vMaterialien(false); });
-  const codes = Object.assign({}, ...Object.keys(MATL.mat).map(k => ({[k]:{label:''}})), MATC.codes || {});
-  const alle = Object.entries(codes).filter(([k, c]) => k && !/^__/.test(k) && !/^(Beschläge|Elektro|Bearbeitungen|Bestand \(Gruppe 0\)|Ohne Listeneintrag|Nicht eindeutig)$/.test(c.label || '') && !/glas/i.test(k + ' ' + (c.label || ''))).map(([code, c]) => ({code, label:c.label || '', n:(c.auftraege || []).length, w:matWirkt(code, c.label)}));
-  alle.sort((x, y) => (!!x.w - !!y.w) || x.label.localeCompare(y.label, 'de') || x.code.localeCompare(y.code));
-  const q = MATF.q.toLowerCase(), offen = alle.filter(x => !x.w).length;
-  const zeigen = alle.filter(x => (!MATF.offen || !x.w) && (!q || (x.code + ' ' + x.label).toLowerCase().includes(q)));
-  const wahl = x => { const e = MATL.mat[x.code], art = e && e.art !== 'auto' ? (e.art === 'holz' ? 'holz:' + e.holz : 'uni') : 'auto', erk = matErkannt(x.code, x.label);
-    return `<select class="eingabe" data-mt-art="${esc(x.code)}" aria-label="Aussehen ${esc(x.label || x.code)}">
-      <option value="auto" ${art === 'auto' ? 'selected' : ''}>Automatisch${erk ? ' (' + esc(erk.text) + ')' : ' – nicht erkannt'}</option>
-      <optgroup label="Holz">${Object.entries(HOLZ).map(([k, h]) => `<option value="holz:${k}" ${art === 'holz:' + k ? 'selected' : ''}>${esc(h[0])}</option>`).join('')}</optgroup>
-      <option value="uni" ${art === 'uni' ? 'selected' : ''}>Farbe (Dekor, Lack, Stein …)</option></select>`; };
-  $('#b-v').innerHTML = `${keinRepoHinweis()}<div class="karte"><div class="zwischen" style="flex-wrap:wrap;gap:10px"><div><h3 style="margin:0">Materialien im 3D</h3>
-    <p class="klein matt" style="margin:4px 0 0">Im 3D schaltet der Knopf «Echt» zwischen Unterscheidungsfarben und echtem Aussehen. Hier legst du fest, wie ein Materialcode echt aussieht.
-    Holzarten mit Maserung, Dekore und Lacke als Farbe. Ohne Festlegung wird am Namen erkannt (Eiche, Fichte, schwarz …).</p></div>
-    <div class="zeile" style="flex-wrap:wrap;gap:8px"><input class="eingabe suche" type="search" placeholder="Code oder Name suchen" data-mt-q value="${esc(MATF.q)}" aria-label="Materialien suchen">
-    <label class="mt-chk"><input type="checkbox" data-mt-offen ${MATF.offen ? 'checked' : ''}> nur nicht erkannte (${offen})</label></div></div>
-    ${alle.length ? `<div class="tw" style="margin-top:12px"><table class="tabelle mkarten" id="mt-liste"><thead><tr><th></th><th>Material</th><th>Aufträge</th><th>Aussehen</th><th>Farbton</th></tr></thead><tbody>
-      ${zeigen.map(x => `<tr data-mt-zeile="${esc(x.code)}"><td>${matMuster(x.w)}</td><td class="m-haupt"><b>${esc(x.label || x.code)}</b><div class="sehrklein matt"><code>${esc(x.code)}</code></div></td>
-        <td class="sehrklein">${x.n || ''}</td><td>${wahl(x)}</td>
-        <td><div class="zeile" style="gap:6px"><input type="color" data-mt-farbe="${esc(x.code)}" value="${esc(((x.w && x.w.farbe) || '#cccccc').toLowerCase())}" aria-label="Farbton ${esc(x.label || x.code)}" ${MATL.mat[x.code] && MATL.mat[x.code].art !== 'auto' ? '' : 'disabled'}>
-          ${MATL.mat[x.code] && MATL.mat[x.code].art !== 'auto' ? `<button class="textknopf" type="button" data-a="mt-auto" data-code="${esc(x.code)}">zurücksetzen</button>` : ''}</div></td></tr>`).join('')}
-      </tbody></table></div>${zeigen.length ? '' : '<p class="klein matt">Keine Treffer.</p>'}`
-    : `<div class="leerhinweis">Noch keine Materialcodes. Sie werden beim nächsten Veröffentlichen aus allen 3D-Ansichten gesammelt (Knopf «Beta-Daten aktualisieren»).</div>`}
-    <p class="sehrklein matt" style="margin-top:10px">Änderungen gelten auf diesem Gerät sofort, auf allen anderen Geräten und in den Kundenlinks nach dem nächsten Veröffentlichen (startet automatisch).</p></div>`;
-  const tb = $('#mt-liste');
-  if (tb) tb.addEventListener('change', ev => {
-    const t = ev.target, code = t.dataset.mtArt || t.dataset.mtFarbe; if (!code) return;
-    const alt = MATL.mat[code] || {}, z = jetztIso();
-    if (t.dataset.mtArt) { const v = t.value;
-      MATL.mat[code] = v === 'auto' ? {art:'auto', zeit:z} : v === 'uni' ? {art:'uni', farbe:alt.farbe || (matErkannt(code, '') || {}).farbe || '#cccccc', zeit:z} : {art:'holz', holz:v.slice(5), farbe:HOLZ[v.slice(5)][1], zeit:z}; }
-    else MATL.mat[code] = Object.assign({}, alt, {art:alt.art && alt.art !== 'auto' ? alt.art : 'uni', farbe:t.value, zeit:z});
-    matSpeichern(); vMaterialien(false);
-  });
-  const qi = $('[data-mt-q]'); if (qi) qi.addEventListener('input', () => { MATF.q = qi.value; clearTimeout(MATF.t); MATF.t = setTimeout(() => { vMaterialien(false); const x = $('[data-mt-q]'); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }, 300); });
-  const oc = $('[data-mt-offen]'); if (oc) oc.addEventListener('change', () => { MATF.offen = oc.checked; vMaterialien(false); });
-}
-let matTimer = null;
-function matSpeichern(){
-  ls.set('beta-materialien', JSON.stringify(MATL));
-  if (!repoBereit()) { toast('Nur auf diesem Gerät gespeichert – Gerät freischalten, damit es überall gilt.'); return; }
-  clearTimeout(matTimer);
-  matTimer = setTimeout(async () => {
-    try { MATL = matMischen(await kontrolleSchreiben('verwaltung/materialien.json', MATL, matMischen, 'Verwaltung: Materialien (Aussehen im 3D)'), MATL); ls.set('beta-materialien', JSON.stringify(MATL));
-      spaeterVeroeffentlichen(); toast('Gespeichert – die 3D-Ansichten werden neu veröffentlicht.'); }
-    catch(e){ toast('Speichern im Repo fehlgeschlagen: ' + e.message); }
-  }, 1200);
 }
 function vGruppen(){
   const g = RECHTE.gruppen, gk = Object.keys(g);
@@ -1689,7 +1602,6 @@ const AKTION = {
   'firma-speichern'(){ firmaSpeichern(); },
   'firma-standard'(){ ENTWURF = Object.assign({}, FIRMA_STANDARD); $$('[data-entwurf]').forEach(i => { i.value = i.type === 'color' ? ENTWURF[i.dataset.entwurf].toLowerCase() : ENTWURF[i.dataset.entwurf]; }); vorschau(); $$('[data-logo-info]').forEach(i => { i.textContent = 'Standard geladen – noch nicht gespeichert.'; }); },
   'logo-standard'(el){ const s = el.dataset.wert; ENTWURF[s === 'dunkel' ? 'logoDunkel' : 'logoHell'] = ''; vorschau(); $(`[data-logo-info="${s}"]`).textContent = 'Standard-Logo – noch nicht gespeichert.'; },
-  'mt-auto'(el){ MATL.mat[el.dataset.code] = {art:'auto', zeit:jetztIso()}; matSpeichern(); vMaterialien(false); },
   'farbe-standard'(){ ENTWURF.akzent = FIRMA_STANDARD.akzent; const i = $('[data-entwurf=akzent]'); if (i) i.value = ENTWURF.akzent.toLowerCase(); vorschau(); },
   'rechte-standard'(){ if (!confirm('Alle Rechte auf den Standard zurücksetzen?')) return; RECHTE.gruppen = JSON.parse(JSON.stringify(GRUPPEN_STANDARD)); rechteSpeichern(); vGruppen(); },
   'gruppe-neu'(){ modal(`<h3>Neue Gruppe</h3><form data-form="gruppe"><label class="feld"><span>Name</span><input name="name" required placeholder="z. B. Lernende"></label>
