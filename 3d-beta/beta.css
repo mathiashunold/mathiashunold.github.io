@@ -677,3 +677,5 @@ html.beta[data-bthema="dunkel"] #beta,html.beta[data-bthema="dunkel"] #beta inpu
 #beta .kk-kz b{color:var(--b-stark)}
 #beta .kk-kopf summary{cursor:pointer}
 @media (max-width:900px){#beta .kk-layout{grid-template-columns:1fr}#beta .kk-panel{position:static;max-height:340px}}
+#beta .kk-tab .kk-regie{width:118px;max-width:118px;padding:4px 2px;font-size:12px;margin-right:4px}
+#beta .kk-tab .kk-name{min-width:190px}
