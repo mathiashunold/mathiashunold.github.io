@@ -654,3 +654,26 @@ html.beta[data-bthema="dunkel"] #beta,html.beta[data-bthema="dunkel"] #beta inpu
 #beta .pz-andere{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 #beta .pz-neuauftr,#beta .pz-freiinfo{padding:10px;border:1px solid var(--b-linie2);background:var(--b-f2);margin-top:4px}
 #beta .pz-freiinfo{font-size:13.5px;text-transform:none;letter-spacing:0}
+
+/* ---------- Kalkulation (beta-kalkulation.js, 13.12.) ---------- */
+#beta .kk-layout{display:grid;grid-template-columns:280px 1fr;gap:16px;align-items:start}
+#beta .kk-haupt{min-width:0}
+#beta .kk-panel{background:var(--b-f1);border:1px solid var(--b-linie);padding:14px;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+#beta .kk-panel details{border-bottom:1px solid var(--b-linie);padding:4px 0}
+#beta .kk-panel summary{cursor:pointer;font-size:14px;padding:4px 0;color:var(--b-stark)}
+#beta .kk-bst{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;background:none;border:0;border-top:1px dashed var(--b-linie);padding:6px 4px;font:inherit;font-size:13px;color:inherit;cursor:pointer}
+#beta .kk-bst:hover{background:var(--b-f2)}
+#beta .kk-bst[hidden],#beta .kk-panel details[hidden]{display:none}
+#beta .kk-bst>span:last-child{white-space:nowrap;text-align:right}
+#beta .kk-tab td{padding:6px 8px}
+#beta .kk-tab .eingabe{padding:4px 6px;font-size:13px;min-height:0}
+#beta .kk-tab .kk-name{width:100%;min-width:150px}
+#beta .kk-tab .kk-mass{white-space:nowrap}
+#beta .kk-tab .kk-mass .eingabe+.eingabe{margin-left:4px}
+#beta .kk-erg td{padding:5px 10px}
+#beta .kk-erg tr.kk-sum td{border-top:1.5px solid var(--b-linie2)}
+#beta .kk-erg tr.kk-total td{border-top:2px solid var(--b-stark);font-size:16px}
+#beta .kk-kz{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;color:var(--b-matt)}
+#beta .kk-kz b{color:var(--b-stark)}
+#beta .kk-kopf summary{cursor:pointer}
+@media (max-width:900px){#beta .kk-layout{grid-template-columns:1fr}#beta .kk-panel{position:static;max-height:340px}}
