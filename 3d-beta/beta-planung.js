@@ -868,6 +868,9 @@ function kommKarte(a){
     ${kommListe(o.length ? o : l.slice(-3), true)}${o.length < l.length ? `<p class="klein matt">${l.length - o.length} erledigt – alle unter Kachel «Planung» → Mehr.</p>` : ''}</div>`;
 }
 B.erweitern({
+  // für die Kalkulation (13.12.): kalkulierte Zeit lesen und setzen
+  daten:{planungSoll:{lesen:nr => (P.soll || {})[nr] || null,
+    async setzen(nr, h, nachricht){ P.soll = P.soll || {}; P.soll[nr] = {avor:zahl(h.avor), prod:zahl(h.prod), mont:zahl(h.mont), zeit:jetztIso()}; await speichern(nachricht || `Planung: kalkulierte Zeit ${nr}`); }}},
   auftragSeite:[kommKarte],
   kacheln:[planKachel],
   seiten:{planung:seitePlanung},
