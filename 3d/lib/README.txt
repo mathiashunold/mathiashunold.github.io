@@ -3,3 +3,5 @@ Dateien: dist/iife/reader/index.js → zxing-reader.js, dist/reader/zxing_reader
 pdf.js 3.11.174 (npm pdfjs-dist, Apache-2.0, https://github.com/mozilla/pdf.js): build/pdf.min.js → pdf.min.js, build/pdf.worker.min.js → pdf.worker.min.js
 pdf-lib 1.17.1 (npm, MIT, https://github.com/Hopding/pdf-lib): dist/pdf-lib.min.js → pdf-lib.min.js
 three.js 0.128.0 (npm three, MIT, https://github.com/mrdoob/three.js): build/three.min.js → three.min.js, examples/js/controls/OrbitControls.js → OrbitControls.js (seit 07.12.2026, vorher CDN jsdelivr)
+farben.js (14.12.2026): RAL Classic → Bildschirmfarbe aus npm ral-colors 1.0.1 (MIT, © 2022 Ibon Eskudero, RAL/classic.js),
+  NCS → Bildschirmfarbe aus npm ncs-color 1.0.1 (MIT, © Frederik Ring, ncscolor.js eingebettet). Für Materialfarben je Auftrag.

@@ -484,3 +484,25 @@ html.beta[data-bthema="dunkel"] #beta .kachel .k-titel{color:var(--b-akzent)}
 #beta details.karte[open] > summary h3::before{content:'▾ '}
 #beta details.b-angaben,#beta details.b-upklapp{margin-top:0}
 @media (max-width:520px){ #beta .b-kacheln{grid-template-columns:1fr 1fr;gap:8px} #beta .kachel{min-height:118px;padding:10px 11px} #beta .kachel .k-titel{font-size:14.5px} }
+
+/* Verwaltung → Materialien (14.12.) */
+#beta .mt-muster{display:inline-block;width:34px;height:34px;border:1px solid var(--b-linie2);background:var(--mf)}
+#beta .mt-muster.holz{background:repeating-linear-gradient(100deg,color-mix(in srgb,var(--mf) 82%,#000) 0 2px,var(--mf) 2px 7px,color-mix(in srgb,var(--mf) 90%,#fff) 7px 9px,var(--mf) 9px 13px)}
+#beta .mt-muster.leer{display:inline-flex;align-items:center;justify-content:center;color:var(--b-matt);border-style:dashed;background:none}
+#beta #mt-liste select{min-width:190px;padding:6px 8px;font-size:14px}
+#beta #mt-liste input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--b-linie2);background:var(--b-f1)}
+#beta #mt-liste input[type=color]:disabled{opacity:.35}
+#beta .mt-chk{display:inline-flex;align-items:center;gap:6px;font-size:14px;white-space:nowrap}
+/* Materialien je Auftrag (14.12.) */
+#beta .mta-zeile{display:grid;grid-template-columns:34px minmax(0,1fr) minmax(0,1.1fr);gap:10px 14px;align-items:center;padding:10px 0;border-top:1px solid var(--b-linie)}
+#beta .mta-wahl{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#beta .mta-wahl select{flex:1 1 170px;padding:6px 8px;font-size:14px}
+#beta .mta-wahl [data-mta-code]{flex:0 1 130px;padding:6px 8px;font-size:14px}
+#beta .mta-wahl input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--b-linie2);background:var(--b-f1)}
+#beta .mta-wahl [data-mta-info]{flex-basis:100%}
+@media (max-width:700px){#beta .mta-zeile{grid-template-columns:34px minmax(0,1fr)} #beta .mta-wahl{grid-column:1/-1}}
+#beta .mta-beize{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%}
+#beta .mta-beize select{flex:1 1 170px;padding:6px 8px;font-size:14px}
+#beta .mta-beize [data-mta-bcode]{flex:0 1 130px;padding:6px 8px;font-size:14px}
+#beta .mta-beize input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--b-linie2);background:var(--b-f1)}
+#beta .ff-knopf{white-space:nowrap}
