@@ -737,3 +737,7 @@ html.beta[data-bthema="dunkel"] #beta,html.beta[data-bthema="dunkel"] #beta inpu
 #beta .mta-wahl input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--b-linie2);background:var(--b-f1)}
 #beta .mta-wahl [data-mta-info]{flex-basis:100%}
 @media (max-width:700px){#beta .mta-zeile{grid-template-columns:34px minmax(0,1fr)} #beta .mta-wahl{grid-column:1/-1}}
+#beta .mta-beize{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%}
+#beta .mta-beize select{flex:1 1 170px;padding:6px 8px;font-size:14px}
+#beta .mta-beize [data-mta-bcode]{flex:0 1 130px;padding:6px 8px;font-size:14px}
+#beta .mta-beize input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--b-linie2);background:var(--b-f1)}

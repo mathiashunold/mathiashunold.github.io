@@ -1501,6 +1501,16 @@ function kachelMaterial(d){
     knopf: l.length && recht('3d') >= 2 ? `<button class="knopf klein leer" type="button" data-a="mt-auftrag" data-nr="${esc(matBasis(d.nr))}">Farben festlegen</button>` : ''};
 }
 ERW.kacheln.push(kachelMaterial);
+// Gebeiztes Holz (14.12., Wunsch Mathias «Farbe von gebeiztem Holz angeben, Struktur trotzdem sehen»): Holzart + Beizfarbe gemischt,
+// die Maserung (Shader) bleibt darüber sichtbar. Gespeichert: {art:'holz', holz, farbe (gemischt), beize:{art grau|schwarz|weiss|dunkel|ral|ncs|frei, wert, farbe}}
+const BEIZEN = {grau:['grau gebeizt', '#8A8A86'], schwarz:['schwarz gebeizt', '#1E1E1E'], weiss:['weiss gebeizt', '#F4F2EC'], dunkel:['dunkel gebeizt', '#4A3426']};
+const BEIZ_ANTEIL = 0.7;
+function farbMix(a, b, t){
+  const h = x => [1, 3, 5].map(i => parseInt(String(x).slice(i, i + 2), 16));
+  const A = h(a), B = h(b); if (A.some(isNaN) || B.some(isNaN)) return a;
+  return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+const beizText = b => !b ? '' : BEIZEN[b.art] ? BEIZEN[b.art][0] : 'gebeizt ' + (b.art === 'ral' ? 'RAL ' + b.wert : b.art === 'ncs' ? 'NCS ' + b.wert : b.farbe);
 function mtZeile(nr, x){
   const e = matImAuftrag(nr, x.code) || {}, std = matWirkt(x.code, x.label);
   const art = e.art === 'holz' ? 'holz:' + e.holz : e.ral ? 'ral' : e.ncs ? 'ncs' : e.art === 'uni' ? 'farbe' : 'auto';
@@ -1515,7 +1525,23 @@ function mtZeile(nr, x){
       <option value="farbe" ${art === 'farbe' ? 'selected' : ''}>Farbe frei wählen</option></select>
     <input class="eingabe" data-mta-code placeholder="${art === 'ncs' ? 'z. B. S 0502-Y' : 'z. B. 9010'}" value="${esc(e.ral || e.ncs || '')}" ${art === 'ral' || art === 'ncs' ? '' : 'hidden'} aria-label="RAL- oder NCS-Nummer">
     <input type="color" data-mta-farbe value="${esc(farbe.toLowerCase())}" ${art === 'farbe' ? '' : 'hidden'} aria-label="Farbe">
+    <div class="mta-beize" data-mta-beizbox ${art.startsWith('holz:') ? '' : 'hidden'}><select class="eingabe" data-mta-beize aria-label="Beize">
+      <option value="">natur (ungebeizt)</option>${Object.entries(BEIZEN).map(([k, b]) => `<option value="${k}" ${e.beize && e.beize.art === k ? 'selected' : ''}>${esc(b[0])}</option>`).join('')}
+      <option value="ral" ${e.beize && e.beize.art === 'ral' ? 'selected' : ''}>gebeizt nach RAL</option><option value="ncs" ${e.beize && e.beize.art === 'ncs' ? 'selected' : ''}>gebeizt nach NCS</option>
+      <option value="frei" ${e.beize && e.beize.art === 'frei' ? 'selected' : ''}>gebeizt, Farbe frei</option></select>
+      <input class="eingabe" data-mta-bcode placeholder="z. B. 7016" value="${esc(e.beize && (e.beize.art === 'ral' || e.beize.art === 'ncs') ? e.beize.wert : '')}" ${e.beize && (e.beize.art === 'ral' || e.beize.art === 'ncs') ? '' : 'hidden'} aria-label="Beize RAL/NCS">
+      <input type="color" data-mta-bfarbe value="${esc(((e.beize && e.beize.art === 'frei' && e.beize.farbe) || '#6b5a48').toLowerCase())}" ${e.beize && e.beize.art === 'frei' ? '' : 'hidden'} aria-label="Beizfarbe"></div>
     <span class="sehrklein" data-mta-info></span></div></div>`;
+}
+function beizeLesen(z){
+  const sel = $('[data-mta-beize]', z), code = $('[data-mta-bcode]', z), fa = $('[data-mta-bfarbe]', z); if (!sel) return null;
+  const b = sel.value; code.hidden = !(b === 'ral' || b === 'ncs'); fa.hidden = b !== 'frei'; code.placeholder = b === 'ncs' ? 'z. B. S 5005-Y20R' : 'z. B. 7016';
+  if (!b) return null;
+  if (BEIZEN[b]) return {art:b, farbe:BEIZEN[b][1]};
+  if (b === 'frei') return {art:'frei', farbe:fa.value.toUpperCase()};
+  const w = code.value.trim(); if (!w) return {fehler:''};
+  if (b === 'ral') { const r = window.FARBEN && FARBEN.ral(w); return r ? {art:'ral', wert:r.code, farbe:r.hex, name:r.name} : {fehler:'unbekannte RAL-Nummer (Beize)'}; }
+  const h = window.FARBEN && FARBEN.ncs(w); return h ? {art:'ncs', wert:w.toUpperCase().replace(/^NCS\s*/, ''), farbe:h} : {fehler:'NCS nicht lesbar (Beize)'};
 }
 function mtAuftragFenster(nr){
   const l = matCodesVon(nr), a = auftraege().find(x => x.nr === nr);
@@ -1532,8 +1558,10 @@ function mtAuftragFenster(nr){
     if (art === 'ral') { const r = window.FARBEN && FARBEN.ral(code.value); f = r && r.hex; t = r ? r.name : code.value.trim() ? 'unbekannte RAL-Nummer' : ''; }
     else if (art === 'ncs') { f = window.FARBEN && FARBEN.ncs(code.value); t = f ? '' : code.value.trim() ? 'NCS nicht lesbar (Form «S 0502-Y»)' : ''; }
     else if (art === 'farbe') f = farbe.value;
-    else if (art.startsWith('holz:')) f = HOLZ[art.slice(5)][1];
+    else if (art.startsWith('holz:')) { f = HOLZ[art.slice(5)][1]; const b = beizeLesen(z, false); if (b && b.farbe) f = farbMix(f, b.farbe, BEIZ_ANTEIL); else if (b && b.fehler) t = b.fehler; }
     else { const std = matWirkt(z.dataset.mta, ''); f = std && std.farbe; }
+    const bb = $('[data-mta-beizbox]', z); if (bb) bb.hidden = !art.startsWith('holz:');
+    if (!t && art.startsWith('holz:')) { const b = beizeLesen(z); if (b && b.name) t = 'Beize RAL ' + b.wert + ' ' + b.name; }
     info.textContent = t; info.classList.toggle('t-fehler', /unbekannt|nicht lesbar/.test(t));
     if (f) mu.style.setProperty('--mf', f);
     mu.classList.toggle('holz', art.startsWith('holz:'));
@@ -1552,11 +1580,13 @@ async function mtAuftragSpeichern(nr){
     const code = r.dataset.mta, art = $('[data-mta-art]', r).value, wert = $('[data-mta-code]', r).value.trim(), f = r.dataset.farbe;
     let e;
     if (art === 'auto') e = {art:'auto'};
-    else if (art.startsWith('holz:')) e = {art:'holz', holz:art.slice(5), farbe:HOLZ[art.slice(5)][1]};
+    else if (art.startsWith('holz:')) { const b = beizeLesen(r); if (b && (b.fehler !== undefined)) { fehler++; return; }
+      e = {art:'holz', holz:art.slice(5), farbe: b ? farbMix(HOLZ[art.slice(5)][1], b.farbe, BEIZ_ANTEIL) : HOLZ[art.slice(5)][1]};
+      if (b) e.beize = {art:b.art, ...(b.wert ? {wert:b.wert} : {}), farbe:b.farbe}; }
     else if (art === 'ral') { const x = window.FARBEN && FARBEN.ral(wert); if (!x) { fehler++; return; } e = {art:'uni', ral:x.code, farbe:x.hex}; }
     else if (art === 'ncs') { if (!f) { fehler++; return; } e = {art:'uni', ncs:wert.toUpperCase().replace(/^NCS\s*/, ''), farbe:f}; }
     else e = {art:'uni', farbe:f};
-    const a = alt[code] || {art:'auto'}, gleich = ['art', 'holz', 'ral', 'ncs', 'farbe'].every(k => (a[k] || '') === (e[k] || ''));
+    const a = alt[code] || {art:'auto'}, gleich = ['art', 'holz', 'ral', 'ncs', 'farbe'].every(k => (a[k] || '') === (e[k] || '')) && JSON.stringify(a.beize || null) === JSON.stringify(e.beize || null);
     if (!gleich) neu[code] = Object.assign(e, {zeit:z});
   });
   if (fehler) { toast(`${fehler} Angabe${fehler > 1 ? 'n' : ''} nicht lesbar – bitte RAL-Nummer bzw. NCS-Bezeichnung prüfen.`); return; }
