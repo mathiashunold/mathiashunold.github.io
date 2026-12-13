@@ -34,7 +34,7 @@ const ARTEN = {
 const ART_REIHE = ['lager', 'auftrag', 'arbeit', 'dritte', 'transport', 'preis'];
 const EINHEITEN = ['m2', 'm1', 'm3', 'Stk', 'h', 'pausch'];
 const STATUS = ['Entwurf', 'Offeriert', 'Bestellt', 'Abgelehnt'];
-const EINH_TEXT = {m2:'m²', m1:'m', m3:'m³', Stk:'Stk', h:'h', pausch:'pausch.'};
+const EINH_TEXT = {m2:'m²', m1:'m', m3:'m³', Stk:'Stk', h:'h', pausch:'Gl.'};
 
 // Standard-Bausteine: Materialstamm der Vorlage (Preise dort fast alle leer → hier 0, bitte ergänzen) + Beispiele + Arbeitsschritte (Blatt «Arbeitszeit»)
 const STD_BAUSTEINE = (() => {
@@ -78,6 +78,9 @@ const fz = v => v === '' || v == null ? '' : String(v);
 const darf = () => H.recht('kalkulation') >= 2;
 const ichName = () => { const i = H.ich(); return (i && !i.not && i.name) || ls.get('beta-name') || ''; };
 const einst = () => { const e = K.einst || {}; return Object.assign({}, EINST_STD, e, {saetze:Object.assign({}, EINST_STD.saetze, e.saetze || {})}); };
+// Zuschläge je Kalkulation überschreibbar (k.zuschl, leer = Ansatz aus «Ansätze»)
+const ZU_FELDER = [['mgkA', 'MGK auftragsbedingt %'], ['mgkL', 'MGK Lager %'], ['vvgk', 'VVGK %'], ['rg', 'Risiko + Gewinn %'], ['sok', 'Zuschlag Sonderkosten %'], ['mwst', 'MWST %']];
+const einstFuer = k => { const E = einst(), z = (k && k.zuschl) || {}; for (const [f] of ZU_FELDER) if (z[f] !== '' && z[f] != null && isFinite(parseFloat(String(z[f]).replace(',', '.')))) E[f] = zahl(z[f]); return E; };
 const bausteine = () => { const m = Object.assign({}, STD_BAUSTEINE); for (const [id, b] of Object.entries(K.bausteine || {})) m[id] = Object.assign({}, STD_BAUSTEINE[id] || {}, b); return m; };
 const aktiveBausteine = () => Object.values(bausteine()).filter(b => !b.weg);
 const kalks = () => Object.values(K.kalk || {}).filter(k => k && !k.weg);
@@ -94,24 +97,30 @@ const mengeAusMass = z => (z.einheit === 'm2' && zahl(z.l) && zahl(z.b)) || (z.e
 const preisNetto = z => zahl(z.preis) * (1 - zahl(z.rabatt) / 100) * (1 + zahl(z.vs) / 100);
 const betragVon = z => z.art === 'arbeit' ? 0 : mengeVon(z) * preisNetto(z);
 const stdProEinh = z => Object.values(z.zeiten || {}).reduce((s, v) => s + zahl(v), 0);
+// Arbeit mit eigenem Ansatz (z. B. Welcome Desk: AVOR 134 / 122, Montage inkl. Lehrling 161): Kosten = Stunden × Ansatz statt × Satz der Kostenstelle
+const hatAnsatz = z => z.art === 'arbeit' && z.ansatz !== '' && z.ansatz != null && isFinite(parseFloat(String(z.ansatz).replace(',', '.')));
+const arbeitKosten = (z, E) => Object.entries(z.zeiten || {}).reduce((sum, [x, v]) => sum + mengeVon(z) * zahl(v) * (hatAnsatz(z) ? zahl(z.ansatz) : zahl(E.saetze[x])), 0);
 function rechne(k, E){
-  E = E || einst();
-  const s = {lager:0, auftrag:0, dritte:0, transport:0, preis:0}, h = Object.fromEntries(KST.map(([x]) => [x, 0]));
+  E = E || einstFuer(k);
+  const s = {lager:0, auftrag:0, dritte:0, transport:0, preis:0}, h = Object.fromEntries(KST.map(([x]) => [x, 0])), fert = Object.fromEntries(KST.map(([x]) => [x, 0]));
   for (const z of k.zeilen || []) {
     const m = mengeVon(z);
     if (z.art in s) s[z.art] += betragVon(z);
-    for (const [x, v] of Object.entries(z.zeiten || {})) if (x in h) h[x] += m * zahl(v);
+    for (const [x, v] of Object.entries(z.zeiten || {})) if (x in h) { h[x] += m * zahl(v); fert[x] += m * zahl(v) * (hatAnsatz(z) ? zahl(z.ansatz) : zahl(E.saetze[x])); }
   }
-  for (const [x, v] of Object.entries(k.ruest || {})) if (x in h) h[x] += zahl(v);
+  for (const [x, v] of Object.entries(k.ruest || {})) if (x in h) { h[x] += zahl(v); fert[x] += zahl(v) * zahl(E.saetze[x]); }
   const mgkA = s.auftrag * E.mgkA / 100, mgkL = s.lager * E.mgkL / 100, material = s.auftrag + mgkA + s.lager + mgkL;
-  const fert = Object.fromEntries(KST.map(([x]) => [x, h[x] * zahl(E.saetze[x])])), fertTot = Object.values(fert).reduce((a, b) => a + b, 0);
+  const fertTot = Object.values(fert).reduce((a, b) => a + b, 0);
   const stunden = Object.values(h).reduce((a, b) => a + b, 0), hk = material + fertTot;
   const vvgk = hk * E.vvgk / 100, sk = hk + vvgk, rg = sk * E.rg / 100, vp = r05(sk + rg);
   const sokBasis = r05(s.dritte + s.transport), sokZ = r05(sokBasis * E.sok / 100), sok = r05(sokBasis + sokZ), fix = r05(s.preis);
   const netto = r05(vp + sok + fix), mwst = r05(netto * E.mwst / 100), brutto = r05(netto + mwst);
   const plan = {avor:0, prod:0, mont:0}; for (const [x, , art] of KST) plan[art] += h[x];
   const stk = Math.max(1, zahl(k.stueck) || 1), b = zahl((k.mass || {}).b) / 1000, hh = zahl((k.mass || {}).h) / 1000;
-  return {s, h, mgkA, mgkL, material, fert, fertTot, stunden, hk, vvgk, sk, rg, vp, sokBasis, sokZ, sok, fix, netto, mwst, brutto, plan, E,
+  // Vergleich mit der Offerte (wie Kalkulation Welcome Desk: Einnahmen brutto − Rabatt − Bauabzüge, Gewinn gegenüber Selbstkosten)
+  const o = k.offerte || {}, ob = zahl(o.brutto), ein = ob * (1 - zahl(o.rabatt) / 100) * (1 - zahl(o.abzug) / 100), kosten = sk + sokBasis + fix;
+  const off = ob ? {brutto:ob, netto:ein, kosten, gewinn:ein - kosten, pct:ein ? (ein - kosten) / ein * 100 : 0} : null;
+  return {s, h, mgkA, mgkL, material, fert, fertTot, stunden, hk, vvgk, sk, rg, vp, sokBasis, sokZ, sok, fix, netto, mwst, brutto, plan, E, off,
     kz:{proStk:netto / stk, umsatzH:stunden ? netto / stunden : 0, wertschH:stunden ? (netto - s.auftrag - s.lager) / stunden : 0,
       proM1:b ? netto / b : 0, proM2:b && hh ? netto / (b * hh) : 0, hProStk:stunden / stk}};
 }
@@ -163,10 +172,10 @@ function seiteListe(){
   <div class="zwischen" style="margin-bottom:14px;gap:10px;flex-wrap:wrap"><div class="filter">${[['', 'Alle'], ...STATUS.map(s => [s, s])].map(([v, t]) => `<button type="button" class="${F.status === v ? 'an' : ''}" data-a="kk-status-filter" data-wert="${esc(v)}">${t}</button>`).join('')}</div>
     <input class="eingabe suche" type="search" placeholder="Nr., Objekt, Kunde suchen" data-kk="q" value="${esc(F.q)}" aria-label="Kalkulationen suchen"></div>
   ${l.length ? `<div class="tw"><table class="tabelle mkarten" id="kk-liste"><thead><tr><th>Nr.</th><th>Objekt / Kunde</th><th>Auftrag</th><th>Status</th><th class="re">Netto CHF</th><th>Geändert</th><th></th></tr></thead><tbody>
-    ${l.map(k => { const r = rechne(k, E), txt = `${k.nr} ${k.titel || ''} ${k.kunde || ''} ${k.auftrag || ''}`.toLowerCase();
+    ${l.map(k => { const r = rechne(k), txt = `${k.nr} ${k.titel || ''} ${k.kunde || ''} ${k.auftrag || ''}`.toLowerCase();
       return `<tr class="klickbar" data-href="#/kalkulation/${esc(encodeURIComponent(k.id))}" data-kk-text="${esc(txt)}"${q && !txt.includes(q) ? ' hidden' : ''}><td class="tnr">${esc(k.nr)}</td>
       <td class="m-haupt">${esc(k.titel || '–')}<div class="sehrklein matt">${esc(k.kunde || '')}</div></td><td>${k.auftrag ? `<a href="#/auftrag/${esc(encodeURIComponent(k.auftrag))}">${esc(auftragText(k.auftrag))}</a>` : '<span class="matt">–</span>'}</td>
-      <td><span class="bchip ${k.status === 'Bestellt' ? 'gut' : k.status === 'Abgelehnt' ? 'fehler' : ''}">${esc(k.status || 'Entwurf')}</span></td><td class="re">${chf(r.netto)}</td><td class="sehrklein">${esc(kurz(k.zeit))}</td><td class="re matt">→</td></tr>`; }).join('')}
+      <td><span class="bchip ${k.status === 'Bestellt' ? 'gut' : k.status === 'Abgelehnt' ? 'fehler' : ''}">${esc(k.status || 'Entwurf')}</span></td><td class="re">${chf(r.netto)}${r.off ? `<div class="sehrklein matt">Offerte ${chf(r.off.brutto)} · Gewinn ${std(r.off.pct)} %</div>` : ''}</td><td class="sehrklein">${esc(kurz(k.zeit))}</td><td class="re matt">→</td></tr>`; }).join('')}
   </tbody></table></div>` : `<div class="leerhinweis">Noch keine Kalkulation. ${darf() ? 'Oben «+ Kalkulation».' : ''}</div>`}
   <p class="klein matt" style="margin-top:14px">Gerechnet wie die Vorlage «Vorkalkulation V06-06»: Material + MGK, Stunden je Kostenstelle × Stundensatz, VVGK, Risiko + Gewinn, Sonderkosten, MWST (auf 5 Rappen gerundet). Die Offerte selbst entsteht im ERP.</p></div>`;
 }
@@ -178,10 +187,10 @@ function zeileHtml(z, i){
   return `<tr data-kk-zeile="${i}"><td class="m-haupt"><input class="eingabe kk-name" data-kk-z="${i}" data-f="name" value="${esc(z.name || '')}" aria-label="Bezeichnung">${z.kurz ? `<div class="sehrklein matt">${esc(z.kurz)}</div>` : ''}</td>
     <td>${inp('st', 46, '1')}</td>
     <td class="kk-mass">${dims ? `${inp('l', 58, 'L')}${z.einheit !== 'm1' ? inp('b', 58, 'B') : ''}${z.einheit === 'm3' ? inp('d', 46, 'D') : ''}` : ''}</td>
-    <td class="re" data-kk-mcell="${i}">${mengeZelle(z, i)}</td>
-    <td class="re">${arbeit ? '<span class="matt">–</span>' : inp('preis', 70)}</td>
+    <td class="re" style="white-space:nowrap" data-kk-mcell="${i}">${mengeZelle(z, i)}</td>
+    <td class="re">${arbeit ? `<input class="eingabe kk-in" data-kk-z="${i}" data-f="ansatz" value="${esc(fz(z.ansatz))}" inputmode="decimal" style="width:70px" placeholder="${esc(std(zahl(einstFuer(aktuelleKalk()).saetze[Object.keys(z.zeiten || {})[0]])))}" title="Ansatz CHF/h (leer = Satz der Kostenstelle)" aria-label="Ansatz">` : inp('preis', 70)}</td>
     <td class="re">${arbeit || z.art === 'preis' ? '' : inp('vs', 42)}</td>
-    <td class="re"><b data-kk-betrag="${i}">${arbeit ? '' : chf(betragVon(z))}</b></td>
+    <td class="re"><b data-kk-betrag="${i}">${arbeit ? chf(arbeitKosten(z, einstFuer(aktuelleKalk()))) : chf(betragVon(z))}</b></td>
     <td class="re"><button type="button" class="textknopf" data-a="kk-zeiten" data-i="${i}" title="Stunden je Einheit und Kostenstelle">${stdProEinh(z) ? std(stdProEinh(z)) + ' h' : 'Std.'}</button><div class="sehrklein matt" data-kk-std="${i}">${stdProEinh(z) ? '= ' + std(m * stdProEinh(z)) + ' h' : ''}</div></td>
     <td><button type="button" class="textknopf" data-a="kk-zeile-weg" data-i="${i}" aria-label="Zeile entfernen">✕</button></td></tr>`;
 }
@@ -213,12 +222,14 @@ function ergebnisHtml(k){
   return `<table class="tabelle kk-erg"><tbody>
     ${z(`Material auftragsbedingt`, chf(r.s.auftrag))}${z(`MGK ${std(E.mgkA)} %`, chf(r.mgkA))}${z('Material ab Lager', chf(r.s.lager))}${z(`MGK ${std(E.mgkL)} %`, chf(r.mgkL))}
     ${z('<b>Materialkosten</b>', '<b>' + chf(r.material) + '</b>', 'kk-sum')}
-    ${KST.filter(([x]) => r.h[x]).map(([x, n]) => z(`${esc(n)} <span class="sehrklein matt">${std(r.h[x])} h × ${chf(zahl(E.saetze[x]))}</span>`, chf(r.fert[x]))).join('') || z('<span class="matt">noch keine Stunden</span>', '')}
+    ${KST.filter(([x]) => r.h[x]).map(([x, n]) => z(`${esc(n)} <span class="sehrklein matt">${std(r.h[x])} h × ${chf(r.fert[x] / r.h[x])}</span>`, chf(r.fert[x]))).join('') || z('<span class="matt">noch keine Stunden</span>', '')}
     ${z(`<b>Fertigungskosten</b> <span class="sehrklein matt">${std(r.stunden)} h</span>`, '<b>' + chf(r.fertTot) + '</b>', 'kk-sum')}
     ${z('<b>Herstellkosten</b>', '<b>' + chf(r.hk) + '</b>', 'kk-sum')}${z(`VVGK ${std(E.vvgk)} %`, chf(r.vvgk))}${z('Selbstkosten', chf(r.sk))}${z(`Risiko + Gewinn ${std(E.rg)} %`, chf(r.rg))}
     ${z('<b>Verkaufspreis ohne Sonderkosten</b>', '<b>' + chf(r.vp) + '</b>', 'kk-sum')}
     ${r.sokBasis ? z(`Sonderkosten ${chf(r.sokBasis)} + Zuschlag ${std(E.sok)} %`, chf(r.sok)) : ''}${r.fix ? z('Fertigpreise', chf(r.fix)) : ''}
     ${z('<b>Verkaufspreis netto</b>', '<b>' + chf(r.netto) + '</b>', 'kk-total')}${z(`MWST ${std(E.mwst)} %`, chf(r.mwst))}${z('<b>Verkaufspreis inkl. MWST</b>', '<b>' + chf(r.brutto) + '</b>', 'kk-sum')}
+    ${r.off ? `${z('<b>Offerte</b> (Einnahmen brutto)', chf(r.off.brutto), 'kk-sum')}${z(`Einnahmen netto <span class="sehrklein matt">− ${std(zahl(k.offerte.rabatt))} % Rabatt − ${std(zahl(k.offerte.abzug))} % Bauabzüge</span>`, chf(r.off.netto))}
+      ${z('Kosten (Selbstkosten + Sonderkosten + Fertigpreise)', chf(r.off.kosten))}${z(`<b>Gewinn</b> <span class="sehrklein ${r.off.gewinn < 0 ? 't-fehler' : 't-gut'}">${std(r.off.pct)} %</span>`, `<b class="${r.off.gewinn < 0 ? 't-fehler' : ''}">${chf(r.off.gewinn)}</b>`, 'kk-total')}` : ''}
   </tbody></table>
   <div class="kk-kz sehrklein">${zahl(k.stueck) > 1 ? `<span>pro Stück <b>${chf(r.kz.proStk)}</b></span>` : ''}<span>Umsatz / h <b>${chf(r.kz.umsatzH)}</b></span><span>Wertschöpfung / h <b>${chf(r.kz.wertschH)}</b></span>
     ${r.kz.proM1 ? `<span>CHF / m <b>${chf(r.kz.proM1)}</b></span>` : ''}${r.kz.proM2 ? `<span>CHF / m² <b>${chf(r.kz.proM2)}</b></span>` : ''}</div>
@@ -242,20 +253,24 @@ function seiteEditor(id){
       ${kopfFeld('sachb', 'Sachbearbeiter')}
       <label class="feld"><span>Status</span><select class="eingabe" data-kk-k="status">${STATUS.map(s => `<option ${s === (k.status || 'Entwurf') ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div>
     <div class="raster r2"><label class="feld"><span>Auftrag (optional, für Planung und Auftragsseite)</span><select class="eingabe" data-kk-k="auftrag"><option value="">– noch keiner –</option>${auftr.map(a => `<option value="${esc(a.nr)}" ${a.nr === k.auftrag ? 'selected' : ''}>${esc(a.nr)}${a.titel ? ' ' + esc(a.titel) : ''}</option>`).join('')}</select></label>
-      <label class="feld"><span>Notiz</span><input class="eingabe" data-kk-k="notiz" value="${esc(k.notiz || '')}"></label></div></details>
+      <label class="feld"><span>Notiz</span><input class="eingabe" data-kk-k="notiz" value="${esc(k.notiz || '')}"></label></div>
+    <p class="klein" style="margin:6px 0 4px"><b>Zuschläge für diese Kalkulation</b> <span class="matt">(leer = Ansatz unter «Ansätze»)</span></p>
+    <div class="raster r3">${ZU_FELDER.map(([f, t]) => `<label class="feld"><span>${t}</span><input class="eingabe" data-kk-zu="${f}" value="${esc(fz((k.zuschl || {})[f]))}" placeholder="${esc(std(einst()[f]))}" inputmode="decimal"></label>`).join('')}</div></details>
   <div class="kk-layout">${darf() ? bausteinPanel() : ''}
     <div class="kk-haupt"><div class="karte"><h3 style="margin-top:0">Positionen der Kalkulation</h3>
       ${(k.zeilen || []).length ? `<div class="tw"><table class="tabelle kk-tab"><thead><tr><th>Bezeichnung</th><th>St.</th><th>L / B / D mm</th><th class="re">Menge</th><th class="re">Preis CHF</th><th class="re">VS %</th><th class="re">Betrag</th><th class="re">Std.</th><th></th></tr></thead>
         <tbody>${zeilenHtml(k)}</tbody></table></div>` : `<div class="leerhinweis">${darf() ? 'Links einen Baustein antippen, um ihn einzufügen.' : 'Noch keine Positionen.'}</div>`}
       <details class="kk-ruest" style="margin-top:12px"><summary class="klein"><b>Zusätzliche Rüstzeiten</b> <span class="matt">${std(Object.values(k.ruest || {}).reduce((s, v) => s + zahl(v), 0))} h</span></summary>
         <div class="raster r3" style="margin-top:8px">${KST.map(([x, n]) => `<label class="feld"><span>${esc(n)} (h)</span><input class="eingabe" data-kk-ruest="${x}" value="${esc(fz((k.ruest || {})[x]))}" inputmode="decimal"></label>`).join('')}</div></details></div>
-      <div class="karte"><h3 style="margin-top:0">Ergebnis</h3><div id="kk-erg">${ergebnisHtml(k)}</div></div></div></div>
+      <div class="karte"><h3 style="margin-top:0">Ergebnis</h3><div id="kk-erg">${ergebnisHtml(k)}</div>
+        <details class="kk-off" style="margin-top:12px" ${zahl((k.offerte || {}).brutto) ? 'open' : ''}><summary class="klein"><b>Vergleich mit der Offerte</b> <span class="matt">(Preis aus dem ERP, Rabatt, Bauabzüge → Gewinn)</span></summary>
+          <div class="raster r3" style="margin-top:8px">${[['brutto', 'Offerte / Einnahmen brutto CHF'], ['rabatt', 'Rabatt %'], ['abzug', 'Bauabzüge %']].map(([f, t]) => `<label class="feld"><span>${t}</span><input class="eingabe" data-kk-off="${f}" value="${esc(fz((k.offerte || {})[f]))}" inputmode="decimal"></label>`).join('')}</div></details></div></div></div>
   <p class="sehrklein matt">Erstellt ${esc(kurz(k.erstellt))}${k.von ? ' von ' + esc(k.von) : ''} · geändert ${esc(kurz(k.zeit))} · Preise der Zeilen sind beim Einfügen kopiert (Änderungen am Baustein ändern diese Kalkulation nicht).</p></div>`;
 }
 // nur Zahlen nachführen (Fokus bleibt im Feld)
 function nachfuehren(k){
   (k.zeilen || []).forEach((z, i) => {
-    const b = $(`[data-kk-betrag="${i}"]`); if (b) b.textContent = z.art === 'arbeit' ? '' : chf(betragVon(z));
+    const b = $(`[data-kk-betrag="${i}"]`); if (b) b.textContent = z.art === 'arbeit' ? chf(arbeitKosten(z, einstFuer(k))) : chf(betragVon(z));
     const m = $(`[data-kk-menge="${i}"]`); if (m) m.textContent = std(mengeVon(z));
     const c = $(`[data-kk-mcell="${i}"]`);   // Menge-Feld ↔ berechnete Menge umschalten, ohne die Zeile neu zu zeichnen
     if (c && !c.contains(document.activeElement) && !!$('input', c) === !!mengeAusMass(z)) c.innerHTML = mengeZelle(z, i);
@@ -347,7 +362,7 @@ function druckHtml(k){
   const zeilen = ART_REIHE.map(art => { const l = (k.zeilen || []).filter(z => z.art === art); if (!l.length) return '';
     return `<tr class="g"><td colspan="7">${ARTEN[art].t}</td></tr>${l.map(z => { const mm = [z.l, z.b, z.d].filter(x => zahl(x)).join(' × ');
       return `<tr><td>${esc(z.name)}${z.kurz ? ` <span class="m">${esc(z.kurz)}</span>` : ''}</td><td class="r">${esc(fz(z.st) || '1')}</td><td>${esc(mm)}</td><td class="r">${std(mengeVon(z))} ${EINH_TEXT[z.einheit] || ''}</td>
-        <td class="r">${z.art === 'arbeit' ? '' : chf(zahl(z.preis))}${zahl(z.vs) ? ` <span class="m">+${std(zahl(z.vs))} %</span>` : ''}</td><td class="r">${z.art === 'arbeit' ? '' : chf(betragVon(z))}</td><td class="r">${stdProEinh(z) ? std(mengeVon(z) * stdProEinh(z)) : ''}</td></tr>`; }).join('')}`; }).join('');
+        <td class="r">${z.art === 'arbeit' ? (hatAnsatz(z) ? chf(zahl(z.ansatz)) + ' /h' : '') : chf(zahl(z.preis))}${zahl(z.vs) ? ` <span class="m">+${std(zahl(z.vs))} %</span>` : ''}</td><td class="r">${z.art === 'arbeit' ? chf(arbeitKosten(z, E)) : chf(betragVon(z))}</td><td class="r">${stdProEinh(z) ? std(mengeVon(z) * stdProEinh(z)) : ''}</td></tr>`; }).join('')}`; }).join('');
   const z = (t, w, c) => `<tr class="${c || ''}"><td>${t}</td><td class="r">${w}</td></tr>`;
   return `<!doctype html><html lang="de-CH"><head><meta charset="utf-8"><title>Kalkulation ${esc(k.nr)}</title><style>
     @page{size:A4;margin:14mm} body{font:9.5pt/1.35 Roboto,Arial,sans-serif;color:#222;margin:0} h1{font:600 17pt Khand,'Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.05em;margin:0}
@@ -365,9 +380,10 @@ function druckHtml(k){
     ${z('Material auftragsbedingt', chf(r.s.auftrag))}${z(`MGK ${std(E.mgkA)} %`, chf(r.mgkA))}${z('Material ab Lager', chf(r.s.lager))}${z(`MGK ${std(E.mgkL)} %`, chf(r.mgkL))}${z('Materialkosten', chf(r.material), 's')}
     ${z(`Fertigungskosten (${std(r.stunden)} h)`, chf(r.fertTot))}${z('Herstellkosten', chf(r.hk), 's')}${z(`VVGK ${std(E.vvgk)} %`, chf(r.vvgk))}${z('Selbstkosten', chf(r.sk))}${z(`Risiko + Gewinn ${std(E.rg)} %`, chf(r.rg))}
     ${z('Verkaufspreis ohne Sonderkosten', chf(r.vp), 's')}${r.sokBasis ? z(`Sonderkosten ${chf(r.sokBasis)} + Zuschlag ${std(E.sok)} %`, chf(r.sok)) : ''}${r.fix ? z('Fertigpreise', chf(r.fix)) : ''}
-    ${z('Verkaufspreis netto (ohne MWST)', chf(r.netto), 't')}${z(`MWST ${std(E.mwst)} %`, chf(r.mwst))}${z('Verkaufspreis inkl. MWST', chf(r.brutto), 's')}</table></div>
+    ${z('Verkaufspreis netto (ohne MWST)', chf(r.netto), 't')}${z(`MWST ${std(E.mwst)} %`, chf(r.mwst))}${z('Verkaufspreis inkl. MWST', chf(r.brutto), 's')}
+    ${r.off ? `${z('Offerte (Einnahmen brutto)', chf(r.off.brutto), 's')}${z(`Einnahmen netto (− ${std(zahl(k.offerte.rabatt))} % Rabatt − ${std(zahl(k.offerte.abzug))} % Bauabzüge)`, chf(r.off.netto))}${z('Kosten', chf(r.off.kosten))}${z(`Gewinn (${std(r.off.pct)} %)`, chf(r.off.gewinn), 't')}` : ''}</table></div>
   <div><h2>Stunden je Kostenstelle</h2><table><thead><tr><th>Kostenstelle</th><th class="r">h</th><th class="r">CHF/h</th><th class="r">CHF</th></tr></thead><tbody>
-    ${KST.filter(([x]) => r.h[x]).map(([x, n]) => `<tr><td>${esc(n)}</td><td class="r">${std(r.h[x])}</td><td class="r">${chf(zahl(E.saetze[x]))}</td><td class="r">${chf(r.fert[x])}</td></tr>`).join('')}
+    ${KST.filter(([x]) => r.h[x]).map(([x, n]) => `<tr><td>${esc(n)}</td><td class="r">${std(r.h[x])}</td><td class="r">${chf(r.fert[x] / r.h[x])}</td><td class="r">${chf(r.fert[x])}</td></tr>`).join('')}
     <tr class="s"><td>Total</td><td class="r">${std(r.stunden)}</td><td></td><td class="r">${chf(r.fertTot)}</td></tr></tbody></table>
     <h2>Kennzahlen</h2><table>${zahl(k.stueck) > 1 ? z('Preis pro Stück', chf(r.kz.proStk)) : ''}${z('Umsatz / h', chf(r.kz.umsatzH))}${z('Wertschöpfung / h', chf(r.kz.wertschH))}
     ${r.kz.proM1 ? z('CHF / m Ausmass', chf(r.kz.proM1)) : ''}${r.kz.proM2 ? z('CHF / m² Ausmass', chf(r.kz.proM2)) : ''}${z('Planung', `AVOR ${std(r.plan.avor)} · Prod. ${std(r.plan.prod)} · Mont. ${std(r.plan.mont)} h`)}</table></div></div>
@@ -389,7 +405,7 @@ function kachelKalk(d){
   const nr = String(d.nr).split('-')[0]; if (H.recht('kalkulation') < 1 || String(d.nr).includes('-')) return null;
   const l = kalks().filter(k => k.auftrag === nr).sort((x, y) => String(y.zeit).localeCompare(String(x.zeit)));
   return {titel:'Kalkulation', reihe:3, modul:'kalkulation',
-    status: l.length ? l.slice(0, 2).map(k => `<a href="#/kalkulation/${esc(encodeURIComponent(k.id))}">${esc(k.nr)}</a> · ${chf(rechne(k).netto)} CHF netto · ${esc(k.status || 'Entwurf')}`).join('<br>') + (l.length > 2 ? `<br><span class="matt">+ ${l.length - 2} weitere</span>` : '')
+    status: l.length ? l.slice(0, 2).map(k => `<a href="#/kalkulation/${esc(encodeURIComponent(k.id))}">${esc(k.nr)}</a> · ${(r => r.off ? `Offerte ${chf(r.off.brutto)} · Gewinn ${std(r.off.pct)} %` : `${chf(r.netto)} CHF netto`)(rechne(k))} · ${esc(k.status || 'Entwurf')}`).join('<br>') + (l.length > 2 ? `<br><span class="matt">+ ${l.length - 2} weitere</span>` : '')
       : '<span class="matt">Keine Kalkulation verknüpft</span>',
     knopf: darf() ? `<button class="knopf klein${l.length ? ' leer' : ''}" type="button" data-a="kk-neu" data-nr="${esc(nr)}">+ Kalkulation</button>` : ''};
 }
@@ -466,7 +482,9 @@ B.erweitern({
     if (t.dataset.kkZ != null) { const z = k.zeilen[+t.dataset.kkZ]; if (!z) return; z[t.dataset.f] = t.value; spaeterSpeichern(k); nachfuehren(k); return; }
     if (t.dataset.kkK) { k[t.dataset.kkK] = t.value; spaeterSpeichern(k); if (t.dataset.kkK === 'stueck') nachfuehren(k); return; }
     if (t.dataset.kkMass) { k.mass = Object.assign({}, k.mass, {[t.dataset.kkMass]:t.value}); spaeterSpeichern(k); nachfuehren(k); return; }
-    if (t.dataset.kkRuest) { k.ruest = Object.assign({}, k.ruest, {[t.dataset.kkRuest]:t.value}); spaeterSpeichern(k); nachfuehren(k); } }],
+    if (t.dataset.kkRuest) { k.ruest = Object.assign({}, k.ruest, {[t.dataset.kkRuest]:t.value}); spaeterSpeichern(k); nachfuehren(k); return; }
+    if (t.dataset.kkZu) { k.zuschl = Object.assign({}, k.zuschl, {[t.dataset.kkZu]:t.value}); spaeterSpeichern(k); nachfuehren(k); return; }
+    if (t.dataset.kkOff) { k.offerte = Object.assign({}, k.offerte, {[t.dataset.kkOff]:t.value}); spaeterSpeichern(k); nachfuehren(k); } }],
   aenderungen:[ev => { const t = ev.target; if (!t.dataset) return;
     if (t.dataset.kk === 'bgruppe') { F.bgruppe = t.value; H.render(); return; }
     const k = aktuelleKalk(); if (!k || !darf()) return;
