@@ -869,7 +869,17 @@ function kommKarte(a){
 }
 B.erweitern({
   // für die Kalkulation (13.12.): kalkulierte Zeit lesen und setzen
-  daten:{planungSoll:{lesen:nr => (P.soll || {})[nr] || null,
+  daten:{
+    // für die Zeiterfassung (13.12.): Mitarbeiterliste, eingeplante Blöcke eines Tages, Pensum (ohne Abwesenheiten)
+    planung:{
+      mitarbeiter:() => Object.values(P.mitarbeiter || {}).filter(m => m && !m.weg && m.aktiv !== false).sort((x, y) => (x.reihe || 0) - (y.reihe || 0) || String(x.name).localeCompare(String(y.name), 'de'))
+        .map(m => ({id:m.id, name:m.name, kuerzel:m.kuerzel || '', abt:m.abt || 'werkstatt'})),
+      bloeckeAm:(ma, tag) => Object.values(P.bloecke || {}).filter(b => b && !b.weg && b.ma === ma && b.tag === tag && b.art !== 'fz')
+        .sort((x, y) => s2h(x.von) - s2h(y.von)).map(b => ({id:b.id, nr:b.nr || '', art:b.art, von:b.von, bis:b.bis, h:dauer(b), text:b.text || ''})),
+      pensum:(ma, tag) => { const m = (P.mitarbeiter || {})[ma]; return m ? freieZeiten(m, tag).reduce((s, [a, b]) => s + netto(a, b), 0) : 0; },
+      artFuer:ma => artFuer((P.mitarbeiter || {})[ma]),
+    },
+    planungSoll:{lesen:nr => (P.soll || {})[nr] || null,
     async setzen(nr, h, nachricht){ P.soll = P.soll || {}; P.soll[nr] = {avor:zahl(h.avor), prod:zahl(h.prod), mont:zahl(h.mont), zeit:jetztIso()}; await speichern(nachricht || `Planung: kalkulierte Zeit ${nr}`); }}},
   auftragSeite:[kommKarte],
   kacheln:[planKachel],

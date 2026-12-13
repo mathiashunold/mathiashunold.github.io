@@ -679,3 +679,23 @@ html.beta[data-bthema="dunkel"] #beta,html.beta[data-bthema="dunkel"] #beta inpu
 @media (max-width:900px){#beta .kk-layout{grid-template-columns:1fr}#beta .kk-panel{position:static;max-height:340px}}
 #beta .kk-tab .kk-regie{width:118px;max-width:118px;padding:4px 2px;font-size:12px;margin-right:4px}
 #beta .kk-tab .kk-name{min-width:190px}
+
+/* ---------- Zeit (beta-zeit.js) + Adressen (beta-adressen.js), 13.12. ---------- */
+#beta .zt-lauf{border-left:4px solid var(--b-akzent)}
+#beta .zt-uhr{font-family:var(--b-titel);font-size:40px;line-height:1;color:var(--b-stark)}
+#beta .zt-tab td{padding:6px 8px}
+#beta .zt-tab .eingabe{padding:4px 6px;font-size:13px;min-height:0}
+#beta .zt-tab select.eingabe{max-width:220px}
+#beta .zt-vorschlag{margin-top:12px;border:1px dashed var(--b-linie2);padding:10px 12px;background:var(--b-f2)}
+#beta .zt-vz{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:5px 0;border-top:1px dashed var(--b-linie)}
+#beta .zt-woche{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+#beta .zt-tagk{display:flex;flex-direction:column;align-items:flex-start;gap:2px;background:var(--b-f1);border:1px solid var(--b-linie);padding:8px 10px;cursor:pointer;color:inherit;font:inherit;text-align:left}
+#beta .zt-tagk.an{border-color:var(--b-akzent);box-shadow:inset 0 0 0 1px var(--b-akzent)}
+#beta .zt-tagk.zu-wenig b{color:var(--b-pruefen)}
+#beta .kk-nach td{padding:6px 10px}
+#beta .kk-ist td{padding:4px 6px}
+#beta .kk-ist .eingabe{padding:4px 6px;font-size:13px;min-height:0}
+#beta .ad-imp th{vertical-align:top;min-width:130px}
+#beta .ad-imp select{font-size:12px;padding:3px}
+#beta .ad-kontakt{border-top:1px dashed var(--b-linie);padding-top:6px}
+@media (max-width:700px){#beta .zt-uhr{font-size:30px}}
