@@ -729,3 +729,11 @@ html.beta[data-bthema="dunkel"] #beta,html.beta[data-bthema="dunkel"] #beta inpu
 #beta #mt-liste input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--b-linie2);background:var(--b-f1)}
 #beta #mt-liste input[type=color]:disabled{opacity:.35}
 #beta .mt-chk{display:inline-flex;align-items:center;gap:6px;font-size:14px;white-space:nowrap}
+/* Materialien je Auftrag (14.12.) */
+#beta .mta-zeile{display:grid;grid-template-columns:34px minmax(0,1fr) minmax(0,1.1fr);gap:10px 14px;align-items:center;padding:10px 0;border-top:1px solid var(--b-linie)}
+#beta .mta-wahl{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#beta .mta-wahl select{flex:1 1 170px;padding:6px 8px;font-size:14px}
+#beta .mta-wahl [data-mta-code]{flex:0 1 130px;padding:6px 8px;font-size:14px}
+#beta .mta-wahl input[type=color]{width:44px;height:34px;padding:2px;border:1px solid var(--b-linie2);background:var(--b-f1)}
+#beta .mta-wahl [data-mta-info]{flex-basis:100%}
+@media (max-width:700px){#beta .mta-zeile{grid-template-columns:34px minmax(0,1fr)} #beta .mta-wahl{grid-column:1/-1}}

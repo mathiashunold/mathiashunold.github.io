@@ -313,6 +313,7 @@ async function fernLaden(){
     W.holeKontrolle('verwaltung/firma.json').then(f => { if (f.d && String(f.d.zeit || '') > String(FIRMA.zeit || '')) { FIRMA = Object.assign({}, FIRMA_STANDARD, f.d); ls.set('beta-firma', JSON.stringify(FIRMA)); } }).catch(() => {}),
     W.holeKontrolle(B_PFAD).then(f => { if (f.d) { BENUTZER = benutzerMischen(f.d, BENUTZER); ls.set('beta-benutzer', JSON.stringify(BENUTZER)); } }).catch(() => {}),
     W.holeKontrolle('verwaltung/rechte.json').then(f => { if (f.d && String(f.d.zeit || '') > String(RECHTE.zeit || '')) { RECHTE = f.d; ls.set('beta-rechte', JSON.stringify(RECHTE)); } }).catch(() => {}),
+    matLaden(),
     ...ERW.laden.map(fn => Promise.resolve().then(fn).catch(() => {})),
   ]);
   zeichne();
@@ -1410,7 +1411,7 @@ const HOLZ_RE = [[/eiche|(^|[_\s])ei([_\s]|$)/i,'eiche'],[/esche/i,'esche'],[/ah
   [/fichte|(^|_)fi(_|$)|tanne/i,'fichte'],[/kiefer|oregon|pine|f(oe|ö)hre/i,'kiefer'],[/l(ae|ä)rche/i,'laerche'],[/arve/i,'arve'],[/ulme|r(ue|ü)ster/i,'ulme'],
   [/teak/i,'teak'],[/weng/i,'wenge'],[/birke|multiplex|sperrholz|(^|_)ski(_|$)/i,'birke']];
 const UNI_RE = [[/schwarz|(^|_)sw(_|$)|black|nero/i,'#26262A','schwarz'],[/anthrazit/i,'#3D4045','anthrazit'],[/weiss|weiß|(^|_)ws(_|$)|white/i,'#F2F1EC','weiss'],
-  [/grau|grey|gray/i,'#9A9C9E','grau'],[/granit|stein|beton|marmor/i,'#8E9196','Stein'],[/(^|_)alu|chrom|stahl|inox|metall/i,'#B8BCC0','Metall'],
+  [/grau|grey|gray/i,'#9A9C9E','grau'],[/granit|stein|beton|marmor/i,'#8E9196','Stein'],[/(^|_)alu|chrom|stahl|inox|metall/i,'#B8BCC0','Metall'],[/(^|_)gf(_|$)|grundierfolie/i,'#EEEDE8','Grundierfolie weiss'],
   [/mdf(?!.*lack)/i,'#B79A73','MDF roh'],[/((^|_)spa_\d|spanplatte|(^|_)sp\d)(?!.*(lack|beschicht|melamin|furn))/i,'#CDB27E','Spanplatte roh']];
 function matErkannt(code, label){
   const t = (code || '') + ' ' + (label || '');
@@ -1421,7 +1422,10 @@ function matErkannt(code, label){
 }
 let MATL = ls.json('beta-materialien', {v:1, mat:{}}), MATC = ls.json('beta-materialcodes', {v:1, codes:{}});
 const MATF = {q:'', offen:false};
-const matMischen = (a, b) => { const m = {v:1, mat:{}}; for (const q of [a, b]) for (const [k, x] of Object.entries((q && q.mat) || {})) if (!m.mat[k] || String(x.zeit || '') > String(m.mat[k].zeit || '')) m.mat[k] = x; return m; };
+const matMischen = (a, b) => { const m = {v:1, mat:{}, auftrag:{}}, neuer = (z, k, x) => { if (!z[k] || String(x.zeit || '') > String(z[k].zeit || '')) z[k] = x; };
+  for (const q of [a, b]) { for (const [k, x] of Object.entries((q && q.mat) || {})) neuer(m.mat, k, x);
+    for (const [nr, l] of Object.entries((q && q.auftrag) || {})) for (const [k, x] of Object.entries(l || {})) neuer(m.auftrag[nr] = m.auftrag[nr] || {}, k, x); }
+  return m; };
 function matWirkt(code, label){
   const e = MATL.mat[code];
   if (e && e.art === 'holz' && HOLZ[e.holz]) return {art:'holz', holz:e.holz, farbe:e.farbe || HOLZ[e.holz][1], text:HOLZ[e.holz][0], fest:true};
@@ -1475,13 +1479,100 @@ function vMaterialien(neuLaden = true){
   const qi = $('[data-mt-q]'); if (qi) qi.addEventListener('input', () => { MATF.q = qi.value; clearTimeout(MATF.t); MATF.t = setTimeout(() => { vMaterialien(false); const x = $('[data-mt-q]'); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }, 300); });
   const oc = $('[data-mt-offen]'); if (oc) oc.addEventListener('change', () => { MATF.offen = oc.checked; vMaterialien(false); });
 }
+// ---------- Materialien je Auftrag (14.12., Wunsch Mathias: «MDF Grundierfolie wird lackiert – dieses Material hat diese Farbe», nach RAL/NCS) ----------
+// verwaltung/materialien.json auftrag:{<Auftrags-Nr.>:{code:{art auto|holz|uni, holz, farbe, ral, ncs, zeit}}} – gilt nur für diesen Auftrag (alle Positionen),
+// geht vor der Festlegung in der Verwaltung. RAL/NCS → Farbe über lib/farben.js (Näherung am Bildschirm).
+let FARBEN_LADEN = null;
+const farbenLaden = () => window.FARBEN ? Promise.resolve() : (FARBEN_LADEN = FARBEN_LADEN || new Promise(ok => { const sc = document.createElement('script'); sc.src = 'lib/farben.js'; sc.onload = sc.onerror = () => ok(); document.head.appendChild(sc); }));
+const matBasis = nr => String(nr).split('-')[0];
+const MAT_INTERN = /^(Beschläge|Elektro|Bearbeitungen|Bestand \(Gruppe 0\)|Ohne Listeneintrag|Nicht eindeutig)$/;
+function matCodesVon(nr){
+  const b = matBasis(nr);
+  return Object.entries(MATC.codes || {}).filter(([k, c]) => (c.auftraege || []).some(x => x === b || x.startsWith(b + '-')) && !/^__/.test(k)
+    && !MAT_INTERN.test(c.label || '') && !/glas/i.test(k + ' ' + (c.label || '')))
+    .map(([code, c]) => ({code, label:c.label || code})).sort((x, y) => x.label.localeCompare(y.label, 'de'));
+}
+const matImAuftrag = (nr, code) => { const e = ((MATL.auftrag || {})[matBasis(nr)] || {})[code]; return e && e.art && e.art !== 'auto' ? e : null; };
+function kachelMaterial(d){
+  if (!d.job || recht('3d') < 1) return null;
+  const l = matCodesVon(d.nr), n = l.filter(x => matImAuftrag(d.nr, x.code)).length;
+  return {titel:'Materialien', reihe:5, modul:'3d',
+    status: l.length ? `${esc(mz(l.length, 'Material', 'Materialien'))}<br><span class="matt">${n ? n + ' im Auftrag festgelegt' : 'wie Verwaltung'}</span>` : '<span class="matt">noch nicht gesammelt</span>',
+    knopf: l.length && recht('3d') >= 2 ? `<button class="knopf klein leer" type="button" data-a="mt-auftrag" data-nr="${esc(matBasis(d.nr))}">Farben festlegen</button>` : ''};
+}
+ERW.kacheln.push(kachelMaterial);
+function mtZeile(nr, x){
+  const e = matImAuftrag(nr, x.code) || {}, std = matWirkt(x.code, x.label);
+  const art = e.art === 'holz' ? 'holz:' + e.holz : e.ral ? 'ral' : e.ncs ? 'ncs' : e.art === 'uni' ? 'farbe' : 'auto';
+  const farbe = e.farbe || (std && std.farbe) || '#cccccc';
+  return `<div class="mta-zeile" data-mta="${esc(x.code)}">
+    <span class="mt-muster${(art === 'auto' ? std && std.art === 'holz' : art.startsWith('holz')) ? ' holz' : ''}" style="--mf:${esc(art === 'auto' ? (std ? std.farbe : '#ddd') : farbe)}" data-mta-muster></span>
+    <div class="mta-name"><b>${esc(x.label)}</b><div class="sehrklein matt"><code>${esc(x.code)}</code> · Standard: ${esc(std ? std.text : 'nicht festgelegt')}</div></div>
+    <div class="mta-wahl"><select class="eingabe" data-mta-art aria-label="Aussehen ${esc(x.label)}">
+      <option value="auto" ${art === 'auto' ? 'selected' : ''}>Standard (Verwaltung)</option>
+      <option value="ral" ${art === 'ral' ? 'selected' : ''}>RAL-Farbe</option><option value="ncs" ${art === 'ncs' ? 'selected' : ''}>NCS-Farbe</option>
+      <optgroup label="Holz">${Object.entries(HOLZ).map(([k, h]) => `<option value="holz:${k}" ${art === 'holz:' + k ? 'selected' : ''}>${esc(h[0])}</option>`).join('')}</optgroup>
+      <option value="farbe" ${art === 'farbe' ? 'selected' : ''}>Farbe frei wählen</option></select>
+    <input class="eingabe" data-mta-code placeholder="${art === 'ncs' ? 'z. B. S 0502-Y' : 'z. B. 9010'}" value="${esc(e.ral || e.ncs || '')}" ${art === 'ral' || art === 'ncs' ? '' : 'hidden'} aria-label="RAL- oder NCS-Nummer">
+    <input type="color" data-mta-farbe value="${esc(farbe.toLowerCase())}" ${art === 'farbe' ? '' : 'hidden'} aria-label="Farbe">
+    <span class="sehrklein" data-mta-info></span></div></div>`;
+}
+function mtAuftragFenster(nr){
+  const l = matCodesVon(nr), a = auftraege().find(x => x.nr === nr);
+  modal(`<h3>Materialien · ${esc(nr)}${a && a.titel ? ' ' + esc(a.titel) : ''}</h3>
+    <p class="klein matt" style="margin-top:0">Gilt nur für diesen Auftrag (alle Positionen) und geht vor der Verwaltung, z. B. MDF Grundierfolie → lackiert RAL 9010. Im 3D mit «Echt» sichtbar, im Kundenlink immer.</p>
+    <div id="mta-liste">${l.map(x => mtZeile(nr, x)).join('') || '<p class="matt">Für diesen Auftrag sind noch keine Materialien gesammelt.</p>'}</div>
+    <p class="sehrklein matt">RAL und NCS werden am Bildschirm angenähert – verbindlich ist der Farbfächer.</p>
+    <div class="modal-fuss"><button class="knopf" type="button" data-a="mt-auftrag-speichern" data-nr="${esc(nr)}">Speichern</button><button class="knopf leer" type="button" data-a="zu">Abbrechen</button></div>`);
+  const box = $('#mta-liste'); if (!box) return;
+  const auffrischen = z => {
+    const art = $('[data-mta-art]', z).value, code = $('[data-mta-code]', z), farbe = $('[data-mta-farbe]', z), info = $('[data-mta-info]', z), mu = $('[data-mta-muster]', z);
+    code.hidden = !(art === 'ral' || art === 'ncs'); farbe.hidden = art !== 'farbe'; code.placeholder = art === 'ncs' ? 'z. B. S 0502-Y' : 'z. B. 9010';
+    let f = null, t = '';
+    if (art === 'ral') { const r = window.FARBEN && FARBEN.ral(code.value); f = r && r.hex; t = r ? r.name : code.value.trim() ? 'unbekannte RAL-Nummer' : ''; }
+    else if (art === 'ncs') { f = window.FARBEN && FARBEN.ncs(code.value); t = f ? '' : code.value.trim() ? 'NCS nicht lesbar (Form «S 0502-Y»)' : ''; }
+    else if (art === 'farbe') f = farbe.value;
+    else if (art.startsWith('holz:')) f = HOLZ[art.slice(5)][1];
+    else { const std = matWirkt(z.dataset.mta, ''); f = std && std.farbe; }
+    info.textContent = t; info.classList.toggle('t-fehler', /unbekannt|nicht lesbar/.test(t));
+    if (f) mu.style.setProperty('--mf', f);
+    mu.classList.toggle('holz', art.startsWith('holz:'));
+    z.dataset.farbe = f || '';
+  };
+  farbenLaden().then(() => $$('[data-mta]', box).forEach(auffrischen));
+  box.addEventListener('input', ev => { const z = ev.target.closest('[data-mta]'); if (z) auffrischen(z); });
+  box.addEventListener('change', ev => { const z = ev.target.closest('[data-mta]'); if (!z) return; auffrischen(z);
+    if (ev.target.matches('[data-mta-art]')) { const c = $('[data-mta-code]', z); if (!c.hidden) c.focus(); } });
+}
+async function mtAuftragSpeichern(nr){
+  await farbenLaden();
+  const z = jetztIso(), alt = (MATL.auftrag || {})[nr] || {}, neu = {};
+  let fehler = 0;
+  $$('#mta-liste [data-mta]').forEach(r => {
+    const code = r.dataset.mta, art = $('[data-mta-art]', r).value, wert = $('[data-mta-code]', r).value.trim(), f = r.dataset.farbe;
+    let e;
+    if (art === 'auto') e = {art:'auto'};
+    else if (art.startsWith('holz:')) e = {art:'holz', holz:art.slice(5), farbe:HOLZ[art.slice(5)][1]};
+    else if (art === 'ral') { const x = window.FARBEN && FARBEN.ral(wert); if (!x) { fehler++; return; } e = {art:'uni', ral:x.code, farbe:x.hex}; }
+    else if (art === 'ncs') { if (!f) { fehler++; return; } e = {art:'uni', ncs:wert.toUpperCase().replace(/^NCS\s*/, ''), farbe:f}; }
+    else e = {art:'uni', farbe:f};
+    const a = alt[code] || {art:'auto'}, gleich = ['art', 'holz', 'ral', 'ncs', 'farbe'].every(k => (a[k] || '') === (e[k] || ''));
+    if (!gleich) neu[code] = Object.assign(e, {zeit:z});
+  });
+  if (fehler) { toast(`${fehler} Angabe${fehler > 1 ? 'n' : ''} nicht lesbar – bitte RAL-Nummer bzw. NCS-Bezeichnung prüfen.`); return; }
+  if (!Object.keys(neu).length) { modalZu(); return; }
+  MATL.auftrag = MATL.auftrag || {};
+  MATL.auftrag[nr] = Object.assign({}, alt, neu);
+  modalZu(); render();
+  matSpeichern(`Auftrag ${nr}: Materialfarben`);
+}
 let matTimer = null;
-function matSpeichern(){
+function matSpeichern(nachricht){
   ls.set('beta-materialien', JSON.stringify(MATL));
   if (!repoBereit()) { toast('Nur auf diesem Gerät gespeichert – Gerät freischalten, damit es überall gilt.'); return; }
   clearTimeout(matTimer);
   matTimer = setTimeout(async () => {
-    try { MATL = matMischen(await kontrolleSchreiben('verwaltung/materialien.json', MATL, matMischen, 'Verwaltung: Materialien (Aussehen im 3D)'), MATL); ls.set('beta-materialien', JSON.stringify(MATL));
+    try { MATL = matMischen(await kontrolleSchreiben('verwaltung/materialien.json', MATL, matMischen, nachricht || 'Verwaltung: Materialien (Aussehen im 3D)'), MATL); ls.set('beta-materialien', JSON.stringify(MATL));
       spaeterVeroeffentlichen(); toast('Gespeichert – die 3D-Ansichten werden neu veröffentlicht.'); }
     catch(e){ toast('Speichern im Repo fehlgeschlagen: ' + e.message); }
   }, 1200);
@@ -1689,6 +1780,8 @@ const AKTION = {
   'firma-speichern'(){ firmaSpeichern(); },
   'firma-standard'(){ ENTWURF = Object.assign({}, FIRMA_STANDARD); $$('[data-entwurf]').forEach(i => { i.value = i.type === 'color' ? ENTWURF[i.dataset.entwurf].toLowerCase() : ENTWURF[i.dataset.entwurf]; }); vorschau(); $$('[data-logo-info]').forEach(i => { i.textContent = 'Standard geladen – noch nicht gespeichert.'; }); },
   'logo-standard'(el){ const s = el.dataset.wert; ENTWURF[s === 'dunkel' ? 'logoDunkel' : 'logoHell'] = ''; vorschau(); $(`[data-logo-info="${s}"]`).textContent = 'Standard-Logo – noch nicht gespeichert.'; },
+  'mt-auftrag'(el){ const nr = el.dataset.nr; if (Object.keys(MATC.codes || {}).length) mtAuftragFenster(nr); matLaden().then(() => { if (!$('#mta-liste')) mtAuftragFenster(nr); }); },
+  'mt-auftrag-speichern'(el){ mtAuftragSpeichern(el.dataset.nr); },
   'mt-auto'(el){ MATL.mat[el.dataset.code] = {art:'auto', zeit:jetztIso()}; matSpeichern(); vMaterialien(false); },
   'farbe-standard'(){ ENTWURF.akzent = FIRMA_STANDARD.akzent; const i = $('[data-entwurf=akzent]'); if (i) i.value = ENTWURF.akzent.toLowerCase(); vorschau(); },
   'rechte-standard'(){ if (!confirm('Alle Rechte auf den Standard zurücksetzen?')) return; RECHTE.gruppen = JSON.parse(JSON.stringify(GRUPPEN_STANDARD)); rechteSpeichern(); vGruppen(); },
