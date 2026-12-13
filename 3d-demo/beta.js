@@ -1524,18 +1524,21 @@ function mtZeile(nr, x){
       <optgroup label="Holz">${Object.entries(HOLZ).map(([k, h]) => `<option value="holz:${k}" ${art === 'holz:' + k ? 'selected' : ''}>${esc(h[0])}</option>`).join('')}</optgroup>
       <option value="farbe" ${art === 'farbe' ? 'selected' : ''}>Farbe frei wählen</option></select>
     <input class="eingabe" data-mta-code placeholder="${art === 'ncs' ? 'z. B. S 0502-Y' : 'z. B. 9010'}" value="${esc(e.ral || e.ncs || '')}" ${art === 'ral' || art === 'ncs' ? '' : 'hidden'} aria-label="RAL- oder NCS-Nummer">
+    <button class="knopf klein leer ff-knopf" type="button" data-a="ff-oeffnen" data-feld="code" ${art === 'ral' || art === 'ncs' ? '' : 'hidden'} title="Farbfächer">🎨 Fächer</button>
     <input type="color" data-mta-farbe value="${esc(farbe.toLowerCase())}" ${art === 'farbe' ? '' : 'hidden'} aria-label="Farbe">
     <div class="mta-beize" data-mta-beizbox ${art.startsWith('holz:') ? '' : 'hidden'}><select class="eingabe" data-mta-beize aria-label="Beize">
       <option value="">natur (ungebeizt)</option>${Object.entries(BEIZEN).map(([k, b]) => `<option value="${k}" ${e.beize && e.beize.art === k ? 'selected' : ''}>${esc(b[0])}</option>`).join('')}
       <option value="ral" ${e.beize && e.beize.art === 'ral' ? 'selected' : ''}>gebeizt nach RAL</option><option value="ncs" ${e.beize && e.beize.art === 'ncs' ? 'selected' : ''}>gebeizt nach NCS</option>
       <option value="frei" ${e.beize && e.beize.art === 'frei' ? 'selected' : ''}>gebeizt, Farbe frei</option></select>
       <input class="eingabe" data-mta-bcode placeholder="z. B. 7016" value="${esc(e.beize && (e.beize.art === 'ral' || e.beize.art === 'ncs') ? e.beize.wert : '')}" ${e.beize && (e.beize.art === 'ral' || e.beize.art === 'ncs') ? '' : 'hidden'} aria-label="Beize RAL/NCS">
+      <button class="knopf klein leer ff-knopf" type="button" data-a="ff-oeffnen" data-feld="bcode" ${e.beize && (e.beize.art === 'ral' || e.beize.art === 'ncs') ? '' : 'hidden'} title="Farbfächer für die Beize">🎨 Fächer</button>
       <input type="color" data-mta-bfarbe value="${esc(((e.beize && e.beize.art === 'frei' && e.beize.farbe) || '#6b5a48').toLowerCase())}" ${e.beize && e.beize.art === 'frei' ? '' : 'hidden'} aria-label="Beizfarbe"></div>
     <span class="sehrklein" data-mta-info></span></div></div>`;
 }
 function beizeLesen(z){
   const sel = $('[data-mta-beize]', z), code = $('[data-mta-bcode]', z), fa = $('[data-mta-bfarbe]', z); if (!sel) return null;
   const b = sel.value; code.hidden = !(b === 'ral' || b === 'ncs'); fa.hidden = b !== 'frei'; code.placeholder = b === 'ncs' ? 'z. B. S 5005-Y20R' : 'z. B. 7016';
+  const fk = $('[data-a=ff-oeffnen][data-feld=bcode]', z); if (fk) fk.hidden = code.hidden;
   if (!b) return null;
   if (BEIZEN[b]) return {art:b, farbe:BEIZEN[b][1]};
   if (b === 'frei') return {art:'frei', farbe:fa.value.toUpperCase()};
@@ -1543,6 +1546,45 @@ function beizeLesen(z){
   if (b === 'ral') { const r = window.FARBEN && FARBEN.ral(w); return r ? {art:'ral', wert:r.code, farbe:r.hex, name:r.name} : {fehler:'unbekannte RAL-Nummer (Beize)'}; }
   const h = window.FARBEN && FARBEN.ncs(w); return h ? {art:'ncs', wert:w.toUpperCase().replace(/^NCS\s*/, ''), farbe:h} : {fehler:'NCS nicht lesbar (Beize)'};
 }
+// ---------- Farbfächer (14.12., Wunsch Mathias «bei NCS oder RAL ein Farbkreis, auch für die Beize») ----------
+// RAL: Farbgruppen (1 Gelb … 9 Weiss/Schwarz) als Muster; NCS: Farbkreis mit 40 Bunttönen (+ Unbunt N), danach Dreieck Schwarzanteil × Buntanteil.
+const RAL_GRUPPEN = [['1', 'Gelb/Beige'], ['2', 'Orange'], ['3', 'Rot'], ['4', 'Violett'], ['5', 'Blau'], ['6', 'Grün'], ['7', 'Grau'], ['8', 'Braun'], ['9', 'Weiss/Schwarz']];
+const NCS_TOENE = (() => { const l = []; for (const [a, b] of [['Y', 'R'], ['R', 'B'], ['B', 'G'], ['G', 'Y']]) { l.push(a); for (let i = 10; i <= 90; i += 10) l.push(a + i + b); } return l; })();
+const NCS_STUFEN = ['05', '10', '20', '30', '40', '50', '60', '70', '80'];
+const FF = {zeile:null, feld:'', art:'', ton:'', gruppe:'7'};
+function ffArt(z, feld){ return feld === 'bcode' ? $('[data-mta-beize]', z).value : $('[data-mta-art]', z).value; }
+function ffZeigen(){
+  const box = $('#b-modal .modal-box'); if (!box || !FF.zeile) return;
+  let p = $('.ff-pop', box); if (!p) { p = document.createElement('div'); p.className = 'ff-pop'; box.appendChild(p); }
+  const F = window.FARBEN, titel = (FF.feld === 'bcode' ? 'Beize · ' : '') + (FF.art === 'ral' ? 'RAL-Farbfächer' : 'NCS-Farbkreis');
+  let inhalt = '';
+  if (FF.art === 'ral') {
+    const codes = Object.keys(F.RAL).filter(k => k[0] === FF.gruppe);
+    inhalt = `<div class="ff-reiter">${RAL_GRUPPEN.map(([g, t]) => `<button type="button" class="${g === FF.gruppe ? 'an' : ''}" data-a="ff-gruppe" data-g="${g}"><span style="background:${F.RAL[Object.keys(F.RAL).find(k => k[0] === g)][0]}"></span>${t}</button>`).join('')}</div>
+      <div class="ff-raster">${codes.map(k => `<button type="button" class="ff-muster" data-a="ff-wahl" data-wert="${k}" title="RAL ${k} ${esc(F.RAL[k][1])}" style="--c:${F.RAL[k][0]}"><b>${k}</b><small>${esc(F.RAL[k][1])}</small></button>`).join('')}</div>`;
+  } else {
+    const n = NCS_TOENE.length, r1 = 96, r0 = 58, seg = (i) => { const a0 = (i - .5) / n * 2 * Math.PI - Math.PI / 2, a1 = (i + .5) / n * 2 * Math.PI - Math.PI / 2, P = (r, a) => `${(110 + r * Math.cos(a)).toFixed(1)},${(110 + r * Math.sin(a)).toFixed(1)}`;
+      return `M${P(r0, a0)} L${P(r1, a0)} A${r1},${r1} 0 0 1 ${P(r1, a1)} L${P(r0, a1)} A${r0},${r0} 0 0 0 ${P(r0, a0)} Z`; };
+    const kreis = `<svg class="ff-kreis" viewBox="0 0 220 220" role="group" aria-label="NCS-Farbkreis">${NCS_TOENE.map((t, i) => `<path d="${seg(i)}" fill="${F.ncs('S 1060-' + t) || '#ccc'}" data-a="ff-ton" data-ton="${t}" class="${t === FF.ton ? 'an' : ''}"><title>${t}</title></path>`).join('')}
+      <circle cx="110" cy="110" r="50" fill="#9a9a9a" data-a="ff-ton" data-ton="N" class="${FF.ton === 'N' ? 'an' : ''}"><title>N (unbunt)</title></circle><text x="110" y="115" text-anchor="middle" data-a="ff-ton" data-ton="N">N</text>
+      ${['Y', 'R', 'B', 'G'].map((t, i) => { const a = i / 4 * 2 * Math.PI - Math.PI / 2; return `<text x="${(110 + 106 * Math.cos(a)).toFixed(0)}" y="${(114 + 106 * Math.sin(a)).toFixed(0)}" text-anchor="middle" class="ff-achse">${t}</text>`; }).join('')}</svg>`;
+    let drei = '<p class="klein matt">Im Kreis einen Farbton wählen (Y gelb, R rot, B blau, G grün, Mitte N = grau).</p>';
+    if (FF.ton === 'N') drei = `<div class="ff-raster ff-ncs">${['0300', '0500', '1000', '1500', '2000', '2500', '3000', '4000', '5000', '6000', '7000', '8000', '8500', '9000'].map(sv => { const w = 'S ' + sv + '-N', c = F.ncs(w); return c ? `<button type="button" class="ff-muster" data-a="ff-wahl" data-wert="${w}" title="${w}" style="--c:${c}"><b>${sv}-N</b></button>` : ''; }).join('')}</div>`;
+    else if (FF.ton) drei = `<p class="sehrklein matt" style="margin:6px 0">${esc(FF.ton)} · nach unten dunkler (Schwarzanteil), nach rechts bunter (Buntanteil)</p><table class="ff-dreieck"><tbody>${NCS_STUFEN.map(sv => `<tr><th>${sv}</th>${NCS_STUFEN.map(cv => { if (+sv + +cv > 90) return '<td></td>';
+        const w = `S ${sv}${cv}-${FF.ton}`, c = F.ncs(w); return `<td>${c ? `<button type="button" class="ff-zelle" data-a="ff-wahl" data-wert="${w}" title="${w}" style="--c:${c}"></button>` : ''}</td>`; }).join('')}</tr>`).join('')}
+        <tr><th></th>${NCS_STUFEN.map(cv => `<th>${cv}</th>`).join('')}</tr></tbody></table>`;
+    inhalt = `<div class="ff-ncsbox">${kreis}<div class="ff-ncsrechts">${drei}</div></div>`;
+  }
+  p.innerHTML = `<div class="zwischen"><b>${titel}</b><button class="textknopf" type="button" data-a="ff-zu">✕ schliessen</button></div>${inhalt}
+    <p class="sehrklein matt" style="margin:8px 0 0">Bildschirmfarben sind Näherungen – verbindlich ist der echte Farbfächer.</p>`;
+}
+function ffWahl(wert){
+  const z = FF.zeile; if (!z) return;
+  const inp = $(FF.feld === 'bcode' ? '[data-mta-bcode]' : '[data-mta-code]', z);
+  inp.value = wert; inp.dispatchEvent(new Event('input', {bubbles:true}));
+  ffSchliessen();
+}
+function ffSchliessen(){ const p = $('#b-modal .ff-pop'); if (p) p.remove(); FF.zeile = null; }
 function mtAuftragFenster(nr){
   const l = matCodesVon(nr), a = auftraege().find(x => x.nr === nr);
   modal(`<h3>Materialien · ${esc(nr)}${a && a.titel ? ' ' + esc(a.titel) : ''}</h3>
@@ -1554,6 +1596,7 @@ function mtAuftragFenster(nr){
   const auffrischen = z => {
     const art = $('[data-mta-art]', z).value, code = $('[data-mta-code]', z), farbe = $('[data-mta-farbe]', z), info = $('[data-mta-info]', z), mu = $('[data-mta-muster]', z);
     code.hidden = !(art === 'ral' || art === 'ncs'); farbe.hidden = art !== 'farbe'; code.placeholder = art === 'ncs' ? 'z. B. S 0502-Y' : 'z. B. 9010';
+    const fk = $('[data-a=ff-oeffnen][data-feld=code]', z); if (fk) fk.hidden = code.hidden;
     let f = null, t = '';
     if (art === 'ral') { const r = window.FARBEN && FARBEN.ral(code.value); f = r && r.hex; t = r ? r.name : code.value.trim() ? 'unbekannte RAL-Nummer' : ''; }
     else if (art === 'ncs') { f = window.FARBEN && FARBEN.ncs(code.value); t = f ? '' : code.value.trim() ? 'NCS nicht lesbar (Form «S 0502-Y»)' : ''; }
@@ -1812,6 +1855,16 @@ const AKTION = {
   'logo-standard'(el){ const s = el.dataset.wert; ENTWURF[s === 'dunkel' ? 'logoDunkel' : 'logoHell'] = ''; vorschau(); $(`[data-logo-info="${s}"]`).textContent = 'Standard-Logo – noch nicht gespeichert.'; },
   'mt-auftrag'(el){ const nr = el.dataset.nr; if (Object.keys(MATC.codes || {}).length) mtAuftragFenster(nr); matLaden().then(() => { if (!$('#mta-liste')) mtAuftragFenster(nr); }); },
   'mt-auftrag-speichern'(el){ mtAuftragSpeichern(el.dataset.nr); },
+  'ff-oeffnen'(el){ const z = el.closest('[data-mta]'); if (!z) return; farbenLaden().then(() => {
+    FF.zeile = z; FF.feld = el.dataset.feld; FF.art = ffArt(z, FF.feld);
+    const w = $(FF.feld === 'bcode' ? '[data-mta-bcode]' : '[data-mta-code]', z).value.trim().toUpperCase();
+    if (FF.art === 'ral') { const r = window.FARBEN.ral(w); FF.gruppe = r ? r.code[0] : (FF.feld === 'bcode' ? '8' : '9'); }
+    else { const m = w.match(/-(N|[YRBG](\d0[YRBG])?)$/); FF.ton = m ? m[1] : ''; }
+    ffZeigen(); }); },
+  'ff-gruppe'(el){ FF.gruppe = el.dataset.g; ffZeigen(); },
+  'ff-ton'(el){ FF.ton = el.dataset.ton; ffZeigen(); },
+  'ff-wahl'(el){ ffWahl(el.dataset.wert); },
+  'ff-zu'(){ ffSchliessen(); },
   'mt-auto'(el){ MATL.mat[el.dataset.code] = {art:'auto', zeit:jetztIso()}; matSpeichern(); vMaterialien(false); },
   'farbe-standard'(){ ENTWURF.akzent = FIRMA_STANDARD.akzent; const i = $('[data-entwurf=akzent]'); if (i) i.value = ENTWURF.akzent.toLowerCase(); vorschau(); },
   'rechte-standard'(){ if (!confirm('Alle Rechte auf den Standard zurücksetzen?')) return; RECHTE.gruppen = JSON.parse(JSON.stringify(GRUPPEN_STANDARD)); rechteSpeichern(); vGruppen(); },
