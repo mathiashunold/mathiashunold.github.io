@@ -226,7 +226,7 @@ html:has(#login:not([hidden])){background:var(--l-grund-html,#f5f3ef)} html[data
       <div class="card" id="upCard" hidden>
         <div class="drop" id="drop" tabindex="0" role="button" aria-describedby="dropHint">
           <strong>Dateien hierher ziehen oder antippen</strong>
-          <span id="dropHint">DWG und STK-Stückliste aus CAD+T</span>
+          <span id="dropHint">DWG und STK-Stückliste aus CAD+T – oder IFC (z. B. Archicad)</span>
         </div>
         <input type="file" id="fileIn" multiple hidden>
         <ul class="files" id="files"></ul>
@@ -713,7 +713,9 @@ $('#keyDel').addEventListener('click', () => {
 });
 
 // ---------- Dateien wählen ----------
-let F = {dwg:null, stk:null};
+let F = {dwg:null, stk:null, ifc:null};
+// IFC (14.12., Wunsch Mathias: Archicad kann keine STK): IFC allein genügt; gerechnet mit dem Code von «beta» (nur Beta und Demo bieten IFC an)
+const IFC_BASIS = (DEMO || /\/3d-beta\//.test(location.pathname)) ? 'beta' : 'main';
 // Erkennung am Inhalt, nicht an der Endung (CAD+T-Export heisst je nach Einstellung .stk oder .txt;
 // Android graut unbekannte Endungen im Auswahlfenster aus → deshalb auch kein accept-Filter)
 async function art(f){
@@ -722,13 +724,15 @@ async function art(f){
     const txt = new TextDecoder('windows-1252').decode(kopf);
     if (/^AC10\d\d/.test(txt)) return 'dwg';                                  // AutoCAD-Zeichnung
     if (/^\s*\{1[\d.]*\}\{[^}]+\}/.test(txt) && /i:class|posnr|key/.test(txt)) return 'stk';   // CAD+T-Stückliste
+    if (/^ISO-10303-21;/.test(txt) && /IFC/i.test(txt)) return 'ifc';                     // IFC (Archicad u. a.)
   } catch(e){}
-  const m = f.name.toLowerCase().match(/\.(dwg|stk)$/); return m ? m[1] : null;
+  const m = f.name.toLowerCase().match(/\.(dwg|stk|ifc)$/); return m ? m[1] : null;
 }
 async function nimmDateien(list){
   const unbekannt = [];
   for (const f of Array.from(list)) { const a = await art(f); if (a) F[a] = f; else unbekannt.push(f.name); }
-  if (unbekannt.length) toast('Nicht erkannt (keine DWG oder STK-Stückliste): ' + unbekannt.join(', '));
+  if (unbekannt.length) toast('Nicht erkannt (keine DWG, STK-Stückliste oder IFC): ' + unbekannt.join(', '));
+  if (F.ifc && !$('#fTitel').value) { $('#fTitel').value = F.ifc.name.replace(/\.ifc$/i, '').replace(/_/g, ' ').trim(); pruefeBereit(); }
   if (F.stk && !$('#fTitel').value) { $('#fTitel').value = F.stk.name.replace(/\.(stk|txt)$/i, '').replace(/^\d+[_ ]*/, '').replace(/_/g, ' ').trim(); pruefeBereit(); }
   zeichneDateien();
 }
@@ -736,10 +740,11 @@ function zeichneDateien(){
   const row = (a, label, opt) => F[a]
     ? `<li><span class="k">${label}</span><span class="n">${esc(F[a].name)}</span><span class="s">${fmtMB(F[a].size)}</span><button class="x" type="button" data-rm="${a}" aria-label="${label} entfernen">×</button></li>`
     : `<li class="miss"><span class="k">${label}</span><span class="n">${opt ? 'optional – für Massivholz, KVL, Granit' : 'fehlt noch'}</span></li>`;
-  $('#files').innerHTML = row('dwg', 'DWG') + row('stk', 'STK');
+  $('#files').innerHTML = F.ifc ? row('ifc', 'IFC') + '<li class="miss"><span class="k"></span><span class="n">Gebäude aus IFC – DWG und STK nicht nötig</span></li>'
+    : row('dwg', 'DWG') + row('stk', 'STK');
   pruefeBereit();
 }
-function pruefeBereit(){ $('#upBtn').disabled = !(F.dwg && F.stk && $('#fNr').value.trim() && $('#fTitel').value.trim()) || laeuft; }
+function pruefeBereit(){ $('#upBtn').disabled = !((F.ifc || (F.dwg && F.stk)) && $('#fNr').value.trim() && $('#fTitel').value.trim()) || laeuft; }
 ['#fNr', '#fTitel', '#fKunde'].forEach(s => $(s).addEventListener('input', pruefeBereit));
 $('#files').addEventListener('click', ev => { const b = ev.target.closest('[data-rm]'); if (b) { F[b.dataset.rm] = null; zeichneDateien(); } });
 const drop = $('#drop');
@@ -777,7 +782,8 @@ $('#upBtn').addEventListener('click', async () => {
   const repo = '/repos/' + S.repo;
   try {
     // 1. Dateien in Teilen als Git-Blobs hochladen
-    const dateien = ['dwg', 'stk'].filter(a => F[a]).map(a => ({art:a, f:F[a]}));
+    const mitIfc = !!F.ifc;
+    const dateien = (mitIfc ? ['ifc'] : ['dwg', 'stk']).filter(a => F[a]).map(a => ({art:a, f:F[a]}));
     const gesamt = dateien.reduce((s, d) => s + d.f.size, 0); let fertig = 0;
     const tree = [], manifest = [];
     for (const d of dateien) {
@@ -799,14 +805,14 @@ $('#upBtn').addEventListener('click', async () => {
     const auftrag = {auftrag:$('#fNr').value.trim(), nr, titel:$('#fTitel').value.trim(), kunde:$('#fKunde').value.trim(), dateien:manifest, hochgeladen:new Date().toISOString()};
     const mb = await gh('POST', repo + '/git/blobs', {content:JSON.stringify(auftrag, null, 2), encoding:'utf-8'});
     tree.push({path:'upload/auftrag.json', mode:'100644', type:'blob', sha:mb.sha});
-    const main = await gh('GET', repo + '/git/ref/heads/' + CODE_BASIS);
+    const main = await gh('GET', repo + '/git/ref/heads/' + (mitIfc ? IFC_BASIS : CODE_BASIS));
     const mc = await gh('GET', repo + '/git/commits/' + main.object.sha);
     const t = await gh('POST', repo + '/git/trees', {base_tree:mc.tree.sha, tree});
     const c = await gh('POST', repo + '/git/commits', {message:`Upload ${nr}: ${auftrag.titel}`, tree:t.sha, parents:[main.object.sha]});
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
     const branch = ZW('upload/') + `${nr}-${stamp}`;
     await gh('POST', repo + '/git/refs', {ref:'refs/heads/' + branch, sha:c.sha});
-    F = {dwg:null, stk:null}; zeichneDateien();
+    F = {dwg:null, stk:null, ifc:null}; zeichneDateien();
     // 3. Auf den Lauf warten
     await verfolge(branch, auftrag);
   } catch(e) {
