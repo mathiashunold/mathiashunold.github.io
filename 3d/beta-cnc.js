@@ -25,7 +25,7 @@ const setLaeuft = l => ls.set('cnc-laeuft', JSON.stringify(l));
 // ---------- GitHub (Branch kontrolle) ----------
 async function roh(pfad){
   const s = W().S();
-  const r = await fetch(`${API}/repos/${s.repo}/contents/${pfad}?ref=kontrolle&_=${Date.now()}`, {headers:{Authorization:'Bearer ' + s.token, Accept:'application/vnd.github.raw'}});
+  const r = await fetch(`${API}/repos/${s.repo}/contents/${pfad}?ref=${H.DEMO ? 'demo-kontrolle' : 'kontrolle'}&_=${Date.now()}`, {headers:{Authorization:'Bearer ' + s.token, Accept:'application/vnd.github.raw'}});
   if (r.status === 404) return null;
   if (!r.ok) throw new Error('GitHub ' + r.status);
   return r;
@@ -50,7 +50,7 @@ const csvFeld = v => String(v ?? '').replace(/[;\r\n]+/g, ', ').trim();
 function csvSchreiben(zeilen){ return '﻿' + [QUITT_FELDER.join(';'), ...zeilen.map(q => QUITT_FELDER.map(k => csvFeld(q[k])).join(';'))].join('\n') + '\n'; }
 async function quittHolen(){
   const s = W().S();
-  const r = await fetch(`${API}/repos/${s.repo}/contents/cnc/quittierungen.csv?ref=kontrolle&_=${Date.now()}`, {headers:{Authorization:'Bearer ' + s.token, Accept:'application/vnd.github+json'}});
+  const r = await fetch(`${API}/repos/${s.repo}/contents/cnc/quittierungen.csv?ref=${H.DEMO ? 'demo-kontrolle' : 'kontrolle'}&_=${Date.now()}`, {headers:{Authorization:'Bearer ' + s.token, Accept:'application/vnd.github+json'}});
   if (r.status === 404) return QUITT = {sha:null, zeilen:[]};
   if (!r.ok) throw new Error('GitHub ' + r.status);
   const j = await r.json();
@@ -62,7 +62,7 @@ async function quittAendern(fn, nachricht){
     try {
       await quittHolen(); fn(QUITT.zeilen);
       const s = W().S();
-      const r = await W().gh('PUT', `/repos/${s.repo}/contents/cnc/quittierungen.csv`, {message:nachricht, content:W().b64utf8(csvSchreiben(QUITT.zeilen)), branch:'kontrolle', ...(QUITT.sha ? {sha:QUITT.sha} : {})});
+      const r = await W().gh('PUT', `/repos/${s.repo}/contents/cnc/quittierungen.csv`, {message:nachricht, content:W().b64utf8(csvSchreiben(QUITT.zeilen)), branch:H.DEMO ? 'demo-kontrolle' : 'kontrolle', ...(QUITT.sha ? {sha:QUITT.sha} : {})});
       QUITT.sha = r.content.sha; return;
     } catch(e){ if (v === 3) throw e; await W().sleep(1200 * (v + 1)); }
   }
@@ -109,7 +109,7 @@ async function pruefen(nr, titel, dateien){
   tree.push({path:'cnc_upload/auftrag.json', mode:'100644', type:'blob', sha:mb.sha});
   const t = await W().gh('POST', `${repo}/git/trees`, {base_tree:c.tree.sha, tree});
   const k = await W().gh('POST', `${repo}/git/commits`, {message:`CNC-Vorabkontrolle ${nr}`, tree:t.sha, parents:[ref.object.sha]});
-  const zweig = `cnc/${nr}-${zeit.replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}`;
+  const zweig = `${H.DEMO ? 'demo-' : ''}cnc/${nr}-${zeit.replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}`;
   await W().gh('POST', `${repo}/git/refs`, {ref:'refs/heads/' + zweig, sha:k.sha});
   const l = laeuft(); l[nr] = {id, zeit, zweig}; setLaeuft(l);
   try { await idbPut(nr, {zeit, titel, dateien}); } catch(e){}

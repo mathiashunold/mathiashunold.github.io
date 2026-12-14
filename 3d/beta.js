@@ -28,9 +28,11 @@ function kurz(iso){
   return tag + ' ' + d.toLocaleTimeString('de-CH', {hour:'2-digit', minute:'2-digit'});
 }
 const repoBereit = () => { const s = W.S(); return !!(s.token && s.repo); };
-const BETA_SEITE = /\/3d-beta\//.test(location.pathname);   // separate Testumgebung …/3d-beta/ (Branch «beta»)
+const DEMO = /\/3d-demo\//.test(location.pathname);       // Demo …/3d-demo/ (12.12.): wie Beta, aber eigene erfundene Daten (Branch demo-kontrolle)
+const DBRANCH = DEMO ? 'demo-kontrolle' : 'kontrolle', ZW = p => (DEMO ? 'demo-' : '') + p;
+const BETA_SEITE = DEMO || /\/3d-beta\//.test(location.pathname);   // separate Testumgebung …/3d-beta/ (Branch «beta»)
 // Erweiterungsmodule (beta-raum.js, beta-cnc.js) melden Seiten, Aktionen, Formulare, Navigation und Karten der Auftragsseite an
-const MODULDATEIEN = ['beta-raum.js', 'beta-cnc.js', 'beta-aufgaben.js'];
+const MODULDATEIEN = ['beta-raum.js', 'beta-cnc.js', 'beta-aufgaben.js', 'beta-planung.js', 'beta-kunde.js', 'beta-kalkulation.js', 'beta-zeit.js', 'beta-adressen.js'];
 const ERW = {seiten:{}, aktionen:{}, formulare:{}, eingaben:[], aenderungen:[], nav:[], auftragKarten:[], kacheln:[], auftragSeite:[], aufmassZeilen:[], chips:[], laden:[], inhalt:[], hat:{}, daten:{}};
 function toast(t){ const el = $('#b-toast'); if (!el) return; el.textContent = t; el.classList.add('an'); clearTimeout(toast.z); toast.z = setTimeout(() => el.classList.remove('an'), 3500); }
 function modal(html){ const m = $('#b-modal'); m.innerHTML = '<div class="modal-box">' + html + '</div>'; m.classList.add('offen'); const f = $('input:not([type=radio]):not([type=checkbox]):not([type=file]),textarea,select', m); if (f) f.focus(); }
@@ -65,20 +67,20 @@ async function kontrolleSchreiben(pfad, lokal, misch, nachricht){
     try {
       const f = await W.holeKontrolle(pfad);
       const neu = misch(f.d, lokal);
-      await W.gh('PUT', '/repos/' + W.S().repo + '/contents/' + pfad, {message:nachricht, content:W.b64utf8(JSON.stringify(neu, null, 1)), branch:'kontrolle', ...(f.sha ? {sha:f.sha} : {})});
+      await W.gh('PUT', '/repos/' + W.S().repo + '/contents/' + pfad, {message:nachricht, content:W.b64utf8(JSON.stringify(neu, null, 1)), branch:DBRANCH, ...(f.sha ? {sha:f.sha} : {})});
       return neu;
     } catch(e){ if (v === 3) throw e; await W.sleep(1200 * (v + 1)); }
   }
 }
 const blobB64 = b => new Promise((ok, nein) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => nein(r.error); r.readAsDataURL(b); });
 async function dateiSchreiben(pfad, blob, nachricht){
-  return W.gh('PUT', '/repos/' + W.S().repo + '/contents/' + pfad, {message:nachricht, content:await blobB64(blob), branch:'kontrolle'});
+  return W.gh('PUT', '/repos/' + W.S().repo + '/contents/' + pfad, {message:nachricht, content:await blobB64(blob), branch:DBRANCH});
 }
 const fotoCache = {};
 async function fotoUrl(pfad){
   if (fotoCache[pfad]) return fotoCache[pfad];
   const s = W.S();
-  const r = await fetch(`${API}/repos/${s.repo}/contents/${pfad}?ref=kontrolle`, {headers:{Authorization:'Bearer ' + s.token, Accept:'application/vnd.github.raw'}});
+  const r = await fetch(`${API}/repos/${s.repo}/contents/${pfad}?ref=${DBRANCH}`, {headers:{Authorization:'Bearer ' + s.token, Accept:'application/vnd.github.raw'}});
   if (!r.ok) throw new Error('GitHub ' + r.status);
   return fotoCache[pfad] = URL.createObjectURL(await r.blob());
 }
@@ -234,7 +236,7 @@ function aufbauen(){
   root = document.createElement('div'); root.id = 'beta';
   root.innerHTML = `
   <header id="b-kopf">
-    <a class="logo" href="#/" aria-label="Zur Übersicht"><img id="b-logo" alt="Firmenlogo">${BETA_SEITE ? '<span class="marke">BETA</span>' : ''}</a>
+    <a class="logo" href="#/" aria-label="Zur Übersicht"><img id="b-logo" alt="Firmenlogo">${BETA_SEITE ? `<span class="marke">${DEMO ? 'DEMO' : 'BETA'}</span>` : ''}</a>
     <nav id="b-nav" aria-label="Hauptnavigation"></nav>
     <div class="rechts">
       <button class="icon-knopf" id="b-thema" type="button" data-a="thema" aria-label="Helle oder dunkle Ansicht">☾</button>
@@ -243,7 +245,7 @@ function aufbauen(){
     </div>
   </header>
   <main id="b-app"></main>
-  <footer id="b-fuss"><span>© ${new Date().getFullYear()} <span data-firma-name></span> · 3D-Werkstatt</span><span>${BETA_SEITE ? 'Testumgebung (Beta) – Daten wie Produktion · <button class="textknopf" type="button" data-a="beta-sync">Beta-Daten aktualisieren</button> · ' : ''}<button class="textknopf" type="button" data-a="abmelden">Abmelden</button></span></footer>
+  <footer id="b-fuss"><span>© ${new Date().getFullYear()} <span data-firma-name></span> · 3D-Werkstatt</span><span>${DEMO ? 'Demo – erfundene Daten · <button class="textknopf" type="button" data-a="beta-sync">Demo-Seite neu schreiben</button> · ' : BETA_SEITE ? 'Testumgebung (Beta) – Daten wie Produktion · <button class="textknopf" type="button" data-a="beta-sync">Beta-Daten aktualisieren</button> · ' : ''}<button class="textknopf" type="button" data-a="abmelden">Abmelden</button></span></footer>
   <button class="knopf ticket-knopf" type="button" data-a="ticket-neu" aria-label="Ticket melden" title="Fehler oder Wunsch melden"><b>!</b><span class="tk-t">Ticket melden</span></button>
   <div id="b-modal" role="dialog" aria-modal="true"></div>
   <div id="b-toast" role="status" aria-live="polite"></div>`;
@@ -255,7 +257,10 @@ function aufbauen(){
   root.addEventListener('keydown', ev => { if (ev.key === 'Escape' && modalOffen()) modalZu(); });
 }
 function navListe(){
-  const n = NAV.slice(); ERW.nav.forEach(([r, t, nach, zahl]) => { const i = n.findIndex(x => x[0] === nach); n.splice(i < 0 ? n.length : i + 1, 0, [r, t, zahl]); });
+  // Modul-Einträge nach ihrem Vorgänger einfügen; Reihenfolge des Ladens egal (z. B. Planung nach Aufgaben)
+  const n = NAV.slice(), offen = ERW.nav.slice();
+  for (let runde = 0; offen.length && runde < 5; runde++) for (const e of offen.slice()) { const i = n.findIndex(x => x[0] === e[2]); if (i < 0 && runde < 4) continue;
+    n.splice(i < 0 ? n.length : i + 1, 0, [e[0], e[1], e[3]]); offen.splice(offen.indexOf(e), 1); }
   const erlaubt = n.filter(([r]) => (!SEITE_MODUL.hasOwnProperty(r) || recht(SEITE_MODUL[r]) >= 1) && (r !== 'tickets' || ticketsSehen()));
   if (recht('verwaltung') < 1) erlaubt.push(['verwaltung/geraet', 'Gerät']);
   return erlaubt;
@@ -263,7 +268,7 @@ function navListe(){
 function navZeichnen(name){
   const offen = alleTickets().filter(t => AKTIV.includes(t.status)).length;
   const zahl = (r, f) => { const z = r === 'tickets' ? offen : f ? (() => { try { return f(); } catch(e){ return 0; } })() : 0; return z ? `<span class="zahl">${z}</span>` : ''; };
-  $('#b-nav').innerHTML = navListe().map(([r, t, f]) => `<a href="#/${r}" class="${r === name || r.split('/')[0] === name || (name === 'auftrag' && r === 'auftraege') ? 'an' : ''}">${t}${zahl(r, f)}</a>`).join('') + '<a href="#/" class="nur-menue" data-a="abmelden">Abmelden</a>';
+  $('#b-nav').innerHTML = navListe().map(([r, t, f]) => `<a href="#/${r}" class="${r === name || r.split('/')[0] === name || (name === 'auftrag' && r === 'auftraege') ? 'an' : ''}">${typeof t === 'function' ? t() : t}${zahl(r, f)}</a>`).join('') + '<a href="#/" class="nur-menue" data-a="abmelden">Abmelden</a>';
 }
 function aktuell(){
   const h = location.hash;
@@ -592,7 +597,7 @@ function seiteAuftrag(args){
         <label class="feld"><span>Objekt</span><input name="titel" value="${esc(a.titel)}"></label>
         <label class="feld"><span>Kunde</span><input name="kunde" value="${esc(a.kunde)}"></label>
         <label class="feld"><span>Projektleitung *</span>${plFeld(pl(a))}</label>
-        <label class="feld"><span>Montagetermin</span><input type="date" name="mt" value="${esc(montage(a))}"></label></div>
+        <label class="feld"><span>Montage-Start</span><input type="date" name="mt" value="${esc(montage(a))}"></label></div>
         <div class="kfuss"><button class="knopf klein" type="submit">Speichern</button></div>
       </form>${personenListe()}</details>
   ${mitPos ? '' : uploadKlapp(a)}
@@ -718,7 +723,7 @@ async function zuAusfuehren(typ, key, planId, zielId){
     const mb = await W.gh('POST', `${repo}/git/blobs`, {content:JSON.stringify({art:'3d', von:key, nach:ziel.key, id, titel_nach:titelVon(ziel), titel_von:titelVon(halter), wer:ls.get('beta-name') || '', zeit:jetztIso()}), encoding:'utf-8'});
     const t = await W.gh('POST', `${repo}/git/trees`, {base_tree:c.tree.sha, tree:[{path:'zuordnen_upload/auftrag.json', mode:'100644', type:'blob', sha:mb.sha}]});
     const k = await W.gh('POST', `${repo}/git/commits`, {message:`3D zuordnen: ${key} → ${ziel.key}`, tree:t.sha, parents:[ref.object.sha]});
-    const zweig = `zuordnen/${key}-${jetztIso().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}`;
+    const zweig = ZW('zuordnen/') + `${key}-${jetztIso().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}`;
     await W.gh('POST', `${repo}/git/refs`, {ref:'refs/heads/' + zweig, sha:k.sha});
     toast('3D-Ansicht zieht um – etwa 1 Minute.');
     for (let i = 0; i < 45; i++) {
@@ -784,7 +789,7 @@ async function planAuftrag(key, auftragJson, dateien){
   tree.push({path:'plaene_upload/auftrag.json', mode:'100644', type:'blob', sha:mb.sha});
   const t = await W.gh('POST', `${repo}/git/trees`, {base_tree:c.tree.sha, tree});
   const k = await W.gh('POST', `${repo}/git/commits`, {message:`Pläne ${auftragJson.aktion === 'weg' ? 'entfernen' : 'veröffentlichen'}: ${key}`, tree:t.sha, parents:[ref.object.sha]});
-  await W.gh('POST', `${repo}/git/refs`, {ref:`refs/heads/plaene/${key}-${jetztIso().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}`, sha:k.sha});
+  await W.gh('POST', `${repo}/git/refs`, {ref:`refs/heads/${ZW('plaene/')}${key}-${jetztIso().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}`, sha:k.sha});
 }
 async function planWarten(key, fertig){
   for (let i = 0; i < 45; i++) {
@@ -1048,14 +1053,18 @@ const MODULE = [
   {k:'bearbeitungen', t:'3D: Bearbeitungen', d:'Bohrungen und Nuten beim Antippen eines Teils', stufen:[0,1]},
   {k:'cnc', t:'CNC-Check', d:'Befunde der CNC-Vorabkontrolle · Bearbeiten: prüfen lassen, quittieren', stufen:[0,1,2]},
   {k:'kunde', t:'Kundenlink', d:'3D-Link mit eigenem Passwort (Etappe 2)', stufen:[0,1,2]},
+  {k:'planung', t:'Planung', d:'Produktion und Montage · Ansehen: Programm der Werkstatt, erledigt melden · Bearbeiten: einplanen, Mitarbeiter, Abwesenheiten', stufen:[0,1,2]},
+  {k:'zeit', t:'Zeit', d:'Zeiterfassung · Ansehen: stempeln und Rapport der letzten 7 Tage · Bearbeiten: alles korrigieren, Übersicht', stufen:[0,1,2]},
+  {k:'adressen', t:'Adressen', d:'Kunden, Planer, Lieferanten · Ansehen: Kontakte sehen · Bearbeiten: erfassen, importieren, zuordnen', stufen:[0,1,2]},
+  {k:'kalkulation', t:'Kalkulation', d:'Vorkalkulation mit Standardbausteinen · Bearbeiten: kalkulieren, Bausteine und Ansätze pflegen', stufen:[0,1,2]},
   {k:'aufgaben', t:'Aufgaben', d:'To-do je Auftrag · Ansehen: sehen und eigene abhaken · Bearbeiten: erfassen, zuweisen, ändern', stufen:[0,1,2]},
   {k:'tickets', t:'Tickets', d:'Ansehen: melden und alle sehen · Bearbeiten: Status, Priorität, zuweisen', stufen:[0,1,2]},
   {k:'verwaltung', t:'Verwaltung', d:'Firma, Logo, Gruppen – nur Admin', stufen:[0,2], fix:true},
 ];
 const GRUPPEN_STANDARD = {      // Entscheid Mathias 30.11.: drei Gruppen
-  admin:{name:'Verwaltung / Admin', r:{uebersicht:1, auftraege:2, aufmass:2, '3d':2, bearbeitungen:1, cnc:2, kunde:2, aufgaben:2, tickets:2, verwaltung:2}},
-  projektleitung:{name:'Projektleitung / AVOR', r:{uebersicht:1, auftraege:2, aufmass:2, '3d':2, bearbeitungen:1, cnc:2, kunde:2, aufgaben:2, tickets:2, verwaltung:0}},
-  werkstatt:{name:'Werkstatt', r:{uebersicht:1, auftraege:1, aufmass:0, '3d':1, bearbeitungen:1, cnc:0, kunde:0, aufgaben:1, tickets:1, verwaltung:0}},
+  admin:{name:'Verwaltung / Admin', r:{uebersicht:1, auftraege:2, aufmass:2, '3d':2, bearbeitungen:1, cnc:2, kunde:2, aufgaben:2, planung:2, kalkulation:2, zeit:2, adressen:2, tickets:2, verwaltung:2}},
+  projektleitung:{name:'Projektleitung / AVOR', r:{uebersicht:1, auftraege:2, aufmass:2, '3d':2, bearbeitungen:1, cnc:2, kunde:2, aufgaben:2, planung:2, kalkulation:2, zeit:2, adressen:2, tickets:2, verwaltung:0}},
+  werkstatt:{name:'Werkstatt', r:{uebersicht:1, auftraege:1, aufmass:0, '3d':1, bearbeitungen:1, cnc:0, kunde:0, aufgaben:1, planung:1, kalkulation:0, zeit:1, adressen:1, tickets:1, verwaltung:0}},
 };
 let RECHTE = ls.json('beta-rechte', {v:1, zeit:'', gruppen:JSON.parse(JSON.stringify(GRUPPEN_STANDARD))});
 
@@ -1094,7 +1103,7 @@ function recht(m){
   if (!g) return m === 'uebersicht' ? 1 : 0;
   return rWert(ich.gruppe, g, m);
 }
-const SEITE_MODUL = {'':'uebersicht', auftraege:'auftraege', auftrag:'auftraege', aufmass:'aufmass', raum:'aufmass', cnc:'cnc', 'cnc-quitt':'cnc', aufgaben:'aufgaben', tickets:'tickets', verwaltung:'verwaltung'};
+const SEITE_MODUL = {'':'uebersicht', auftraege:'auftraege', auftrag:'auftraege', aufmass:'aufmass', raum:'aufmass', cnc:'cnc', 'cnc-quitt':'cnc', aufgaben:'aufgaben', planung:'planung', kalkulation:'kalkulation', zeit:'zeit', adressen:'adressen', tickets:'tickets', verwaltung:'verwaltung'};
 // Aktionen/Formulare, die etwas ändern → brauchen «Bearbeiten» im jeweiligen Modul
 const SCHREIB = {
   auftraege:['auftrag-neu','archiv','phase','foto-weg','pos-phase','pos-neu','pos-bearb','pos-weg','plan-weg'],
@@ -1164,7 +1173,7 @@ async function protLaden(weiter){
   try {
     if (!weiter) { PROT.eintraege = []; PROT.seite = 0; PROT.mehr = true; }
     const s = ++PROT.seite, neu = [];
-    const c = await W.gh('GET', `${repo}/commits?sha=kontrolle&per_page=100&page=${s}`);
+    const c = await W.gh('GET', `${repo}/commits?sha=${DBRANCH}&per_page=100&page=${s}`);
     for (const x of c || []) { const z = protZerlegen(x.commit.message);
       if (/: Auftragsliste$|Index$/.test(z.was)) continue;          // Begleit-Commits (Liste/Index) – die eigentliche Änderung steht daneben
       neu.push({zeit:x.commit.author.date, wer:z.wer, was:z.was, bereich:protBereich(z.was)}); }
@@ -1644,7 +1653,10 @@ function vGeraet(){
     <p class="klein matt" style="margin-top:0">Das Datum steht bei GitHub beim Schlüssel. 14 Tage vorher erscheint eine Warnung.</p>
     <details class="klein matt"><summary>Technische Angaben</summary>Speicherort: privates GitHub-Repo <code>${esc(s.repo)}</code>, Branch «kontrolle». Der Schlüssel liegt nur im Browser dieses Geräts.</details>
     <div class="kfuss"><button class="knopf klein leer" type="button" data-a="schluessel-weg">Freischaltung aufheben</button></div></div>
-    ${BETA_SEITE ? `<div class="karte abschnitt"><h3>Testumgebung</h3><p>Hier werden neue Funktionen mit den echten Daten getestet, bevor sie in die normale 3D-Werkstatt kommen. Was hier gespeichert wird (Aufmass, Tickets, Uploads), gilt auch dort.</p>
+    ${DEMO ? `<div class="karte abschnitt"><h3>Demo</h3><p>Vorführ-Umgebung mit erfundenen Daten (Musterschreinerei). Alles hier ist vom echten System getrennt (eigener Daten-Branch, eigener Speicher auf dem Gerät).</p>
+      <p class="klein matt">Bitte nur Test-Dateien hochladen – das Demo-Passwort ist bekannt.</p>
+      <div class="kfuss"><button class="knopf klein" type="button" data-a="beta-sync">Demo-Seite neu schreiben</button>${istAdmin() ? '<button class="knopf klein leer" type="button" data-a="demo-reset">Demo zurücksetzen</button>' : ''}</div>
+      <p class="klein matt">«Demo zurücksetzen» löscht alles, was in der Demo erfasst wurde, und legt die Musterdaten mit heutigem Datum neu an (vor einer Präsentation). Danach auf anderen Geräten einmal ab- und wieder anmelden.</p></div>` : BETA_SEITE ? `<div class="karte abschnitt"><h3>Testumgebung</h3><p>Hier werden neue Funktionen mit den echten Daten getestet, bevor sie in die normale 3D-Werkstatt kommen. Was hier gespeichert wird (Aufmass, Tickets, Uploads), gilt auch dort.</p>
       <p class="klein matt">Neue 3D-Ansichten erscheinen nach einem Upload automatisch. Wurde in der normalen 3D-Werkstatt hochgeladen: «Beta-Daten aktualisieren» und nach 1–2 Minuten neu laden.</p>
       <p class="klein matt">${ls.get('beta-sync-zeit') ? 'Zuletzt angestossen ' + esc(kurz(ls.get('beta-sync-zeit'))) + '.' : ''}</p>
       <div class="kfuss"><button class="knopf klein" type="button" data-a="beta-sync">Beta-Daten aktualisieren</button><a class="knopf klein leer" href="../3d/">Zur normalen 3D-Werkstatt</a></div></div>` : ''}${GTEST_KARTE()}`;
@@ -1665,9 +1677,11 @@ async function ausloesen(basis, praefix, text){
   const n = await W.gh('POST', repo + '/git/commits', {message:text, tree:c.tree.sha, parents:[b.object.sha]});
   await W.gh('POST', repo + '/git/refs', {ref:'refs/heads/' + praefix + new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15) + '-' + Math.random().toString(36).slice(2, 6), sha:n.sha});
 }
-async function betaSync(){ await ausloesen('beta', 'beta-sync/', 'Beta-Seite: Daten aus der Produktion übernehmen'); ls.set('beta-sync-zeit', jetztIso()); }
+async function betaSync(){
+  if (DEMO) { await ausloesen('beta', 'demo-sync/', 'Demo-Seite neu schreiben'); ls.set('beta-sync-zeit', jetztIso()); return; }   // Demo: nur die Demo-Seite, nie Produktionsdaten
+  await ausloesen('beta', 'beta-sync/', 'Beta-Seite: Daten aus der Produktion übernehmen'); ls.set('beta-sync-zeit', jetztIso()); }
 // Produktion (…/3d/): Branch sync/<zeit> (Baum von main) → Workflow «3D-Ansicht erzeugen», Job einrichten: Zugang, Logins, Rechte neu schreiben
-async function prodSync(){ await ausloesen('main', 'sync/', 'Produktion: Zugang und Benutzer veröffentlichen'); }
+async function prodSync(){ if (DEMO) return; await ausloesen('main', 'sync/', 'Produktion: Zugang und Benutzer veröffentlichen'); }
 
 // ====================================================================
 // Ereignisse
@@ -1713,7 +1727,7 @@ const AKTION = {
   'auftrag-neu'(){
     modal(`<h3>Neuer Auftrag</h3><form data-form="auftrag-neu"><div class="raster r2"><label class="feld"><span>Auftragsnummer</span><input name="nr" required inputmode="numeric" placeholder="26432"></label>
       <label class="feld"><span>Projektleitung *</span>${plFeld(ICH() && !ICH().not ? (ICH().kuerzel || ICH().name || '') : '')}</label></div>
-      <label class="feld"><span>Montagetermin</span><input type="date" name="mt"></label>
+      <label class="feld"><span>Montage-Start</span><input type="date" name="mt"></label>
       <label class="feld"><span>Objekt</span><input name="titel" placeholder="z. B. Küche Wohnung …"></label><label class="feld"><span>Kunde</span><input name="kunde"></label>${personenListe()}
       <div class="modal-fuss"><button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">Anlegen und öffnen</button></div></form>`);
   },
@@ -1815,9 +1829,23 @@ const AKTION = {
   'gruppe-neu'(){ modal(`<h3>Neue Gruppe</h3><form data-form="gruppe"><label class="feld"><span>Name</span><input name="name" required placeholder="z. B. Lernende"></label>
     <p class="klein matt">Die neue Gruppe startet ohne Zugriff. Danach die Rechte in der Tabelle setzen.</p>
     <div class="modal-fuss"><button type="button" class="knopf leer" data-a="zu">Abbrechen</button><button class="knopf" type="submit">Anlegen</button></div></form>`); },
+  async 'demo-reset'(){
+    if (!DEMO || !istAdmin()) return;
+    if (!repoBereit()) { toast('Zuerst das Gerät freischalten (Verwaltung → Gerät).'); return; }
+    if (!confirm('Demo zurücksetzen? Alles, was in der Demo erfasst wurde (Aufgaben, Aufmass, Uploads, Kundenwünsche), wird gelöscht und die Musterdaten neu angelegt.')) return;
+    try { await ausloesen('beta', 'demo-reset/', 'Demo zurücksetzen'); }
+    catch(e){ toast('Nicht gestartet: ' + e.message); return; }
+    // Kopien auf diesem Gerät löschen, sonst kämen die alten Demo-Daten beim nächsten Speichern zurück (nur Demo-Speicher, Präfix «demo:»)
+    const weg = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('demo:')) weg.push(k.slice(5)); }
+    weg.forEach(k => { try { localStorage.removeItem(k); } catch(e){} });
+    for (const n of ['raumaufmass', 'planaufmass', 'tueraufmass', 'cncpruefung']) try { indexedDB.deleteDatabase(n); } catch(e){}
+    try { await caches.delete('gh-etag-v1'); } catch(e){}
+    alert('Demo wird zurückgesetzt – in etwa 2 Minuten neu anmelden.');
+    location.replace(location.pathname);
+  },
   async 'beta-sync'(){
     if (!repoBereit()) { toast('Zuerst das Gerät freischalten (Verwaltung → Gerät).'); return; }
-    try { await betaSync(); toast('Beta-Daten werden übernommen – in 1–2 Minuten neu laden.'); if (aktuell().name === 'verwaltung') render(false); }
+    try { await betaSync(); toast(DEMO ? 'Demo-Seite wird neu geschrieben – in 1–2 Minuten neu laden.' : 'Beta-Daten werden übernommen – in 1–2 Minuten neu laden.'); if (aktuell().name === 'verwaltung') render(false); }
     catch(e){ toast('Aktualisieren fehlgeschlagen: ' + e.message); }
   },
   async 'geraet-test'(el){
@@ -1969,9 +1997,9 @@ window.BETA = {
   },
   // für Erweiterungsmodule
   erweitern(e){ for (const k of Object.keys(e)) { if (Array.isArray(ERW[k])) ERW[k].push(...[].concat(e[k])); else Object.assign(ERW[k], e[k]); } },
-  h: {$, $$, esc, ls, mz, zuKnopf:(t, k) => zuKnopf(t, k), toast, modal, modalZu, modalOffen, kurz, jetztIso, neueId, PFEIL, W:() => W, repoBereit, render:() => render(false), aktuell, auftrag, auftraege, seitenkopf,
-    kontrolleSchreiben, dateiSchreiben, fotoUrl, bildVerkleinern, keinRepoHinweis, personenListe, firma:() => FIRMA, logoVon, BETA_SEITE, ticketFormular,
-    recht, ich:ICH, personen, plName, istAdmin, posTitel},
+  h: {$, $$, esc, ls, mz, zuKnopf:(t, k) => zuKnopf(t, k), toast, modal, modalZu, modalOffen, plFeld:w => plFeld(w), nachFenster:() => { nachModal = true; }, kurz, jetztIso, neueId, PFEIL, W:() => W, repoBereit, render:() => render(false), aktuell, auftrag, auftraege, seitenkopf,
+    kontrolleSchreiben, dateiSchreiben, fotoUrl, bildVerkleinern, keinRepoHinweis, personenListe, firma:() => FIRMA, logoVon, BETA_SEITE, DEMO, ticketFormular,
+    recht, ich:ICH, personen, plName, istAdmin, posTitel, phase, pl, PHASEN, montage, betaSync:() => betaSync(), ausloesen:(b, p, t) => ausloesen(b, p, t), daten:k => ERW.daten[k]},
   stop(){
     uploadParken();
     removeEventListener('hashchange', route);
@@ -1982,6 +2010,6 @@ window.BETA = {
     if (location.hash.startsWith('#/')) history.replaceState(null, '', location.pathname + location.search);
   },
   zeichne,
-  async nachUpload(){ if (!repoBereit()) return; if (BETA_SEITE) { await betaSync(); toast('Erzeugt – die Beta-Seite übernimmt den neuen Stand.'); } else betaSync().catch(() => {}); },
+  async nachUpload(){ if (!repoBereit() || DEMO) return; if (BETA_SEITE) { await betaSync(); toast('Erzeugt – die Beta-Seite übernimmt den neuen Stand.'); } else betaSync().catch(() => {}); },
 };
 })();
