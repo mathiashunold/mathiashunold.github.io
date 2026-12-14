@@ -4,7 +4,7 @@
 // Produktion (…/3d/) und Beta-Testumgebung (…/3d-beta/) teilen sich den Speicher der Herkunft → getrennte Namen, jede löscht nur ihre alten Versionen
 const BETA_BEREICH = /\/3d-beta\/$/.test(self.registration.scope), DEMO_BEREICH = /\/3d-demo\/$/.test(self.registration.scope);   // Demo seit 12.12.
 const PRAEFIX = DEMO_BEREICH ? 'werkstatt-demo-' : BETA_BEREICH ? 'werkstatt-beta-' : 'werkstatt-';
-const CACHE = PRAEFIX + 'v-8d970df14c';
+const CACHE = PRAEFIX + 'v-71c9326a1f';
 const EIGENER = k => PRAEFIX !== 'werkstatt-' ? k.startsWith(PRAEFIX) : (k.startsWith('werkstatt-') && !k.startsWith('werkstatt-beta-') && !k.startsWith('werkstatt-demo-'));
 const KERN = ['./', 'index.html', 'planaufmass.html', 'tueren.html', 'glm.js', 'scanner.js', 'kontrolle.js', 'ar.js', 'beta.js', 'beta.css', 'beta-raum.js', 'beta-cnc.js', 'beta-aufgaben.js', 'beta-planung.js', 'beta-kunde.js', 'beta-kalkulation.js', 'beta-zeit.js', 'beta-adressen.js', 'beta-look.js', 'beta-look.css', 'gemeinsam.js', 'logo-hell.png', 'logo-dunkel.png', 'manifest.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'lib/pdf.min.js', 'lib/pdf.worker.min.js', 'lib/pdf-lib.min.js',
