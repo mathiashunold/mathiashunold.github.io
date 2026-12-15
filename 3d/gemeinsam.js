@@ -6,9 +6,7 @@
    Wird vor dem Seitenskript geladen: <script src="gemeinsam.js"></script> → window.GEMEINSAM. */
 (function(){
 'use strict';
-// Demo …/3d-demo/ (12.12.): eigener Daten-Branch «demo-kontrolle» (erfundene Daten Musterschreinerei)
-const DEMO = /\/3d-demo\//.test(location.pathname);
-const API = 'https://api.github.com', BRANCH = DEMO ? 'demo-kontrolle' : 'kontrolle', ETAG_CACHE = 'gh-etag-v1';
+const API = 'https://api.github.com', BRANCH = 'kontrolle', ETAG_CACHE = 'gh-etag-v1';
 const lese = k => { try { return localStorage.getItem(k); } catch(e){ return null; } };
 const token = () => lese('upload-schluessel'), repo = () => lese('planung-repo');
 // Protokoll (Beta): wer hat gespeichert
@@ -60,5 +58,5 @@ function mischeIndex(a, b){
   return {v: 1, auftraege: Object.values(m).sort((x, y) => String(y.zeit).localeCompare(String(x.zeit)))};
 }
 const cacheLeeren = () => { try { return caches.delete(ETAG_CACHE); } catch(e){ return Promise.resolve(); } };
-window.GEMEINSAM = {API, BRANCH, DEMO, token, repo, mitWer, gh, b64enc, b64dec, pfad, holeJson, schreibe, branchSicher, neuer, mischeIndex, cacheLeeren};
+window.GEMEINSAM = {API, BRANCH, token, repo, mitWer, gh, b64enc, b64dec, pfad, holeJson, schreibe, branchSicher, neuer, mischeIndex, cacheLeeren};
 })();

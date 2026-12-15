@@ -2,7 +2,6 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<script>/* Demo …/3d-demo/ (12.12.): eigener Speicher (localStorage, IndexedDB, Cache) – Demo-Daten mischen sich nie mit echten; Upload-Schlüssel und Hell/Dunkel geteilt */(function(){if(!/\/3d-demo\//.test(location.pathname)||Storage.prototype.__demo)return;var S=Storage.prototype,G={'upload-schluessel':1,'upload-schluessel-ablauf':1,'beta-thema':1},f=function(k){k=String(k);return G[k]?k:'demo:'+k},g=S.getItem,s=S.setItem,r=S.removeItem;S.__demo=1;S.getItem=function(k){return g.call(this,f(k))};S.setItem=function(k,v){return s.call(this,f(k),v)};S.removeItem=function(k){return r.call(this,f(k))};try{var I=IDBFactory.prototype,o=I.open,d=I.deleteDatabase;I.open=function(n,v){return v===undefined?o.call(this,'demo-'+n):o.call(this,'demo-'+n,v)};I.deleteDatabase=function(n){return d.call(this,'demo-'+n)}}catch(e){}try{var C=CacheStorage.prototype,co=C.open,cd=C.delete;C.open=function(n){return co.call(this,/^werkstatt/.test(n)?n:'demo-'+n)};C.delete=function(n){return cd.call(this,/^werkstatt/.test(n)?n:'demo-'+n)}}catch(e){}})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -226,7 +225,7 @@ html:has(#login:not([hidden])){background:var(--l-grund-html,#f5f3ef)} html[data
       <div class="card" id="upCard" hidden>
         <div class="drop" id="drop" tabindex="0" role="button" aria-describedby="dropHint">
           <strong>Dateien hierher ziehen oder antippen</strong>
-          <span id="dropHint">DWG und STK-Stückliste aus CAD+T – oder IFC (z. B. Archicad)</span>
+          <span id="dropHint">DWG und STK-Stückliste aus CAD+T</span>
         </div>
         <input type="file" id="fileIn" multiple hidden>
         <ul class="files" id="files"></ul>
@@ -290,8 +289,6 @@ html:has(#login:not([hidden])){background:var(--l-grund-html,#f5f3ef)} html[data
 'use strict';
 // ---------- Einstellungen ----------
 const API = 'https://api.github.com';
-// Demo …/3d-demo/ (12.12.): Daten im Branch demo-kontrolle, Auslöse-Branches mit «demo-», Code-Basis beta (dort liegt der Workflow demo.yml)
-const DEMO = /\/3d-demo\//.test(location.pathname), DBRANCH = DEMO ? 'demo-kontrolle' : 'kontrolle', ZW = p => (DEMO ? 'demo-' : '') + p, CODE_BASIS = DEMO ? 'beta' : 'main';
 const TEIL = 20 * 1024 * 1024;          // Grösse eines Upload-Teils (Git-Blob-Grenze ist 100 MB nach base64)
 const K_APP = 'app-pw', K_VIEW = 'ansicht-pw';
 
@@ -508,7 +505,7 @@ const holeKontrolle = p => GEMEINSAM.holeJson(p, {token: S.token, repo: S.repo})
 const UEB_PRO_AUFTRAG = true, UEB_ORDNER = 'uebersicht/a';
 const uebDatei = nr => UEB_ORDNER + '/' + encodeURIComponent(nr) + '.json';
 async function uebOrdnerLaden(){
-  const liste = await GEMEINSAM.gh('GET', '/repos/' + S.repo + '/contents/' + UEB_ORDNER + '?ref=' + DBRANCH + '&_=' + Date.now(), null, S.token);
+  const liste = await GEMEINSAM.gh('GET', '/repos/' + S.repo + '/contents/' + UEB_ORDNER + '?ref=kontrolle&_=' + Date.now(), null, S.token);
   if (!Array.isArray(liste)) return;
   let shas = {}; try { shas = JSON.parse(load('uebersicht-sha') || '{}'); } catch(e){}
   const neu = liste.filter(x => x.type === 'file' && x.name.endsWith('.json') && shas[x.name] !== x.sha);
@@ -521,7 +518,7 @@ async function uebAuftragSpeichern(nr){
   const p = uebDatei(nr), f = await holeKontrolle(p);
   const m = uebMischen({v: 1, auftraege: f.d ? {[nr]: f.d} : {}}, {v: 1, auftraege: {[nr]: ueb.auftraege[nr]}}).auftraege[nr];
   ueb.auftraege[nr] = m; uebLokal();
-  await gh('PUT', '/repos/' + S.repo + '/contents/' + p, {message: 'Übersicht: Auftrag ' + nr, content: b64utf8(JSON.stringify(m, null, 1)), branch: DBRANCH, ...(f.sha ? {sha: f.sha} : {})});
+  await gh('PUT', '/repos/' + S.repo + '/contents/' + p, {message: 'Übersicht: Auftrag ' + nr, content: b64utf8(JSON.stringify(m, null, 1)), branch: 'kontrolle', ...(f.sha ? {sha: f.sha} : {})});
 }
 async function ladeUeb(){
   try { const enc = await fetchJSON('archiv.json'), j = enc ? JSON.parse(await decrypt(enc, S.ansichtPw)) : {}; archivPages = (j.archiv || []).map(String); produktionPages = Array.isArray(j.produktion) ? j.produktion.map(String) : null; } catch(e){ archivPages = []; produktionPages = null; }
@@ -541,15 +538,15 @@ async function speichereUeb(nr, aend, archivNeu){
     try {
       if (UEB_PRO_AUFTRAG) { await uebAuftragSpeichern(nr); break; }
       const f = await holeKontrolle(UEB); ueb = uebMischen(f.d, ueb); uebLokal();
-      await gh('PUT', '/repos/' + S.repo + '/contents/' + UEB, {message: 'Übersicht: Auftrag ' + nr, content: b64utf8(JSON.stringify(ueb, null, 1)), branch: DBRANCH, ...(f.sha ? {sha: f.sha} : {})});
+      await gh('PUT', '/repos/' + S.repo + '/contents/' + UEB, {message: 'Übersicht: Auftrag ' + nr, content: b64utf8(JSON.stringify(ueb, null, 1)), branch: 'kontrolle', ...(f.sha ? {sha: f.sha} : {})});
       break;
     } catch(e){ if (v === 3) { toast('Speichern im Repo fehlgeschlagen: ' + e.message); return; } await sleep(1500 * (v + 1)); }
   }
   if (archivNeu) {
     try {   // leerer Commit (Baum von main) auf uebersicht/<zeit> → Workflow schreibt 3d/archiv.json für die Werkstatt
-      const repo = '/repos/' + S.repo, main = await gh('GET', repo + '/git/ref/heads/' + CODE_BASIS), mc = await gh('GET', repo + '/git/commits/' + main.object.sha);
+      const repo = '/repos/' + S.repo, main = await gh('GET', repo + '/git/ref/heads/main'), mc = await gh('GET', repo + '/git/commits/' + main.object.sha);
       const c = await gh('POST', repo + '/git/commits', {message: 'Übersicht: Archiv aktualisiert (' + nr + ')', tree: mc.tree.sha, parents: [main.object.sha]});
-      await gh('POST', repo + '/git/refs', {ref: 'refs/heads/' + ZW('uebersicht/') + new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15) + '-' + nr, sha: c.sha});
+      await gh('POST', repo + '/git/refs', {ref: 'refs/heads/uebersicht/' + new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15) + '-' + nr, sha: c.sha});
       toast('Gespeichert – die Werkstatt sieht die Änderung in 1–2 Minuten.');
     } catch(e){ toast('Archiv gespeichert, Werkstatt-Liste nicht aktualisiert: ' + e.message); }
   }
@@ -713,9 +710,7 @@ $('#keyDel').addEventListener('click', () => {
 });
 
 // ---------- Dateien wählen ----------
-let F = {dwg:null, stk:null, ifc:null};
-// IFC (14.12., Wunsch Mathias: Archicad kann keine STK): IFC allein genügt; gerechnet mit dem Code von «beta» (nur Beta und Demo bieten IFC an)
-const IFC_BASIS = (DEMO || /\/3d-beta\//.test(location.pathname)) ? 'beta' : 'main';
+let F = {dwg:null, stk:null};
 // Erkennung am Inhalt, nicht an der Endung (CAD+T-Export heisst je nach Einstellung .stk oder .txt;
 // Android graut unbekannte Endungen im Auswahlfenster aus → deshalb auch kein accept-Filter)
 async function art(f){
@@ -724,15 +719,13 @@ async function art(f){
     const txt = new TextDecoder('windows-1252').decode(kopf);
     if (/^AC10\d\d/.test(txt)) return 'dwg';                                  // AutoCAD-Zeichnung
     if (/^\s*\{1[\d.]*\}\{[^}]+\}/.test(txt) && /i:class|posnr|key/.test(txt)) return 'stk';   // CAD+T-Stückliste
-    if (/^ISO-10303-21;/.test(txt) && /IFC/i.test(txt)) return 'ifc';                     // IFC (Archicad u. a.)
   } catch(e){}
-  const m = f.name.toLowerCase().match(/\.(dwg|stk|ifc)$/); return m ? m[1] : null;
+  const m = f.name.toLowerCase().match(/\.(dwg|stk)$/); return m ? m[1] : null;
 }
 async function nimmDateien(list){
   const unbekannt = [];
   for (const f of Array.from(list)) { const a = await art(f); if (a) F[a] = f; else unbekannt.push(f.name); }
-  if (unbekannt.length) toast('Nicht erkannt (keine DWG, STK-Stückliste oder IFC): ' + unbekannt.join(', '));
-  if (F.ifc && !$('#fTitel').value) { $('#fTitel').value = F.ifc.name.replace(/\.ifc$/i, '').replace(/_/g, ' ').trim(); pruefeBereit(); }
+  if (unbekannt.length) toast('Nicht erkannt (keine DWG oder STK-Stückliste): ' + unbekannt.join(', '));
   if (F.stk && !$('#fTitel').value) { $('#fTitel').value = F.stk.name.replace(/\.(stk|txt)$/i, '').replace(/^\d+[_ ]*/, '').replace(/_/g, ' ').trim(); pruefeBereit(); }
   zeichneDateien();
 }
@@ -740,11 +733,10 @@ function zeichneDateien(){
   const row = (a, label, opt) => F[a]
     ? `<li><span class="k">${label}</span><span class="n">${esc(F[a].name)}</span><span class="s">${fmtMB(F[a].size)}</span><button class="x" type="button" data-rm="${a}" aria-label="${label} entfernen">×</button></li>`
     : `<li class="miss"><span class="k">${label}</span><span class="n">${opt ? 'optional – für Massivholz, KVL, Granit' : 'fehlt noch'}</span></li>`;
-  $('#files').innerHTML = F.ifc ? row('ifc', 'IFC') + '<li class="miss"><span class="k"></span><span class="n">Gebäude aus IFC – DWG und STK nicht nötig</span></li>'
-    : row('dwg', 'DWG') + row('stk', 'STK');
+  $('#files').innerHTML = row('dwg', 'DWG') + row('stk', 'STK');
   pruefeBereit();
 }
-function pruefeBereit(){ $('#upBtn').disabled = !((F.ifc || (F.dwg && F.stk)) && $('#fNr').value.trim() && $('#fTitel').value.trim()) || laeuft; }
+function pruefeBereit(){ $('#upBtn').disabled = !(F.dwg && F.stk && $('#fNr').value.trim() && $('#fTitel').value.trim()) || laeuft; }
 ['#fNr', '#fTitel', '#fKunde'].forEach(s => $(s).addEventListener('input', pruefeBereit));
 $('#files').addEventListener('click', ev => { const b = ev.target.closest('[data-rm]'); if (b) { F[b.dataset.rm] = null; zeichneDateien(); } });
 const drop = $('#drop');
@@ -782,8 +774,7 @@ $('#upBtn').addEventListener('click', async () => {
   const repo = '/repos/' + S.repo;
   try {
     // 1. Dateien in Teilen als Git-Blobs hochladen
-    const mitIfc = !!F.ifc;
-    const dateien = (mitIfc ? ['ifc'] : ['dwg', 'stk']).filter(a => F[a]).map(a => ({art:a, f:F[a]}));
+    const dateien = ['dwg', 'stk'].filter(a => F[a]).map(a => ({art:a, f:F[a]}));
     const gesamt = dateien.reduce((s, d) => s + d.f.size, 0); let fertig = 0;
     const tree = [], manifest = [];
     for (const d of dateien) {
@@ -805,14 +796,14 @@ $('#upBtn').addEventListener('click', async () => {
     const auftrag = {auftrag:$('#fNr').value.trim(), nr, titel:$('#fTitel').value.trim(), kunde:$('#fKunde').value.trim(), dateien:manifest, hochgeladen:new Date().toISOString()};
     const mb = await gh('POST', repo + '/git/blobs', {content:JSON.stringify(auftrag, null, 2), encoding:'utf-8'});
     tree.push({path:'upload/auftrag.json', mode:'100644', type:'blob', sha:mb.sha});
-    const main = await gh('GET', repo + '/git/ref/heads/' + (mitIfc ? IFC_BASIS : CODE_BASIS));
+    const main = await gh('GET', repo + '/git/ref/heads/main');
     const mc = await gh('GET', repo + '/git/commits/' + main.object.sha);
     const t = await gh('POST', repo + '/git/trees', {base_tree:mc.tree.sha, tree});
     const c = await gh('POST', repo + '/git/commits', {message:`Upload ${nr}: ${auftrag.titel}`, tree:t.sha, parents:[main.object.sha]});
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-    const branch = ZW('upload/') + `${nr}-${stamp}`;
+    const branch = `upload/${nr}-${stamp}`;
     await gh('POST', repo + '/git/refs', {ref:'refs/heads/' + branch, sha:c.sha});
-    F = {dwg:null, stk:null, ifc:null}; zeichneDateien();
+    F = {dwg:null, stk:null}; zeichneDateien();
     // 3. Auf den Lauf warten
     await verfolge(branch, auftrag);
   } catch(e) {
@@ -864,8 +855,8 @@ async function ladeRuns(){
     const r = await gh('GET', '/repos/' + S.repo + '/actions/runs?per_page=20&event=push');
     const grenze = Date.now() - 24 * 3600000; const neu = [];
     for (const w of r.workflow_runs || []) {
-      if (!String(w.head_branch).startsWith(ZW('upload/')) || new Date(w.created_at) < grenze) continue;
-      const nr = w.head_branch.slice(ZW('upload/').length).replace(/-\d{8}-\d{6}$/, '');
+      if (!String(w.head_branch).startsWith('upload/') || new Date(w.created_at) < grenze) continue;
+      const nr = w.head_branch.slice(7).replace(/-\d{8}-\d{6}$/, '');
       if (neu.some(x => x.nr === nr)) continue;           // nur der neueste Lauf je Auftrag
       neu.push({nr, titel:(w.display_title || '').replace(/^Upload [^:]*:\s*/, ''), status:w.status, conclusion:w.conclusion, start:w.created_at, url:w.html_url});
     }
@@ -904,7 +895,6 @@ const WERKSTATT = {
   $('#lThema').onclick = () => { const d = document.documentElement.dataset.lthema !== 'dunkel'; if (d) document.documentElement.dataset.lthema = 'dunkel'; else delete document.documentElement.dataset.lthema; try { localStorage.setItem('beta-thema', d ? 'dunkel' : 'hell'); } catch(e){} setz(); };
 })();
 if (/\/3d-beta\//.test(location.pathname)) { const b = document.querySelector('#login .brand'); if (b) b.textContent += ' · Testumgebung (Beta)'; document.title = '3D-Werkstatt Beta'; }
-if (DEMO) { const b = document.querySelector('#login .brand'); if (b) b.textContent += ' · Demo'; document.title = '3D-Werkstatt Demo'; }
 zeichneDateien();
 start();
 })();

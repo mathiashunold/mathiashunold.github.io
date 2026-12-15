@@ -2,7 +2,6 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<script>/* Demo …/3d-demo/ (12.12.): eigener Speicher (localStorage, IndexedDB, Cache) – Demo-Daten mischen sich nie mit echten; Upload-Schlüssel und Hell/Dunkel geteilt */(function(){if(!/\/3d-demo\//.test(location.pathname)||Storage.prototype.__demo)return;var S=Storage.prototype,G={'upload-schluessel':1,'upload-schluessel-ablauf':1,'beta-thema':1},f=function(k){k=String(k);return G[k]?k:'demo:'+k},g=S.getItem,s=S.setItem,r=S.removeItem;S.__demo=1;S.getItem=function(k){return g.call(this,f(k))};S.setItem=function(k,v){return s.call(this,f(k),v)};S.removeItem=function(k){return r.call(this,f(k))};try{var I=IDBFactory.prototype,o=I.open,d=I.deleteDatabase;I.open=function(n,v){return v===undefined?o.call(this,'demo-'+n):o.call(this,'demo-'+n,v)};I.deleteDatabase=function(n){return d.call(this,'demo-'+n)}}catch(e){}try{var C=CacheStorage.prototype,co=C.open,cd=C.delete;C.open=function(n){return co.call(this,/^werkstatt/.test(n)?n:'demo-'+n)};C.delete=function(n){return cd.call(this,/^werkstatt/.test(n)?n:'demo-'+n)}}catch(e){}})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#1C5FD1">

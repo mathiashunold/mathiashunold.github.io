@@ -10,7 +10,7 @@
 (function(){
 'use strict';
 const TOL_GRUEN = 2, TOL_ORANGE = 5;
-const BRANCH = /\/3d-demo\//.test(location.pathname) ? 'demo-kontrolle' : 'kontrolle', API = 'https://api.github.com';
+const BRANCH = 'kontrolle', API = 'https://api.github.com';
 // Bosch GLM 50 C: BLE-Dienst und Merkmal (Bosch-Messgeräte-Protokoll), Befehl «automatisch senden» einschalten
 const GLM_SVC = '02a6c0d0-0451-4000-b000-fb3210111989', GLM_CHR = '02a6c0d1-0451-4000-b000-fb3210111989';
 const GLM_AUTO = new Uint8Array([0xC0, 0x55, 0x02, 0x01, 0x00, 0x1A]);

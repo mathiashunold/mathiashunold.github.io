@@ -187,18 +187,6 @@ async function absenden(f){
   await speichern(`Aufgabe ${t.nr}: ${alt ? 'geändert' : 'neu'} – ${t.titel}`);
 }
 
-// Für beta-kunde.js (Demo, gleiches Gerät): Aufgaben aus Kundenrückmeldungen anlegen – nur neue IDs
-window.BETA.aufgabenNeu = async (liste, nachricht) => {
-  const neu = liste.filter(t => !AUFG.aufgaben[t.id]); if (!neu.length) return;
-  neu.forEach(t => { AUFG.aufgaben[t.id] = t; }); ls.set('beta-aufgaben', JSON.stringify(AUFG)); H.render();
-  await speichern(nachricht);
-};
-// Für beta-kunde.js: Wunsch im Kunden-Fenster erledigt/offen → zugehörige Aufgabe «k<id>» mitziehen
-window.BETA.aufgabeKunde = async (wunschId, erledigt) => {
-  const t = AUFG.aufgaben['k' + wunschId]; if (!t || !!t.erledigt === !!erledigt) return;
-  t.erledigt = erledigt ? {zeit:jetztIso(), von:ichName()} : null; t.zeit = jetztIso();
-  await speichern(`Aufgabe ${t.nr}: ${erledigt ? 'erledigt' : 'wieder offen'} (Kundenwunsch) – ${t.titel}`);
-};
 B.erweitern({
   seiten:{aufgaben:seiteAufgaben},
   nav:[['aufgaben', 'Aufgaben', 'auftraege', () => { const ich = ichName(); return offen().filter(t => faelligJetzt(t) && (!ich || istMeine(t, ich))).length; }]],
@@ -222,8 +210,6 @@ B.erweitern({
       if (el.dataset.zu) modalZu();
       toast(t.erledigt ? `Erledigt: ${t.titel}` : `Wieder offen: ${t.titel}`);
       H.render(); await speichern(`Aufgabe ${t.nr}: ${t.erledigt ? 'erledigt' : 'wieder offen'} – ${t.titel}`);
-      // Kundenwunsch (12.12., Wunsch Mathias): abhaken = Wunsch beim Kunden «erledigt», wieder offen = «eingegangen»
-      if (t.kunde && t.kunde.wunsch && window.BETA.kunde) window.BETA.kunde.wunschStatus(t.kunde.schluessel, t.kunde.wunsch, t.erledigt ? 'erledigt' : 'offen').catch(e => toast('Kundenwunsch nicht nachgeführt: ' + e.message));
     },
     async 'af-weg'(el){
       const t = AUFG.aufgaben[el.dataset.id]; if (!t || !confirm(`Aufgabe «${t.titel}» löschen?`)) return;
