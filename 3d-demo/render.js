@@ -151,7 +151,17 @@
   // Grafikkarte überlastet (18.12., Meldung Mathias «wenn er anfängt zu rechnen, verschwindet das 3D» – weisses Bild): Kontextverlust erkennen,
   // mit weniger Last neu starten (Stufe 1/2: kleinere Kacheln, weniger Lichtsprünge, kleiner rechnen), danach Hinweis auf «Hochqualität».
   let STUFE = 0;
-  async function starten(V, stufe){
+  // Absturz (18.12., Mathias: «Durchgänge null und Browser stürzt ab», Intel Iris Xe/D3D11): vor der Lichtberechnung Merker setzen, nach 3 Durchgängen löschen.
+  // Bleibt er stehen (Browser abgestürzt) oder ist es Intel-Grafik über Direct3D → direkt Schnellbild; Knopf «Lichtberechnung trotzdem versuchen».
+  const PT_MERK = 'render-pt-start';
+  function nurSchnell(rd){
+    try { if (localStorage.getItem(PT_MERK)){ localStorage.setItem('render-pt-absturz', '1'); localStorage.removeItem(PT_MERK); }   // gemerkt, bis es einmal klappt
+          if (localStorage.getItem('render-pt-absturz')) return 'absturz'; } catch(e){}
+    try { const gl = rd.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'), g = String(x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+      if (/intel/i.test(g) && /direct3d|d3d/i.test(g)) return 'intel'; } catch(e){}
+    return '';
+  }
+  async function starten(V, stufe, erzwingen){
     stoppen(); STUFE = stufe || 0;
     const T = PT.THREE, [w0, h0] = groesse(V, el('format').value), f = [1, 0.75, 0.5][STUFE], w = Math.round(w0 * f), h = Math.round(h0 * f);
     el('hinweis').textContent = 'Modell wird vorbereitet …'; el('hinweis').hidden = false; el('speichern').disabled = true;
@@ -164,11 +174,14 @@
     cam.position.set(vc.position.x, vc.position.y, vc.position.z); cam.quaternion.set(vc.quaternion.x, vc.quaternion.y, vc.quaternion.z, vc.quaternion.w);
     if (vc.view && vc.view.enabled){ const vw = vc.view; cam.setViewOffset(w, h, vw.offsetX * w / vw.fullWidth, vw.offsetY * h / vw.fullHeight, w, h); }   // gleicher Ausschnitt wie im 3D
     cam.updateMatrixWorld();
+    grafikInfo(rd);
+    const grund = erzwingen ? '' : nurSchnell(rd);
+    if (grund){ const L = lauf = {rd, pt:null, aus:false, t0:performance.now(), grund}; return schnellbild(V, L, sc, cam); }
+    try { localStorage.setItem(PT_MERK, String(Date.now())); } catch(e){}
     const pt = new PT.WebGLPathTracer(rd);
     const kach = touchKachel() + STUFE * 2; pt.tiles.set(kach, kach); pt.bounces = [6, 4, 3][STUFE]; pt.filterGlossyFactor = 0.5; pt.minSamples = 1; pt.renderDelay = 0; pt.fadeDuration = 0;
-    const L = lauf = {rd, pt, aus:false, t0:performance.now()};
+    const L = lauf = {rd, pt, aus:false, t0:performance.now(), erzwingen};
     cv.addEventListener('webglcontextlost', ev => { ev.preventDefault(); L.verloren = true; });
-    grafikInfo(rd);
     el('hinweis').textContent = 'Lichtwege werden berechnet …';
     el('balken').style.width = '15%'; await new Promise(r=>setTimeout(r, 60));   // Meldung zeigen, dann rechnen (synchron, ohne Worker: einige Sekunden)
     pt.setScene(sc, cam); el('balken').style.width = '30%';
@@ -180,6 +193,7 @@
       if (L.verloren || rd.getContext().isContextLost()) return verloren(V, L);
       pt.renderSample();
       const n = Math.floor(pt.samples), s = Math.round((performance.now() - L.t0) / 1000);
+      if (n >= 3 && !L.ok){ L.ok = true; try { localStorage.removeItem(PT_MERK); localStorage.removeItem('render-pt-absturz'); } catch(e){} }
       if (!L.geprueft && n >= 8){ L.geprueft = true; if (istWeiss(rd)) return schnellbild(V, L, sc, cam); }
       el('stand').textContent = `Durchgänge ${n} · ${s} s` + (n >= ZIEL ? ' · fertig' : '');
       el('balken').style.width = (30 + Math.min(70, n / ZIEL * 70)) + '%';
@@ -197,8 +211,9 @@
     } catch(e){ return false; }
   }
   function schnellbild(V, L, sc, cam){
-    const T = PT.THREE, rd = L.rd; L.aus = true; cancelAnimationFrame(L.raf); try { L.pt.dispose(); } catch(e){}
-    const h = el('hinweis'); h.hidden = false; h.textContent = 'Diese Grafikkarte kann die Lichtberechnung nicht – es wird ein Schnellbild gerechnet …';
+    const T = PT.THREE, rd = L.rd; L.aus = true; cancelAnimationFrame(L.raf); try { L.pt && L.pt.dispose(); } catch(e){}
+    try { localStorage.removeItem(PT_MERK); } catch(e){}
+    const h = el('hinweis'); h.hidden = false; h.textContent = (L.grund === 'absturz' ? 'Beim letzten Mal ist der Browser bei der Lichtberechnung abgestürzt' : 'Diese Grafikkarte kann die Lichtberechnung nicht') + ' – es wird ein Schnellbild gerechnet …';
     setTimeout(() => {
       try {
         const box = sc.userData.box, mi = box.getCenter(new T.Vector3()), gr = box.getSize(new T.Vector3()), r = Math.max(gr.x, gr.y, gr.z);
@@ -213,6 +228,10 @@
         rd.render(sc, cam);
         h.hidden = true; el('speichern').disabled = false;
         el('stand').textContent = 'Schnellbild (ohne Lichtberechnung) – für beste Qualität «Hochqualität …» verwenden'; el('balken').style.width = '100%';
+        if (L.grund){ const b = document.createElement('button'); b.type = 'button'; b.dataset.rd = 'pttrotzdem'; b.textContent = 'Lichtberechnung trotzdem versuchen';
+          b.style.cssText = 'margin-left:8px;font:inherit;font-size:12px;padding:2px 8px;cursor:pointer';
+          b.onclick = () => { if (confirm('Auf diesem Gerät kann der Browser dabei abstürzen. Trotzdem versuchen?')) starten(V, 0, true).catch(e => { h.hidden = false; h.textContent = 'Fehler: ' + e.message; }); };
+          el('stand').appendChild(b); }
       } catch(e){ h.textContent = 'Auch das Schnellbild ging nicht (' + e.message + '). Bitte «Hochqualität …» verwenden.'; }
     }, 50);
   }
@@ -220,7 +239,7 @@
     L.aus = true; cancelAnimationFrame(L.raf);
     const h = el('hinweis'); h.hidden = false; el('speichern').disabled = true;
     if (STUFE < 2){ h.textContent = 'Die Grafikkarte hat das Rechnen abgebrochen (zu viel Last). Neustart mit weniger Last …';
-      setTimeout(() => { if (ov) starten(V, STUFE + 1).catch(e => { h.textContent = 'Fehler: ' + e.message; }); }, 1200); return; }
+      setTimeout(() => { if (ov) starten(V, STUFE + 1, L.erzwingen).catch(e => { h.textContent = 'Fehler: ' + e.message; }); }, 1200); return; }
     h.textContent = 'Dieses Gerät schafft das Rendering im Browser nicht. Bitte «Hochqualität …» verwenden – das rechnet der Server.';
   }
   function grafikInfo(rd){
@@ -232,6 +251,7 @@
   function touchKachel(){ return matchMedia('(pointer: coarse)').matches ? 3 : 2; }
   function stoppen(){
     if (!lauf) return; lauf.aus = true; cancelAnimationFrame(lauf.raf);
+    try { localStorage.removeItem(PT_MERK); } catch(e){}   // normal beendet (Schliessen/Neu) = kein Absturz
     try { lauf.pt.dispose(); } catch(e){} try { lauf.rd.dispose(); lauf.rd.forceContextLoss(); } catch(e){}
     if (lauf.rd.domElement.parentNode) lauf.rd.domElement.remove(); lauf = null;
   }
