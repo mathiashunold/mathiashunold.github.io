@@ -21,6 +21,15 @@
 #rdov .rd-fuss{display:flex;gap:12px;align-items:center;padding:8px 12px;background:#24211e;border-top:1px solid #3a352f;font-size:13px;color:#cfc7bc;flex-wrap:wrap}
 #rdov .rd-balken{flex:1;min-width:120px;height:6px;background:#3a352f}
 #rdov .rd-balken i{display:block;height:100%;width:0;background:#8E7861;transition:width .3s}
+#rdov [hidden]{display:none!important}
+#rdov .rd-panel{position:absolute;right:12px;top:64px;z-index:5;width:min(420px,calc(100% - 24px));max-height:calc(100% - 140px);overflow:auto;background:#24211e;border:1px solid #5a5148;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+#rdov .rd-panel h3{margin:0 0 8px;font:600 15px Khand,Roboto,sans-serif;letter-spacing:.04em;text-transform:uppercase}
+#rdov .rd-panel p{margin:6px 0;color:#cfc7bc;font-size:13px}
+#rdov .rd-bilder{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:8px}
+#rdov .rd-bild{background:#1b1917;border:1px solid #3a352f;padding:0;min-height:0;cursor:pointer;color:#cfc7bc;font-size:11px;text-align:left}
+#rdov .rd-bild img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;background:#3a352f}
+#rdov .rd-bild span{display:block;padding:4px 6px}
+#rdov .rd-zeile{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
 #rdov .rd-hinweis{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;pointer-events:none}`;
 
   // ---------- Holz: Bild mit Maserung (x = Laufrichtung, 1 Bild = 1,0 m × 0,5 m), je Farbe einmal ----------
@@ -125,8 +134,11 @@
       <select data-rd="format" aria-label="Bildformat">${Object.entries(FORMATE).map(([k, t])=>`<option value="${k}">${t}</option>`).join('')}</select>
       <button data-rd="neu" type="button">Neu rechnen</button>
       <button data-rd="speichern" class="haupt" type="button" disabled>Bild speichern</button>
+      <button data-rd="hq" type="button" hidden title="Bild in bester Qualität auf dem Server rechnen (Blender)">Hochqualität …</button>
+      <button data-rd="bilder" type="button" hidden>Bilder</button>
       <button data-rd="zu" type="button" aria-label="Rendering schliessen">Schliessen</button></div>
-      <div class="rd-buehne" style="position:relative"><div class="rd-hinweis" data-rd="hinweis">Rendering wird vorbereitet …</div></div>
+      <div class="rd-buehne" style="position:relative"><div class="rd-hinweis" data-rd="hinweis">Rendering wird vorbereitet …</div>
+        <div class="rd-panel" data-rd="panel" hidden></div></div>
       <div class="rd-fuss"><span data-rd="stand">–</span><span class="rd-balken"><i data-rd="balken"></i></span>
       <span>Ansicht vorher im 3D einrichten (drehen, Teile ausblenden). Je länger, desto ruhiger das Bild.</span></div>`;
     document.body.appendChild(ov);
@@ -178,7 +190,7 @@
     lauf.rd.domElement.toBlob(b => { if (!b) return; const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click();
       setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 2000); }, 'image/png');
   }
-  function schliessen(V){ stoppen(); if (ov){ ov.remove(); ov = null; } V.setPause(false); }
+  function schliessen(V){ clearTimeout(warteT); stoppen(); if (ov){ ov.remove(); ov = null; } V.setPause(false); }
 
   async function oeffnen(V){
     if (ov) return;
@@ -187,8 +199,123 @@
     el('neu').onclick = () => starten(V).catch(fehler);
     el('format').onchange = () => starten(V).catch(fehler);
     el('speichern').onclick = () => speichern(V);
+    el('hq').hidden = !freigeschaltet(); el('hq').onclick = () => hqPanel(V);
+    el('bilder').onclick = () => bilderPanel();
+    bilderKnopf();
     const fehler = e => { console.error(e); if (ov){ el('hinweis').hidden = false; el('hinweis').textContent = 'Das Rendering ist auf diesem Gerät nicht möglich (' + (e && e.message || e) + ').'; } };
     try { if (!PT) PT = await import(new URL(LIB, document.baseURI).href); await starten(V); } catch(e){ fehler(e); }
+  }
+  // ---------- Hochqualität: Blender auf dem Server (18.12., Wunsch Mathias «Blender einbauen») ----------
+  // Szene (sichtbare Teile mit Echt-Farben, Holzart, Beize, Glanzgrad, Kamera) gzip → Branch render/<schlüssel>-<zeit> (Demo: demo-render/…, Baum von beta)
+  // → Workflow «Rendering (Blender)» → ./renders.json + ./renders/<id>.json (PNG) neben dieser 3D-Ansicht, verschlüsselt mit dem Werkstatt-Passwort.
+  const ORT = (location.pathname.match(/\/(3d(?:-beta|-demo)?)\/([^/]+)\/?/) || []);
+  const BEREICH = ORT[1] || '', ORDNER = ORT[2] || '', DEMO = BEREICH === '3d-demo';
+  const ls = k => { try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } };
+  const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch(e){} };
+  const freigeschaltet = () => !!(ls('upload-schluessel') && ls('planung-repo') && BEREICH && ORDNER);
+  const LAUF_KEY = 'render-laeuft-' + ORDNER;
+  async function entschl(P){
+    const u8 = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(ls('ansicht-pw')), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({name:'PBKDF2', salt:u8(P.s), iterations:P.n, hash:'SHA-256'}, base, {name:'AES-GCM', length:256}, false, ['decrypt']);
+    const packed = await crypto.subtle.decrypt({name:'AES-GCM', iv:u8(P.i)}, key, u8(P.c));
+    return new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+  }
+  async function bilderListe(){
+    try { const r = await fetch('renders.json?t=' + Date.now(), {cache:'no-store'}); if (!r.ok) return [];
+      return JSON.parse(new TextDecoder().decode(await entschl(await r.json()))) || []; } catch(e){ return []; }
+  }
+  function szeneJson(V, w, h){
+    const T = V.THREE, v = new T.Vector3(), teile = [];
+    for (const t of V.renderTeile()){
+      const pos = t.g.attributes.position, P = [];
+      for (const g of [t.g, t.gm]) if (g && g.index) for (let k = 0; k < g.index.count; k++){ const j = g.index.getX(k);
+        v.set(pos.getX(j), pos.getY(j), pos.getZ(j)).applyMatrix4(t.M); P.push(Math.round(v.x * 10000), Math.round(v.y * 10000), Math.round(v.z * 10000)); }
+      if (!P.length) continue;
+      const L = t.lauf && t.lauf.ax ? {ax:t.lauf.ax.toArray(), u:t.lauf.u.toArray(), v:t.lauf.v.toArray()} : null;
+      teile.push({i:t.i, k:t.k, farbe:t.farbe, holz:!!t.holz, hart:t.hart || '', beize:t.beize || '', glas:!!t.glas, glanz:t.glanz || '', lauf:L, P});
+    }
+    const c = V.camera, vw = c.view && c.view.enabled ? c.view : null;
+    return JSON.stringify({v:1, w, h, cam:{pos:c.position.toArray(), q:c.quaternion.toArray(), fov:c.fov, offY: vw ? vw.offsetY / vw.fullHeight : 0}, teile});
+  }
+  async function gzip(text){ return new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); }
+  function b64(u8){ let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+  async function gh(pfad, opt){
+    const r = await fetch('https://api.github.com/repos/' + ls('planung-repo') + pfad, Object.assign({}, opt, {headers:{Authorization:'Bearer ' + ls('upload-schluessel'), Accept:'application/vnd.github+json', 'Content-Type':'application/json'}}));
+    if (!r.ok) throw new Error('GitHub ' + r.status + ' bei ' + pfad.split('?')[0]);
+    return r.status === 204 ? null : r.json();
+  }
+  async function hqSenden(V, w, h, samples, info){
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
+    info('Szene wird zusammengestellt …');
+    await new Promise(r => setTimeout(r, 30));
+    const gz = await gzip(szeneJson(V, w, h));
+    info(`Wird hochgeladen (${Math.round(gz.length / 1e5) / 10} MB) …`);
+    const zeit = new Date().toISOString(), von = ls('beta-name') || ls('protokoll-wer') || '';
+    const auftrag = {schluessel:ORDNER, bereich:BEREICH, id, w, h, samples, von, zeit, format:el('format').value};
+    const ref = await gh('/git/ref/heads/beta'), basis = await gh('/git/commits/' + ref.object.sha);
+    const blob = async (inhalt, art) => (await gh('/git/blobs', {method:'POST', body:JSON.stringify({content:inhalt, encoding:art})})).sha;
+    const s1 = await blob(b64(gz), 'base64'), s2 = await blob(JSON.stringify(auftrag), 'utf-8');
+    const baum = await gh('/git/trees', {method:'POST', body:JSON.stringify({base_tree:basis.tree.sha, tree:[
+      {path:'render_upload/szene.json.gz', mode:'100644', type:'blob', sha:s1}, {path:'render_upload/auftrag.json', mode:'100644', type:'blob', sha:s2}]})});
+    const commit = await gh('/git/commits', {method:'POST', body:JSON.stringify({message:'Rendering ' + ORDNER + (von ? ' · von ' + von : ''), tree:baum.sha, parents:[ref.object.sha]})});
+    const branch = (DEMO ? 'demo-render/' : 'render/') + ORDNER + '-' + Date.now();
+    await gh('/git/refs', {method:'POST', body:JSON.stringify({ref:'refs/heads/' + branch, sha:commit.sha})});
+    lsSet(LAUF_KEY, JSON.stringify({id, branch, zeit:Date.now()}));
+    return id;
+  }
+  let warteT = null;
+  async function warten(info){
+    clearTimeout(warteT);
+    const L = (() => { try { return JSON.parse(ls(LAUF_KEY) || 'null'); } catch(e){ return null; } })(); if (!L) return;
+    const min = Math.round((Date.now() - L.zeit) / 60000);
+    info(`Wird auf dem Server gerechnet … (${min} Min., meist 4–8 Min.). Du kannst das Fenster schliessen – das Bild kommt trotzdem.`);
+    if ((await bilderListe()).some(x => x.id === L.id)){ lsSet(LAUF_KEY, null); info('Fertig – das Bild ist unter «Bilder».', true); bilderKnopf(); return; }
+    if (Date.now() - L.zeit > 40 * 60000){ lsSet(LAUF_KEY, null); info('Keine Antwort vom Server (über 40 Min.). Bitte nochmals versuchen.', true); return; }
+    try { const r = await gh('/actions/runs?per_page=3&branch=' + encodeURIComponent(L.branch));
+      const lauf = (r.workflow_runs || [])[0];
+      if (lauf && lauf.status === 'completed' && lauf.conclusion !== 'success'){ lsSet(LAUF_KEY, null); info('Das Rechnen auf dem Server ist fehlgeschlagen. Bitte nochmals versuchen.', true); return; }
+    } catch(e){}
+    info(`Wird auf dem Server gerechnet … (${min} Min., meist 4–8 Min.). Du kannst das Fenster schliessen – das Bild kommt trotzdem.`);
+    warteT = setTimeout(() => warten(info), 15000);
+  }
+  async function bilderKnopf(){
+    if (!ov) return; const n = (await bilderListe()).length;
+    if (!ov) return; const b = el('bilder'); b.hidden = !n; b.textContent = 'Bilder (' + n + ')';
+  }
+  function panel(html){ const p = el('panel'); p.innerHTML = html; p.hidden = !html; return p; }
+  function hqPanel(V){
+    const [w0, h0] = groesse(V, el('format').value), f = 1920 / Math.max(w0, h0) > 1 && el('format').value === 'bild' ? 1920 / Math.max(w0, h0) : 1;
+    const w = Math.round(w0 * f), h = Math.round(h0 * f);
+    const p = panel(`<h3>Hochqualität (Blender)</h3>
+      <p>Die aktuelle Ansicht wird auf dem Server mit Blender gerechnet: echte Holzbilder, Glanzgrad, abgerundete Kanten, ohne Rauschen.</p>
+      <p>Format: <b>${w} × ${h}</b> (oben wählbar)</p>
+      <div class="rd-zeile"><label>Qualität <select data-rd="hqq"><option value="128">Normal</option><option value="256">Sehr hoch (länger)</option></select></label></div>
+      <div class="rd-zeile"><button type="button" class="haupt" data-rd="hqlos">Rechnen lassen</button><button type="button" data-rd="pzu">Abbrechen</button></div>
+      <p data-rd="hqinfo"></p>`);
+    const info = (t, ende) => { const i = p.querySelector('[data-rd="hqinfo"]'); if (i) i.textContent = t; if (ende){ const b = p.querySelector('[data-rd="hqlos"]'); if (b) b.disabled = false; } };
+    p.querySelector('[data-rd="pzu"]').onclick = () => panel('');
+    p.querySelector('[data-rd="hqlos"]').onclick = async ev => {
+      ev.target.disabled = true;
+      try { await hqSenden(V, w, h, +p.querySelector('[data-rd="hqq"]').value, info); warten(info); }
+      catch(e){ info('Senden fehlgeschlagen: ' + e.message, true); }
+    };
+    if (ls(LAUF_KEY)){ p.querySelector('[data-rd="hqlos"]').disabled = true; warten(info); }
+  }
+  async function bilderPanel(){
+    const l = await bilderListe(); if (!ov) return;
+    const p = panel(`<h3>Bilder (Blender)</h3><p>Antippen = herunterladen (PNG).</p><div class="rd-bilder">${l.map(x => `<button type="button" class="rd-bild" data-bild="${String(x.id).replace(/[^0-9a-f]/g, '')}"><img alt=""><span>${new Date(x.zeit || Date.now()).toLocaleString('de-CH', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})} · ${x.w}×${x.h}</span></button>`).join('')}</div>
+      <div class="rd-zeile"><button type="button" data-rd="pzu">Schliessen</button></div>`);
+    p.querySelector('[data-rd="pzu"]').onclick = () => panel('');
+    for (const b of p.querySelectorAll('[data-bild]')){
+      fetch('renders/' + b.dataset.bild + '-k.json', {cache:'no-store'}).then(r => r.json()).then(entschl).then(buf => { b.querySelector('img').src = URL.createObjectURL(new Blob([buf], {type:'image/jpeg'})); }).catch(() => {});
+      b.onclick = async () => { const sp = b.querySelector('span'), alt = sp.textContent; sp.textContent = 'wird geladen …';
+        try { const buf = await entschl(await (await fetch('renders/' + b.dataset.bild + '.json', {cache:'no-store'})).json());
+          const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], {type:'image/png'}));
+          a.download = 'Rendering-' + ORDNER + '-' + b.dataset.bild.slice(0, 6) + '.png'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 3000);
+        } catch(e){ alert('Bild konnte nicht geladen werden.'); }
+        sp.textContent = alt; };
+    }
   }
   window.Rendering = { oeffnen, schliessen, offen: () => !!ov };
 })();
