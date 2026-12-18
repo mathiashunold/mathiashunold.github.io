@@ -75,10 +75,12 @@
     return g;
   }
 
+  // Glanzgrad (Schreiner-Stufen aus dem Auftrag) → Rauheit
+  const RAUH = {naturmatt:0.85, stumpfmatt:0.72, matt:0.58, seidenmatt:0.4, seidenglanz:0.26, glanz:0.14, hochglanz:0.05};
   const matCache = {};
   function material(T, t){
-    const k = (t.glas ? 'g' : t.k === 'hw' ? 'm' : t.holz ? 'h' : 'u') + t.farbe;
-    if (!matCache[k]){ matCache[k] = materialNeu(T, t); matCache[k].side = T.DoubleSide; }   // CAD+T-Flächen teils verkehrt gedreht (Viewer zeigt auch beide Seiten)
+    const k = (t.glas ? 'g' : t.k === 'hw' ? 'm' : t.holz ? 'h' : 'u') + t.farbe + (t.glanz || '');
+    if (!matCache[k]){ matCache[k] = materialNeu(T, t); matCache[k].side = T.DoubleSide; if (t.glanz && RAUH[t.glanz] != null && !t.glas && t.k !== 'hw') matCache[k].roughness = RAUH[t.glanz]; }   // CAD+T-Flächen teils verkehrt gedreht (Viewer zeigt auch beide Seiten)
     return matCache[k];
   }
   function materialNeu(T, t){
