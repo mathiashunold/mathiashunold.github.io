@@ -39,7 +39,7 @@
       // nahtlos: Rauschen auf Kreis abbilden wäre teuer – stattdessen periodisch über cos (gleiche Werte am Rand)
       const X = x / W, Y = y / H;
       const n = rausch(Math.cos(X*2*Math.PI)*1.5 + 10, Y*6)*2.0 + rausch(Math.sin(X*2*Math.PI)*4 + 30, Y*24)*0.6;
-      const s = ((Y * 38 + n * 1.6) % 1 + 1) % 1;
+      const s = ((Y * 22 + n * 1.6) % 1 + 1) % 1;
       const ring = smooth(0, 0.18, s) * smooth(1, 0.55, s), fein = rausch(X*160, Y*140);
       const streif = rausch(X*3 + 7, Y*90) - 0.5, k = 0.70 + 0.30*ring + 0.08*fein + 0.10*streif, o = (y*W + x)*4;
       img.data[o] = srgb(r0*k); img.data[o+1] = srgb(g0*k); img.data[o+2] = srgb(b0*k); img.data[o+3] = 255;
@@ -78,7 +78,8 @@
   const matCache = {};
   function material(T, t){
     const k = (t.glas ? 'g' : t.k === 'hw' ? 'm' : t.holz ? 'h' : 'u') + t.farbe;
-    return matCache[k] || (matCache[k] = materialNeu(T, t));
+    if (!matCache[k]){ matCache[k] = materialNeu(T, t); matCache[k].side = T.DoubleSide; }   // CAD+T-Flächen teils verkehrt gedreht (Viewer zeigt auch beide Seiten)
+    return matCache[k];
   }
   function materialNeu(T, t){
     if (t.glas) return new T.MeshPhysicalMaterial({color:0xeaf4fb, transmission:1, roughness:0.04, ior:1.5, thickness:0.006, metalness:0});
