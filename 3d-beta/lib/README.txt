@@ -7,3 +7,5 @@ plz-ch.txt (14.12.2026): Schweizer Postleitzahlen mit Ortsnamen und Kanton, Zeil
   Daten von GeoNames (https://www.geonames.org, CC BY 4.0); Nummernzusätze («Aarau 1») entfernt. Für Adressen: PLZ ↔ Ort automatisch ausfüllen.
 farben.js (14.12.2026): RAL Classic → Bildschirmfarbe aus npm ral-colors 1.0.1 (MIT, © 2022 Ibon Eskudero, RAL/classic.js),
   NCS → Bildschirmfarbe aus npm ncs-color 1.0.1 (MIT, © Frederik Ring, ncscolor.js eingebettet). Für Materialfarben je Auftrag.
+pathtracer.js (18.12.2026): ein ES-Modul (esbuild, minifiziert) aus three 0.170.0 (MIT), three-mesh-bvh 0.8.3 (MIT, Garrett Johnson) und three-gpu-pathtracer 0.0.23 (MIT, Garrett Johnson);
+  Eintrag: export * as THREE from 'three'; export { WebGLPathTracer, GradientEquirectTexture, PhysicalCamera } from 'three-gpu-pathtracer'. Für das Rendering (render.js).
