@@ -1536,8 +1536,11 @@ function mtZeile(nr, x){
       <input class="eingabe" data-mta-bcode placeholder="z. B. 7016" value="${esc(e.beize && (e.beize.art === 'ral' || e.beize.art === 'ncs') ? e.beize.wert : '')}" ${e.beize && (e.beize.art === 'ral' || e.beize.art === 'ncs') ? '' : 'hidden'} aria-label="Beize RAL/NCS">
       <button class="knopf klein leer ff-knopf" type="button" data-a="ff-oeffnen" data-feld="bcode" ${e.beize && (e.beize.art === 'ral' || e.beize.art === 'ncs') ? '' : 'hidden'} title="Farbfächer für die Beize">🎨 Fächer</button>
       <input type="color" data-mta-bfarbe value="${esc(((e.beize && e.beize.art === 'frei' && e.beize.farbe) || '#6b5a48').toLowerCase())}" ${e.beize && e.beize.art === 'frei' ? '' : 'hidden'} aria-label="Beizfarbe"></div>
+    <select class="eingabe" data-mta-glanz aria-label="Glanzgrad ${esc(x.label)}" title="Glanzgrad (für das Rendering)"><option value="">Glanzgrad: nicht angegeben</option>${Object.entries(GLANZ).map(([k, g]) => `<option value="${k}" ${e.glanz === k ? 'selected' : ''}>${esc(g[0])} (${g[1]} GE)</option>`).join('')}</select>
     <span class="sehrklein" data-mta-info></span></div></div>`;
 }
+// Glanzgrad je Material im Auftrag (18.12., Wunsch Mathias «Glanzgrad einstellen, hier naturmatt»; Entscheide: je Material im Auftrag, Schreiner-Stufen)
+const GLANZ = {naturmatt:['Naturmatt', 5], stumpfmatt:['Stumpfmatt', 10], matt:['Matt', 20], seidenmatt:['Seidenmatt', 40], seidenglanz:['Seidenglanz', 60], glanz:['Glanz', 80], hochglanz:['Hochglanz', 95]};
 function beizeLesen(z){
   const sel = $('[data-mta-beize]', z), code = $('[data-mta-bcode]', z), fa = $('[data-mta-bfarbe]', z); if (!sel) return null;
   const b = sel.value; code.hidden = !(b === 'ral' || b === 'ncs'); fa.hidden = b !== 'frei'; code.placeholder = b === 'ncs' ? 'z. B. S 5005-Y20R' : 'z. B. 7016';
@@ -1593,7 +1596,8 @@ async function mtAuftragSpeichern(nr){
     else if (art === 'ral') { const x = window.FARBEN && FARBEN.ral(wert); if (!x) { fehler++; return; } e = {art:'uni', ral:x.code, farbe:x.hex}; }
     else if (art === 'ncs') { if (!f) { fehler++; return; } e = {art:'uni', ncs:wert.toUpperCase().replace(/^NCS\s*/, ''), farbe:f}; }
     else e = {art:'uni', farbe:f};
-    const a = alt[code] || {art:'auto'}, gleich = ['art', 'holz', 'ral', 'ncs', 'farbe'].every(k => (a[k] || '') === (e[k] || '')) && JSON.stringify(a.beize || null) === JSON.stringify(e.beize || null);
+    const gl = ($('[data-mta-glanz]', r) || {}).value || ''; if (gl) e.glanz = gl;
+    const a = alt[code] || {art:'auto'}, gleich = ['art', 'holz', 'ral', 'ncs', 'farbe', 'glanz'].every(k => (a[k] || '') === (e[k] || '')) && JSON.stringify(a.beize || null) === JSON.stringify(e.beize || null);
     if (!gleich) neu[code] = Object.assign(e, {zeit:z});
   });
   if (fehler) { toast(`${fehler} Angabe${fehler > 1 ? 'n' : ''} nicht lesbar – bitte RAL-Nummer bzw. NCS-Bezeichnung prüfen.`); return; }
