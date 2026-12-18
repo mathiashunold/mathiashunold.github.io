@@ -110,12 +110,13 @@
     const gr = box.getSize(new T.Vector3()), mi = box.getCenter(new T.Vector3()), r = Math.max(gr.x, gr.y, gr.z);
     // Boden (hell, matt) knapp unter dem Möbel
     const boden = new T.Mesh(new T.PlaneGeometry(r*400, r*400), new T.MeshStandardMaterial({color:0xe9e5df, roughness:0.92}));
-    boden.rotation.x = -Math.PI/2; boden.position.set(mi.x, box.min.y - 0.0005, mi.z); sc.add(boden);
+    boden.rotation.x = -Math.PI/2; boden.position.set(mi.x, box.min.y - 0.0005, mi.z); boden.name = 'boden'; sc.add(boden);
+    sc.userData.box = box;
     // Licht: Himmel-Verlauf + grosse weiche Flächenleuchte schräg oben vorne
     const env = new PT.GradientEquirectTexture(); env.topColor.set(0xffffff); env.bottomColor.set(0x8c857c); env.exponent = 1.6; env.update();
-    sc.environment = env; sc.background = new T.Color(0xe9e5df); sc.environmentIntensity = 0.9;
+    sc.userData.env = env; sc.environment = env; sc.background = new T.Color(0xe9e5df); sc.environmentIntensity = 0.9;
     const L = new T.RectAreaLight(0xfff6ea, 6, r*0.9, r*0.9);
-    L.position.set(mi.x + r*0.6, box.max.y + r*1.4, mi.z + r*1.1); L.lookAt(mi); sc.add(L);
+    L.position.set(mi.x + r*0.6, box.max.y + r*1.4, mi.z + r*1.1); L.lookAt(mi); L.name = 'flaeche'; sc.add(L);
     return sc;
   }
 
@@ -140,7 +141,7 @@
       <div class="rd-buehne" style="position:relative"><div class="rd-hinweis" data-rd="hinweis">Rendering wird vorbereitet …</div>
         <div class="rd-panel" data-rd="panel" hidden></div></div>
       <div class="rd-fuss"><span data-rd="stand">–</span><span class="rd-balken"><i data-rd="balken"></i></span>
-      <span>Ansicht vorher im 3D einrichten (drehen, Teile ausblenden). Je länger, desto ruhiger das Bild.</span><span data-rd="gpu" style="opacity:.6"></span></div>`;
+      <span>Ansicht vorher im 3D einrichten (drehen, Teile ausblenden). Je länger, desto ruhiger das Bild.</span><span data-rd="hqstand"></span><span data-rd="gpu" style="opacity:.6"></span></div>`;
     document.body.appendChild(ov);
     return ov;
   }
@@ -178,11 +179,41 @@
       if (L.verloren || rd.getContext().isContextLost()) return verloren(V, L);
       pt.renderSample();
       const n = Math.floor(pt.samples), s = Math.round((performance.now() - L.t0) / 1000);
+      if (!L.geprueft && n >= 8){ L.geprueft = true; if (istWeiss(rd)) return schnellbild(V, L, sc, cam); }
       el('stand').textContent = `Durchgänge ${n} · ${s} s` + (n >= ZIEL ? ' · fertig' : '');
       el('balken').style.width = (30 + Math.min(70, n / ZIEL * 70)) + '%';
       if (n < ZIEL) L.raf = requestAnimationFrame(schritt);
     };
     L.raf = requestAnimationFrame(schritt);
+  }
+  // Intel Iris Xe + Chrome/Direct3D (18.12., Mathias): der Pfadverfolger liefert ein ganz weisses Bild, ohne Abbruch. Erkennen (fast alle Pixel weiss –
+  // der Hintergrund ist beige, ein gültiges Bild ist nie ganz weiss) und auf ein normal gerechnetes «Schnellbild» mit weichen Schatten ausweichen.
+  function istWeiss(rd){
+    try { if (localStorage.getItem('render-test-weiss') === '1') return true; } catch(e){}
+    try { const gl = rd.getContext(); rd.setRenderTarget(null); const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, px = new Uint8Array(4); let weiss = 0, n = 0;
+      for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++){ gl.readPixels(Math.floor(W * i / 10), Math.floor(H * j / 10), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); n++; if (Math.min(px[0], px[1], px[2]) >= 250) weiss++; }
+      return weiss >= n * 0.95;
+    } catch(e){ return false; }
+  }
+  function schnellbild(V, L, sc, cam){
+    const T = PT.THREE, rd = L.rd; L.aus = true; cancelAnimationFrame(L.raf); try { L.pt.dispose(); } catch(e){}
+    const h = el('hinweis'); h.hidden = false; h.textContent = 'Diese Grafikkarte kann die Lichtberechnung nicht – es wird ein Schnellbild gerechnet …';
+    setTimeout(() => {
+      try {
+        const box = sc.userData.box, mi = box.getCenter(new T.Vector3()), gr = box.getSize(new T.Vector3()), r = Math.max(gr.x, gr.y, gr.z);
+        const fl = sc.getObjectByName('flaeche'); if (fl) sc.remove(fl);
+        if (sc.userData.env){ const pm = new T.PMREMGenerator(rd); sc.environment = pm.fromEquirectangular(sc.userData.env).texture; pm.dispose(); }
+        sc.environmentIntensity = 0.75;
+        rd.shadowMap.enabled = true; rd.shadowMap.type = T.VSMShadowMap;
+        const d = new T.DirectionalLight(0xfff6ea, 2.2); d.position.set(mi.x + r * 0.6, box.max.y + r * 1.4, mi.z + r * 1.1); d.target.position.copy(mi);
+        d.castShadow = true; d.shadow.mapSize.set(2048, 2048); d.shadow.radius = 14; d.shadow.blurSamples = 24; d.shadow.bias = -0.0004; d.shadow.normalBias = 0.01;
+        const c = d.shadow.camera; c.left = c.bottom = -r * 0.8; c.right = c.top = r * 0.8; c.near = 0.1; c.far = r * 5; sc.add(d, d.target);
+        sc.traverse(o => { if (o.isMesh){ o.castShadow = o.name !== 'boden'; o.receiveShadow = true; } });
+        rd.render(sc, cam);
+        h.hidden = true; el('speichern').disabled = false;
+        el('stand').textContent = 'Schnellbild (ohne Lichtberechnung) – für beste Qualität «Hochqualität …» verwenden'; el('balken').style.width = '100%';
+      } catch(e){ h.textContent = 'Auch das Schnellbild ging nicht (' + e.message + '). Bitte «Hochqualität …» verwenden.'; }
+    }, 50);
   }
   function verloren(V, L){
     L.aus = true; cancelAnimationFrame(L.raf);
@@ -220,7 +251,7 @@
     el('speichern').onclick = () => speichern(V);
     el('hq').hidden = !freigeschaltet(); el('hq').onclick = () => hqPanel(V);
     el('bilder').onclick = () => bilderPanel();
-    bilderKnopf();
+    bilderKnopf(); if (laeuft()) warten(fussInfo);
     const fehler = e => { console.error(e); if (ov){ el('hinweis').hidden = false; el('hinweis').textContent = 'Das Rendering ist auf diesem Gerät nicht möglich (' + (e && e.message || e) + ').'; } };
     try { if (!PT) PT = await import(new URL(LIB, document.baseURI).href); await starten(V); } catch(e){ fehler(e); }
   }
@@ -289,6 +320,7 @@
     const L = (() => { try { return JSON.parse(ls(LAUF_KEY) || 'null'); } catch(e){ return null; } })(); if (!L) return;
     const min = Math.round((Date.now() - L.zeit) / 60000);
     info(`Wird auf dem Server gerechnet … (${min} Min., meist 4–8 Min.). Du kannst das Fenster schliessen – das Bild kommt trotzdem.`);
+    bilderKnopf();
     if ((await bilderListe()).some(x => x.id === L.id)){ lsSet(LAUF_KEY, null); info('Fertig – das Bild ist unter «Bilder».', true); bilderKnopf(); return; }
     if (Date.now() - L.zeit > 40 * 60000){ lsSet(LAUF_KEY, null); info('Keine Antwort vom Server (über 40 Min.). Bitte nochmals versuchen.', true); return; }
     try { const r = await gh('/actions/runs?per_page=3&branch=' + encodeURIComponent(L.branch));
@@ -298,11 +330,15 @@
     info(`Wird auf dem Server gerechnet … (${min} Min., meist 4–8 Min.). Du kannst das Fenster schliessen – das Bild kommt trotzdem.`);
     warteT = setTimeout(() => warten(info), 15000);
   }
+  const laeuft = () => { try { return JSON.parse(ls(LAUF_KEY) || 'null'); } catch(e){ return null; } };
   async function bilderKnopf(){
-    if (!ov) return; const n = (await bilderListe()).length;
-    if (!ov) return; const b = el('bilder'); b.hidden = !n; b.textContent = 'Bilder (' + n + ')';
+    if (!ov) return; const n = (await bilderListe()).length, L = laeuft();
+    if (!ov) return; const b = el('bilder'); b.hidden = !n && !L; b.textContent = 'Bilder (' + n + ')' + (L ? ' · 1 läuft' : '');
+    const p = el('panel'); if (p && !p.hidden && p.dataset.art === 'bilder') bilderPanel();   // offene Liste nachführen
   }
-  function panel(html){ const p = el('panel'); p.innerHTML = html; p.hidden = !html; return p; }
+  // Statuszeile unten (auch wenn das Hochqualitäts-Fenster zu ist)
+  const fussInfo = (t, ende) => { const z = ov && ov.querySelector('[data-rd="hqstand"]'); if (z) z.textContent = t; const i = ov && ov.querySelector('[data-rd="hqinfo"]'); if (i) i.textContent = t; if (ende) bilderKnopf(); };
+  function panel(html, art){ const p = el('panel'); p.innerHTML = html; p.hidden = !html; p.dataset.art = art || ''; return p; }
   function hqPanel(V){
     const [w0, h0] = groesse(V, el('format').value), f = 1920 / Math.max(w0, h0) > 1 && el('format').value === 'bild' ? 1920 / Math.max(w0, h0) : 1;
     const w = Math.round(w0 * f), h = Math.round(h0 * f);
@@ -312,7 +348,7 @@
       <div class="rd-zeile"><label>Qualität <select data-rd="hqq"><option value="128">Normal</option><option value="256">Sehr hoch (länger)</option></select></label></div>
       <div class="rd-zeile"><button type="button" class="haupt" data-rd="hqlos">Rechnen lassen</button><button type="button" data-rd="pzu">Abbrechen</button></div>
       <p data-rd="hqinfo"></p>`);
-    const info = (t, ende) => { const i = p.querySelector('[data-rd="hqinfo"]'); if (i) i.textContent = t; if (ende){ const b = p.querySelector('[data-rd="hqlos"]'); if (b) b.disabled = false; } };
+    const info = (t, ende) => { fussInfo(t, ende); if (ende){ const b = p.querySelector('[data-rd="hqlos"]'); if (b) b.disabled = false; } };
     p.querySelector('[data-rd="pzu"]').onclick = () => panel('');
     p.querySelector('[data-rd="hqlos"]').onclick = async ev => {
       ev.target.disabled = true;
@@ -323,8 +359,9 @@
   }
   async function bilderPanel(){
     const l = await bilderListe(); if (!ov) return;
-    const p = panel(`<h3>Bilder (Blender)</h3><p>Antippen = herunterladen (PNG).</p><div class="rd-bilder">${l.map(x => `<button type="button" class="rd-bild" data-bild="${String(x.id).replace(/[^0-9a-f]/g, '')}"><img alt=""><span>${new Date(x.zeit || Date.now()).toLocaleString('de-CH', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})} · ${x.w}×${x.h}</span></button>`).join('')}</div>
-      <div class="rd-zeile"><button type="button" data-rd="pzu">Schliessen</button></div>`);
+    const L = laeuft(), lk = L ? `<div class="rd-bild" style="cursor:default"><img alt="" style="opacity:.3"><span>Wird gerechnet … seit ${Math.max(0, Math.round((Date.now() - L.zeit) / 60000))} Min.</span></div>` : '';
+    const p = panel(`<h3>Bilder (Blender)</h3><p>Antippen = herunterladen (PNG).${L ? ' Das laufende Bild erscheint hier von selbst.' : ''}</p><div class="rd-bilder">${lk}${l.map(x => `<button type="button" class="rd-bild" data-bild="${String(x.id).replace(/[^0-9a-f]/g, '')}"><img alt=""><span>${new Date(x.zeit || Date.now()).toLocaleString('de-CH', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})} · ${x.w}×${x.h}</span></button>`).join('')}</div>
+      <div class="rd-zeile"><button type="button" data-rd="pzu">Schliessen</button></div>`, 'bilder');
     p.querySelector('[data-rd="pzu"]').onclick = () => panel('');
     for (const b of p.querySelectorAll('[data-bild]')){
       fetch('renders/' + b.dataset.bild + '-k.json', {cache:'no-store'}).then(r => r.json()).then(entschl).then(buf => { b.querySelector('img').src = URL.createObjectURL(new Blob([buf], {type:'image/jpeg'})); }).catch(() => {});
