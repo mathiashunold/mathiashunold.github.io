@@ -140,15 +140,18 @@
       <div class="rd-buehne" style="position:relative"><div class="rd-hinweis" data-rd="hinweis">Rendering wird vorbereitet …</div>
         <div class="rd-panel" data-rd="panel" hidden></div></div>
       <div class="rd-fuss"><span data-rd="stand">–</span><span class="rd-balken"><i data-rd="balken"></i></span>
-      <span>Ansicht vorher im 3D einrichten (drehen, Teile ausblenden). Je länger, desto ruhiger das Bild.</span></div>`;
+      <span>Ansicht vorher im 3D einrichten (drehen, Teile ausblenden). Je länger, desto ruhiger das Bild.</span><span data-rd="gpu" style="opacity:.6"></span></div>`;
     document.body.appendChild(ov);
     return ov;
   }
   const el = k => ov.querySelector(`[data-rd="${k}"]`);
 
-  async function starten(V){
-    stoppen();
-    const T = PT.THREE, [w, h] = groesse(V, el('format').value);
+  // Grafikkarte überlastet (18.12., Meldung Mathias «wenn er anfängt zu rechnen, verschwindet das 3D» – weisses Bild): Kontextverlust erkennen,
+  // mit weniger Last neu starten (Stufe 1/2: kleinere Kacheln, weniger Lichtsprünge, kleiner rechnen), danach Hinweis auf «Hochqualität».
+  let STUFE = 0;
+  async function starten(V, stufe){
+    stoppen(); STUFE = stufe || 0;
+    const T = PT.THREE, [w0, h0] = groesse(V, el('format').value), f = [1, 0.75, 0.5][STUFE], w = Math.round(w0 * f), h = Math.round(h0 * f);
     el('hinweis').textContent = 'Modell wird vorbereitet …'; el('hinweis').hidden = false; el('speichern').disabled = true;
     await new Promise(r=>setTimeout(r, 30));
     const sc = szene(T, V); if (!sc){ el('hinweis').textContent = 'Keine sichtbaren Teile.'; return; }
@@ -160,8 +163,10 @@
     if (vc.view && vc.view.enabled){ const vw = vc.view; cam.setViewOffset(w, h, vw.offsetX * w / vw.fullWidth, vw.offsetY * h / vw.fullHeight, w, h); }   // gleicher Ausschnitt wie im 3D
     cam.updateMatrixWorld();
     const pt = new PT.WebGLPathTracer(rd);
-    pt.tiles.set(touchKachel(), touchKachel()); pt.bounces = 6; pt.filterGlossyFactor = 0.5; pt.minSamples = 1; pt.renderDelay = 0; pt.fadeDuration = 0;
+    const kach = touchKachel() + STUFE * 2; pt.tiles.set(kach, kach); pt.bounces = [6, 4, 3][STUFE]; pt.filterGlossyFactor = 0.5; pt.minSamples = 1; pt.renderDelay = 0; pt.fadeDuration = 0;
     const L = lauf = {rd, pt, aus:false, t0:performance.now()};
+    cv.addEventListener('webglcontextlost', ev => { ev.preventDefault(); L.verloren = true; });
+    grafikInfo(rd);
     el('hinweis').textContent = 'Lichtwege werden berechnet …';
     el('balken').style.width = '15%'; await new Promise(r=>setTimeout(r, 60));   // Meldung zeigen, dann rechnen (synchron, ohne Worker: einige Sekunden)
     pt.setScene(sc, cam); el('balken').style.width = '30%';
@@ -170,6 +175,7 @@
     const ZIEL = 400;
     const schritt = () => {
       if (L.aus) return;
+      if (L.verloren || rd.getContext().isContextLost()) return verloren(V, L);
       pt.renderSample();
       const n = Math.floor(pt.samples), s = Math.round((performance.now() - L.t0) / 1000);
       el('stand').textContent = `Durchgänge ${n} · ${s} s` + (n >= ZIEL ? ' · fertig' : '');
@@ -177,6 +183,19 @@
       if (n < ZIEL) L.raf = requestAnimationFrame(schritt);
     };
     L.raf = requestAnimationFrame(schritt);
+  }
+  function verloren(V, L){
+    L.aus = true; cancelAnimationFrame(L.raf);
+    const h = el('hinweis'); h.hidden = false; el('speichern').disabled = true;
+    if (STUFE < 2){ h.textContent = 'Die Grafikkarte hat das Rechnen abgebrochen (zu viel Last). Neustart mit weniger Last …';
+      setTimeout(() => { if (ov) starten(V, STUFE + 1).catch(e => { h.textContent = 'Fehler: ' + e.message; }); }, 1200); return; }
+    h.textContent = 'Dieses Gerät schafft das Rendering im Browser nicht. Bitte «Hochqualität …» verwenden – das rechnet der Server.';
+  }
+  function grafikInfo(rd){
+    try { const gl = rd.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info');
+      const g = x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+      const z = ov && ov.querySelector('[data-rd="gpu"]'); if (z) z.textContent = 'Grafik: ' + String(g).replace(/\s*\(0x[0-9a-f]+\)/gi, '').slice(0, 80) + (STUFE ? ' · Stufe ' + (STUFE + 1) : '');
+    } catch(e){}
   }
   function touchKachel(){ return matchMedia('(pointer: coarse)').matches ? 3 : 2; }
   function stoppen(){
