@@ -4,11 +4,11 @@
 // Produktion (…/3d/) und Beta-Testumgebung (…/3d-beta/) teilen sich den Speicher der Herkunft → getrennte Namen, jede löscht nur ihre alten Versionen
 const BETA_BEREICH = /\/3d-beta\/$/.test(self.registration.scope), DEMO_BEREICH = /\/3d-demo\/$/.test(self.registration.scope);   // Demo seit 12.12.
 const PRAEFIX = DEMO_BEREICH ? 'werkstatt-demo-' : BETA_BEREICH ? 'werkstatt-beta-' : 'werkstatt-';
-const CACHE = PRAEFIX + 'v-eadf693dfe';
+const CACHE = PRAEFIX + 'v-9d4d4fcead';
 const EIGENER = k => PRAEFIX !== 'werkstatt-' ? k.startsWith(PRAEFIX) : (k.startsWith('werkstatt-') && !k.startsWith('werkstatt-beta-') && !k.startsWith('werkstatt-demo-'));
 const KERN = ['./', 'index.html', 'planaufmass.html', 'tueren.html', 'glm.js', 'scanner.js', 'kontrolle.js', 'ar.js', 'render.js', 'beta.js', 'beta.css', 'beta-raum.js', 'beta-cnc.js', 'beta-aufgaben.js', 'beta-planung.js', 'beta-kunde.js', 'beta-kalkulation.js', 'beta-zeit.js', 'beta-adressen.js', 'beta-look.js', 'beta-look.css', 'gemeinsam.js', 'logo-hell.png', 'logo-dunkel.png', 'manifest.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'lib/pdf.min.js', 'lib/pdf.worker.min.js', 'lib/pdf-lib.min.js',
-  'lib/zxing-reader.js', 'lib/zxing_reader.wasm', 'lib/three.min.js', 'lib/OrbitControls.js', 'lib/plz-ch.txt', 'lib/farben.js', 'lib/farbwahl.js'];
+  'lib/zxing-reader.js', 'lib/zxing_reader.wasm', 'lib/three.min.js', 'lib/OrbitControls.js', 'lib/plz-ch.txt', 'lib/farben.js', 'lib/farbwahl.js', 'lib/dekorwahl.js'];
 const FREMD = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'unpkg.com'];
 self.addEventListener('install', ev => {
   ev.waitUntil(caches.open(CACHE).then(c => Promise.all(KERN.map(u => fetch(u, {cache: 'no-cache'}).then(r => r.ok && c.put(schluessel(new URL(u, self.registration.scope)), r)).catch(() => {}))))
