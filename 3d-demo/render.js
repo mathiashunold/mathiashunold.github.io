@@ -107,10 +107,10 @@
     if (t.licht){ const [r, g, b] = kelvinRgb(t.licht.k); const c = new T.Color(r, g, b);
       return new T.MeshStandardMaterial({color:c, emissive:c, emissiveIntensity:LICHT_STAERKE[t.licht.h] || 8, roughness:0.5}); }
     if (t.glas){   // Glasarten (19.12.): Spiegel metallisch, satiniert rau, getönt mit Farbe
-      const g = t.glasArt || 'klar', GF = {klar:0xd8ebe4, weiss:0xdce8e6, satiniert:0xf2f5f5, grau:0x9ea4a8, bronze:0xb39a82, rauch:0x8a847e};
+      const g = t.glasArt || 'klar', GF = {klar:0xd8ebe4, weiss:0xcadcd8, satiniert:0xf2f5f5, grau:0x9ea4a8, bronze:0xb39a82, rauch:0x8a847e};
       if (g === 'spiegel') return new T.MeshStandardMaterial({color:0xe3e7e9, metalness:1, roughness:0.03});
       // Deckkraft statt Lichtbrechung (19.12., Mathias: Glas im lokalen Rendering verspiegelt) – transmission + verkehrt gedrehte CAD+T-Flächen gab Totalreflexion
-      const OP = {klar:0.2, weiss:0.3, satiniert:0.7, grau:0.45, bronze:0.45, rauch:0.6};   // sichtbarer (Mathias 19.12.)
+      const OP = {klar:0.2, weiss:0.45, satiniert:0.7, grau:0.45, bronze:0.45, rauch:0.6};   // sichtbarer (Mathias 19.12.)
       return new T.MeshStandardMaterial({color:GF[g] || GF.klar, transparent:true, opacity:OP[g] != null ? OP[g] : 0.1, depthWrite:false, roughness:g === 'satiniert' ? 0.5 : 0.03, metalness:0.1});
     }
     if (t.k === 'hw') return new T.MeshStandardMaterial({color:t.farbe, metalness:0.75, roughness:0.32});
