@@ -1469,10 +1469,8 @@ function matWirkt(code, label){
 const matMuster = w => !w ? '<span class="mt-muster leer" title="nicht festgelegt">?</span>'
   : `<span class="mt-muster${w.art === 'holz' ? ' holz' : ''}" style="--mf:${esc(w.farbe)}"></span>`;
 // Dekor-Wähler (19.12., Wunsch Mathias «beim Material zuweisen auch die Egger- oder Swiss-Krono-Dekore zuordnen, mit Filter und Suche»):
-// Fenster über allem (#b-dekor), Suche über Name/Dekor-Nr./Hersteller/Holzart, Filter Hersteller + Art, Kacheln mit Farbmuster (Dekorbilder sind nur intern).
-const DK = {q:'', h:'', art:''};
+// gemeinsamer Wähler web/lib/dekorwahl.js (#dk-wahl, auch im 3D), Suche über Name/Dekor-Nr./Hersteller/Holzart, Filter Hersteller + Art, Kacheln mit Farbmuster (Dekorbilder sind nur intern).
 const dkHerst = m => m.standard ? (m.art === 'stein' ? 'Stein allgemein' : 'Holz allgemein') : m.hersteller ? String(m.hersteller).toLowerCase().replace(/(^|[\s-])\S/g, c => c.toUpperCase()) : 'Eigene';
-const dkArtText = a => a === 'holz' ? 'Holz' : a === 'stein' ? 'Stein' : 'Uni';
 function dekorEintrag(id){
   const m = matBibliothek()[id]; if (!m) return null;
   const e = {materialId:id, art:m.art === 'holz' || m.art === 'stein' ? m.art : 'uni', farbe:m.farbe || '#cccccc', name:[m.name, m.dekor && !String(m.name || '').includes(m.dekor) ? m.dekor : ''].filter(Boolean).join(' ')};
@@ -1483,45 +1481,10 @@ function dekorEintrag(id){
   return e;
 }
 const dekorText = e => !e ? '' : [e.name || e.materialId, e.hersteller ? dkHerst(e) : ''].filter(Boolean).join(' · ');
+let DEKOR_LADEN = null;
 function dekorWahl({titel, wert, wahl, zu}){
-  const bib = matBibliothek(), alle = Object.entries(bib).map(([id, m]) => ({id, m, h:dkHerst(m),
-    such:[id, m.name, m.dekor, m.hersteller, m.holz && HOLZ[m.holz] ? HOLZ[m.holz][0] : '', m.stein && STEIN[m.stein] ? STEIN[m.stein][0] : '', dkArtText(m.art)].filter(Boolean).join(' ').toLowerCase()}));
-  const hs = {}; alle.forEach(x => { hs[x.h] = (hs[x.h] || 0) + 1; });
-  const hListe = Object.keys(hs).sort((a, b) => (/allgemein|Eigene/.test(a) - /allgemein|Eigene/.test(b)) || a.localeCompare(b, 'de'));
-  if (DK.h && !hs[DK.h]) DK.h = '';
-  let box = $('#b-dekor'); if (box) box.remove();
-  box = document.createElement('div'); box.id = 'b-dekor'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', titel || 'Dekor wählen');
-  ($('#beta') || document.body).appendChild(box);
-  const MAX = 240;
-  const chip = (wert, text, an, attr) => `<button type="button" class="dk-chip${an ? ' an' : ''}" ${attr}="${esc(wert)}" aria-pressed="${an}">${esc(text)}</button>`;
-  box.innerHTML = `<div class="dk-box"><div class="dk-kopf"><h3>${esc(titel || 'Dekor wählen')}</h3><button type="button" class="knopf klein leer" data-dk-zu aria-label="Schliessen">✕</button></div>
-    <input class="eingabe dk-q" type="search" data-dk-q placeholder="Suchen: Name, Dekor-Nr. (z. B. U999, H1145), Holzart …" value="${esc(DK.q)}" aria-label="Dekor suchen">
-    <div class="dk-filter" data-dk-hbox>${chip('', 'Alle Hersteller', !DK.h, 'data-dk-h')}${hListe.map(h => chip(h, h + ' (' + hs[h] + ')', DK.h === h, 'data-dk-h')).join('')}</div>
-    <div class="dk-filter" data-dk-abox>${chip('', 'Alle Arten', !DK.art, 'data-dk-art')}${['uni', 'holz', 'stein'].map(a => chip(a, dkArtText(a), DK.art === a, 'data-dk-art')).join('')}</div>
-    <div class="sehrklein matt" data-dk-zahl></div><div class="dk-raster" data-dk-raster></div></div>`;
-  const zeichnen = () => {
-    const w = DK.q.toLowerCase().split(/\s+/).filter(Boolean);
-    const t = alle.filter(x => (!DK.h || x.h === DK.h) && (!DK.art || (x.m.art || 'uni') === DK.art) && w.every(q => x.such.includes(q)));
-    const genau = x => w.length === 1 && String(x.m.dekor || '').toLowerCase() === w[0];
-    t.sort((a, b) => (b.id === wert) - (a.id === wert) || genau(b) - genau(a) || String(a.m.name).localeCompare(String(b.m.name), 'de'));
-    $('[data-dk-zahl]', box).textContent = t.length ? `${t.length} Dekor${t.length === 1 ? '' : 'e'}${t.length > MAX ? ` – die ersten ${MAX} gezeigt, Suche verfeinern` : ''}` : 'Keine Treffer.';
-    $('[data-dk-raster]', box).innerHTML = t.slice(0, MAX).map(x => `<button type="button" class="dk-kachel${x.id === wert ? ' an' : ''}" data-dk-id="${esc(x.id)}" title="${esc([x.m.name, x.m.dekor, x.h].filter(Boolean).join(' · '))}">
-      <span class="mt-muster${x.m.art === 'holz' ? ' holz' : ''}" style="--mf:${esc(x.m.farbe || '#ccc')}"></span><span class="dk-txt"><b>${esc(x.m.name || x.id)}</b><span class="sehrklein matt">${esc([x.m.dekor, x.h, dkArtText(x.m.art)].filter(Boolean).join(' · '))}</span></span></button>`).join('');
-  };
-  const schliessen = gewaehlt => { box.remove(); document.removeEventListener('keydown', taste, true); if (!gewaehlt && zu) zu(); };
-  const taste = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); ev.preventDefault(); schliessen(false); } };
-  document.addEventListener('keydown', taste, true);
-  box.addEventListener('input', ev => { if (ev.target.matches('[data-dk-q]')) { DK.q = ev.target.value; zeichnen(); } });
-  box.addEventListener('click', ev => {
-    const t = ev.target.closest('button,[data-dk-zu]');
-    if (ev.target === box || (t && t.matches('[data-dk-zu]'))) return schliessen(false);
-    if (!t) return;
-    if (t.matches('[data-dk-h]')) { DK.h = t.dataset.dkH; $$('[data-dk-h]', box).forEach(b => { b.classList.toggle('an', b === t); b.setAttribute('aria-pressed', b === t); }); zeichnen(); }
-    else if (t.matches('[data-dk-art]')) { DK.art = t.dataset.dkArt; $$('[data-dk-art]', box).forEach(b => { b.classList.toggle('an', b === t); b.setAttribute('aria-pressed', b === t); }); zeichnen(); }
-    else if (t.matches('[data-dk-id]')) { const id = t.dataset.dkId; schliessen(true); wahl(id); }
-  });
-  zeichnen();
-  setTimeout(() => { const q = $('[data-dk-q]', box); if (q && !matchMedia('(pointer:coarse)').matches) q.focus(); }, 0);
+  (window.DEKORWAHL ? Promise.resolve() : (DEKOR_LADEN = DEKOR_LADEN || skriptLaden('lib/dekorwahl.js'))).then(() => window.DEKORWAHL.oeffnen({titel, wert, wahl, zu, bib:matBibliothek(),
+    extra: m => [m.holz && HOLZ[m.holz] ? HOLZ[m.holz][0] : '', m.stein && STEIN[m.stein] ? STEIN[m.stein][0] : ''].join(' ')}));
 }
 async function matLaden(){
   if (!repoBereit()) return;
