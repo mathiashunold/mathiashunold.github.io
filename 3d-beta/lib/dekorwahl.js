@@ -4,8 +4,8 @@
 (function(){
   const ST = {q:'', h:'', art:''}, MAX = 240;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[c]);
-  const herst = m => m.standard ? (m.art === 'stein' ? 'Stein allgemein' : 'Holz allgemein') : m.hersteller ? String(m.hersteller).toLowerCase().replace(/(^|[\s-])\S/g, c => c.toUpperCase()) : 'Eigene';
-  const artText = a => a === 'holz' ? 'Holz' : a === 'stein' ? 'Stein' : 'Uni';
+  const herst = m => m.standard ? (m.art === 'stein' ? 'Stein allgemein' : m.art === 'glas' ? 'Glas' : 'Holz allgemein') : m.hersteller ? String(m.hersteller).toLowerCase().replace(/(^|[\s-])\S/g, c => c.toUpperCase()) : 'Eigene';
+  const artText = a => a === 'holz' ? 'Holz' : a === 'stein' ? 'Stein' : a === 'glas' ? 'Glas' : 'Uni';
   const CSS = `#dk-wahl{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.45);
   --dk-f1:var(--b-f1,var(--surface,#fff));--dk-f2:var(--b-f2,var(--surface2,#f4f2ee));--dk-l:var(--b-linie2,var(--line,#ccc));--dk-t:var(--b-text,var(--ink,#222));
   --dk-m:var(--b-matt,var(--muted,#777));--dk-a:var(--b-akzent,#8E7861);font-family:inherit}
@@ -33,7 +33,7 @@
     const alle = Object.entries(bib || {}).map(([id, m]) => ({id, m, h:herst(m),
       such:[id, m.name, m.dekor, m.hersteller, artText(m.art), extra ? extra(m) : ''].filter(Boolean).join(' ').toLowerCase()}));
     const hs = {}; alle.forEach(x => { hs[x.h] = (hs[x.h] || 0) + 1; });
-    const hListe = Object.keys(hs).sort((a, b) => (/allgemein|Eigene/.test(a) - /allgemein|Eigene/.test(b)) || a.localeCompare(b, 'de'));
+    const hListe = Object.keys(hs).sort((a, b) => (/allgemein|Eigene|^Glas$/.test(a) - /allgemein|Eigene|^Glas$/.test(b)) || a.localeCompare(b, 'de'));
     if (ST.h && !hs[ST.h]) ST.h = '';
     let box = document.getElementById('dk-wahl'); if (box) box.remove();
     box = document.createElement('div'); box.id = 'dk-wahl'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', titel || 'Dekor wählen');
@@ -41,7 +41,7 @@
     box.innerHTML = `<div class="dk-box"><div class="dk-kopf"><b>${esc(titel || 'Dekor wählen')}</b><button type="button" class="dk-x" data-dk-zu aria-label="Schliessen">✕</button></div>
       <input class="dk-q" type="search" data-dk-q placeholder="Suchen: Name, Dekor-Nr. (z. B. U999, H1145), Holzart …" value="${esc(ST.q)}" aria-label="Dekor suchen">
       <div class="dk-filter">${chip('', 'Alle Hersteller', !ST.h, 'data-dk-h')}${hListe.map(h => chip(h, h + ' (' + hs[h] + ')', ST.h === h, 'data-dk-h')).join('')}</div>
-      <div class="dk-filter">${chip('', 'Alle Arten', !ST.art, 'data-dk-art')}${['uni', 'holz', 'stein'].map(a => chip(a, artText(a), ST.art === a, 'data-dk-art')).join('')}</div>
+      <div class="dk-filter">${chip('', 'Alle Arten', !ST.art, 'data-dk-art')}${['uni', 'holz', 'stein', 'glas'].map(a => chip(a, artText(a), ST.art === a, 'data-dk-art')).join('')}</div>
       <div class="dk-zahl" data-dk-zahl></div><div class="dk-raster" data-dk-raster></div></div>`;
     document.body.appendChild(box);
     const q = s => box.querySelector(s), qa = s => Array.from(box.querySelectorAll(s));
