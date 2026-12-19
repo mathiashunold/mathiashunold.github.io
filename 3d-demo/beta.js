@@ -1429,14 +1429,38 @@ function matErkannt(code, label){
   for (const [re, f, n] of UNI_RE) if (re.test(t)) return {art:'uni', farbe:f, text:n};
   return null;
 }
-let MATL = ls.json('beta-materialien', {v:1, mat:{}}), MATC = ls.json('beta-materialcodes', {v:1, codes:{}});
+let MATL = ls.json('beta-materialien', {v:2, bibliothek:{}, mat:{}, auftrag:{}}), MATC = ls.json('beta-materialcodes', {v:1, codes:{}});
+MATL.v = 2; MATL.bibliothek = MATL.bibliothek || {}; MATL.mat = MATL.mat || {}; MATL.auftrag = MATL.auftrag || {};
 const MATF = {q:'', offen:false};
-const matMischen = (a, b) => { const m = {v:1, mat:{}, auftrag:{}}, neuer = (z, k, x) => { if (!z[k] || String(x.zeit || '') > String(z[k].zeit || '')) z[k] = x; };
+const matMischen = (a, b) => { const m = {v:2, bibliothek:{}, mat:{}, auftrag:{}}, neuer = (z, k, x) => { if (!z[k] || String(x.zeit || '') > String(z[k].zeit || '')) z[k] = x; };
   for (const q of [a, b]) { for (const [k, x] of Object.entries((q && q.mat) || {})) neuer(m.mat, k, x);
+    for (const [k, x] of Object.entries((q && q.bibliothek) || {})) neuer(m.bibliothek, k, x);
     for (const [nr, l] of Object.entries((q && q.auftrag) || {})) for (const [k, x] of Object.entries(l || {})) neuer(m.auftrag[nr] = m.auftrag[nr] || {}, k, x); }
   return m; };
+function matBibliothek(){
+  const b = {};
+  const texturHolz = {eiche:'eiche.jpg', kiefer:'kiefer.jpg', esche:'hell.jpg', ahorn:'hell.jpg', fichte:'hell.jpg', birke:'hell.jpg', laerche:'hell.jpg', arve:'hell.jpg', buche:'eiche.jpg'};
+  for (const [k, h] of Object.entries(HOLZ)) b['holz-' + k] = {id:'holz-' + k, name:h[0], kategorie:'Holz', art:'holz', holz:k, farbe:h[1], glanz:'naturmatt', textur:texturHolz[k] || 'eiche.jpg', standard:true};
+  for (const [k, s] of Object.entries(STEIN)) b['stein-' + k] = {id:'stein-' + k, name:s[0], kategorie:s[3] === 'natur' ? 'Naturstein' : 'Kunststein', art:'stein', stein:k, farbe:s[1], glanz:'matt', standard:true};
+  return Object.assign(b, MATL.bibliothek || {});
+}
+function matWirkung(e, fallback){
+  if (!e) return null;
+  const art = e.art || 'uni';
+  return {art:art === 'holz' ? 'holz' : art === 'stein' ? 'stein' : 'uni',
+    holz:e.holz || '', stein:e.stein || '', farbe:e.farbe || fallback || '#cccccc',
+    glanz:e.glanz || '', materialId:e.materialId || '', textur:e.textur || '', text:e.name || e.dekor || e.hersteller || ''};
+}
 function matWirkt(code, label){
   const e = MATL.mat[code];
+  if (e && e.materialId) {
+    const b = matBibliothek()[e.materialId];
+    if (b) return Object.assign(matWirkung(b, e.farbe), {
+      ...(e.farbe ? {farbe:e.farbe} : {}),
+      ...(e.glanz ? {glanz:e.glanz} : {}),
+      fest:true
+    });
+  }
   if (e && e.art === 'holz' && HOLZ[e.holz]) return {art:'holz', holz:e.holz, farbe:e.farbe || HOLZ[e.holz][1], text:HOLZ[e.holz][0], fest:true};
   if (e && e.art === 'stein' && STEIN[e.stein]) return {art:'uni', farbe:e.farbe || STEIN[e.stein][1], text:STEIN[e.stein][0], fest:true};
   if (e && e.art === 'uni' && e.farbe) return {art:'uni', farbe:e.farbe, text:'Farbe', fest:true};
@@ -1454,20 +1478,22 @@ async function matLaden(){
 }
 function vMaterialien(neuLaden = true){
   if (neuLaden) matLaden().then(() => { if (aktuell().name === 'verwaltung' && aktuell().args[0] === 'materialien') vMaterialien(false); });
+  const bibliothek = matBibliothek();
   const codes = Object.assign({}, ...Object.keys(MATL.mat).map(k => ({[k]:{label:''}})), MATC.codes || {});
   const alle = Object.entries(codes).filter(([k, c]) => k && !/^__/.test(k) && !/^(Beschläge|Elektro|Bearbeitungen|Bestand \(Gruppe 0\)|Ohne Listeneintrag|Nicht eindeutig)$/.test(c.label || '') && !/glas/i.test(k + ' ' + (c.label || ''))).map(([code, c]) => ({code, label:c.label || '', n:(c.auftraege || []).length, w:matWirkt(code, c.label)}));
   alle.sort((x, y) => (!!x.w - !!y.w) || x.label.localeCompare(y.label, 'de') || x.code.localeCompare(y.code));
   const q = MATF.q.toLowerCase(), offen = alle.filter(x => !x.w).length;
   const zeigen = alle.filter(x => (!MATF.offen || !x.w) && (!q || (x.code + ' ' + x.label).toLowerCase().includes(q)));
-  const wahl = x => { const e = MATL.mat[x.code], art = e && e.art !== 'auto' ? (e.art === 'holz' ? 'holz:' + e.holz : e.art === 'stein' ? 'stein:' + e.stein : 'uni') : 'auto', erk = matErkannt(x.code, x.label);
+  const wahl = x => { const e = MATL.mat[x.code], art = e && e.materialId ? 'katalog:' + e.materialId : e && e.art !== 'auto' ? (e.art === 'holz' ? 'holz:' + e.holz : e.art === 'stein' ? 'stein:' + e.stein : 'uni') : 'auto', erk = matErkannt(x.code, x.label);
     return `<select class="eingabe" data-mt-art="${esc(x.code)}" aria-label="Aussehen ${esc(x.label || x.code)}">
       <option value="auto" ${art === 'auto' ? 'selected' : ''}>Automatisch${erk ? ' (' + esc(erk.text) + ')' : ' – nicht erkannt'}</option>
-      <optgroup label="Holz">${Object.entries(HOLZ).map(([k, h]) => `<option value="holz:${k}" ${art === 'holz:' + k ? 'selected' : ''}>${esc(h[0])}</option>`).join('')}</optgroup>
-      ${steinOpt(art)}
-      <option value="uni" ${art === 'uni' ? 'selected' : ''}>Farbe (Dekor, Lack …)</option></select>`; };
+      <optgroup label="Materialbibliothek">${Object.entries(bibliothek).map(([id, m]) => `<option value="katalog:${esc(id)}" ${art === 'katalog:' + id ? 'selected' : ''}>${esc(m.name)}${m.hersteller ? ' · ' + esc(m.hersteller) : ''}</option>`).join('')}</optgroup>
+      <option value="uni" ${art === 'uni' ? 'selected' : ''}>Uni-/Lackfarbe (direkt)</option>
+      ${art !== 'auto' && art !== 'uni' && !art.startsWith('katalog:') ? `<option value="${esc(art)}" selected>Alte Zuordnung (${esc(x.w ? x.w.text : art)})</option>` : ''}</select>`; };
+  const eigene = Object.entries(MATL.bibliothek || {}).filter(([, m]) => !m.standard);
+  const texturen = Object.values(bibliothek).filter(m => !m.standard && m.textur);
   $('#b-v').innerHTML = `${keinRepoHinweis()}<div class="karte"><div class="zwischen" style="flex-wrap:wrap;gap:10px"><div><h3 style="margin:0">Materialien im 3D</h3>
-    <p class="klein matt" style="margin:4px 0 0">Im 3D schaltet der Knopf «Echt» zwischen Unterscheidungsfarben und echtem Aussehen. Hier legst du fest, wie ein Materialcode echt aussieht.
-    Holzarten mit Maserung, Dekore und Lacke als Farbe. Ohne Festlegung wird am Namen erkannt (Eiche, Fichte, schwarz …).</p></div>
+    <p class="klein matt" style="margin:4px 0 0">Materialcodes aus CAD/Cut-Rite werden einer zentralen Materialkarte zugeordnet. Auftragsfarben bleiben eigene Überschreibungen.</p></div>
     <div class="zeile" style="flex-wrap:wrap;gap:8px"><input class="eingabe suche" type="search" placeholder="Code oder Name suchen" data-mt-q value="${esc(MATF.q)}" aria-label="Materialien suchen">
     <label class="mt-chk"><input type="checkbox" data-mt-offen ${MATF.offen ? 'checked' : ''}> nur nicht erkannte (${offen})</label></div></div>
     ${alle.length ? `<div class="tw" style="margin-top:12px"><table class="tabelle mkarten" id="mt-liste"><thead><tr><th></th><th>Material</th><th>Aufträge</th><th>Aussehen</th><th>Farbton</th></tr></thead><tbody>
@@ -1478,15 +1504,85 @@ function vMaterialien(neuLaden = true){
       </tbody></table></div>${zeigen.length ? '' : '<p class="klein matt">Keine Treffer.</p>'}`
     : `<div class="leerhinweis">Noch keine Materialcodes. Sie werden beim nächsten Veröffentlichen aus allen 3D-Ansichten gesammelt (Knopf «Beta-Daten aktualisieren»).</div>`}
     <p class="sehrklein matt" style="margin-top:10px">Änderungen gelten auf diesem Gerät sofort, auf allen anderen Geräten und in den Kundenlinks nach dem nächsten Veröffentlichen (startet automatisch).</p></div>`;
+  $('#b-v').insertAdjacentHTML('beforeend', `<div class="karte"><h3>Eigene Materialbibliothek</h3>
+    <p class="klein matt">Lege wiederverwendbare Materialien mit Hersteller-/Dekorangaben, Farbe und Oberfläche an. Die Texturverwaltung kann später ergänzt werden.</p>
+    <form id="mt-bib-form">
+      <div class="zeile" style="flex-wrap:wrap;gap:8px">
+        <input class="eingabe" data-mb-name required maxlength="100" placeholder="Materialname" aria-label="Materialname">
+        <input class="eingabe" data-mb-hersteller maxlength="80" placeholder="Hersteller (optional)" aria-label="Hersteller">
+        <input class="eingabe" data-mb-dekor maxlength="80" placeholder="Dekor-/Produktcode" aria-label="Dekor- oder Produktcode">
+      </div>
+      <div class="zeile" style="flex-wrap:wrap;gap:8px;margin-top:8px">
+        <label class="klein">Art <select class="eingabe" data-mb-art><option value="uni">Uni / Lack</option><option value="holz">Holz mit Maserung</option><option value="stein">Stein</option></select></label>
+        <label class="klein" data-mb-holzbox hidden>Holzart <select class="eingabe" data-mb-holz>${Object.entries(HOLZ).map(([k,h])=>`<option value="${k}">${esc(h[0])}</option>`).join('')}</select></label>
+        <label class="klein" data-mb-steinbox hidden>Steinart <select class="eingabe" data-mb-stein>${Object.entries(STEIN).map(([k,s])=>`<option value="${k}">${esc(s[0])}</option>`).join('')}</select></label>
+        <label class="klein">Farbe <input type="color" data-mb-farbe value="#b48a5c" aria-label="Materialfarbe"></label>
+        <label class="klein">Oberfläche <select class="eingabe" data-mb-glanz>${Object.entries(GLANZ).map(([k,g])=>`<option value="${k}" ${k==='naturmatt'?'selected':''}>${esc(g[0])}</option>`).join('')}</select></label>
+        <label class="klein">Textur <select class="eingabe" data-mb-textur><option value="">Automatisch</option><option value="eiche.jpg">Eiche Veneer 02 (CC0)</option><option value="eiche_dunkel.jpg">Black Oak Veneer (CC0)</option><option value="hell.jpg">Helle Holzoberfläche (CC0)</option><option value="kiefer.jpg">Oregon Pine Werkstatt (intern)</option>
+          ${texturen.map(m => `<option value="${esc(m.textur)}">${esc([m.hersteller, m.dekor, m.name].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>
+      </div>
+      <div class="zeile" style="gap:8px;margin-top:8px"><button class="knopf" type="submit" data-mb-submit>Material speichern</button><button class="knopf leer" type="button" data-mb-cancel hidden>Abbrechen</button><span class="sehrklein matt" data-mb-info></span></div>
+    </form>
+    ${eigene.length ? `<div class="tw" style="margin-top:12px"><table class="tabelle"><thead><tr><th></th><th>Material</th><th>Art</th><th>Aktionen</th></tr></thead><tbody>${eigene.map(([id,m])=>`<tr><td>${matMuster({farbe:m.farbe,art:m.art})}</td><td><b>${esc(m.name)}</b><div class="sehrklein matt">${esc([m.hersteller,m.dekor].filter(Boolean).join(' · '))}</div></td><td>${esc(m.art==='holz'?'Holz':m.art==='stein'?'Stein':'Uni/Lack')}</td><td><button class="textknopf" type="button" data-mb-edit="${esc(id)}">Bearbeiten</button> <button class="textknopf" type="button" data-mb-delete="${esc(id)}">Löschen</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="sehrklein matt">Noch keine eigenen Materialien angelegt.</p>'}
+  </div>`);
   const tb = $('#mt-liste');
   if (tb) tb.addEventListener('change', ev => {
     const t = ev.target, code = t.dataset.mtArt || t.dataset.mtFarbe; if (!code) return;
     const alt = MATL.mat[code] || {}, z = jetztIso();
     if (t.dataset.mtArt) { const v = t.value;
-      MATL.mat[code] = v === 'auto' ? {art:'auto', zeit:z} : v.startsWith('stein:') ? {art:'stein', stein:v.slice(6), farbe:STEIN[v.slice(6)][1], zeit:z} : v === 'uni' ? {art:'uni', farbe:alt.farbe || (matErkannt(code, '') || {}).farbe || '#cccccc', zeit:z} : {art:'holz', holz:v.slice(5), farbe:HOLZ[v.slice(5)][1], zeit:z}; }
-    else MATL.mat[code] = Object.assign({}, alt, {art:alt.art && alt.art !== 'auto' ? alt.art : 'uni', farbe:t.value, zeit:z});
+      if (v.startsWith('katalog:')) {
+        const id = v.slice(8), m = bibliothek[id];
+        MATL.mat[code] = m ? {materialId:id, zeit:z} : {art:'auto', zeit:z};
+      } else MATL.mat[code] = v === 'auto' ? {art:'auto', zeit:z} : v.startsWith('stein:') ? {art:'stein', stein:v.slice(6), farbe:STEIN[v.slice(6)][1], zeit:z} : v === 'uni' ? {art:'uni', farbe:alt.farbe || (matErkannt(code, '') || {}).farbe || '#cccccc', zeit:z} : {art:'holz', holz:v.slice(5), farbe:HOLZ[v.slice(5)][1], zeit:z}; }
+    else MATL.mat[code] = alt.materialId ? Object.assign({}, alt, {farbe:t.value, zeit:z}) : Object.assign({}, alt, {art:alt.art && alt.art !== 'auto' ? alt.art : 'uni', farbe:t.value, zeit:z});
     matSpeichern(); vMaterialien(false);
   });
+  const form = $('#mt-bib-form');
+  if (form){
+    const art = $('[data-mb-art]', form), holzbox = $('[data-mb-holzbox]', form), steinbox = $('[data-mb-steinbox]', form);
+    const umschalten = () => { holzbox.hidden = art.value !== 'holz'; steinbox.hidden = art.value !== 'stein'; };
+    art.addEventListener('change', umschalten);
+    $('[data-mb-cancel]', form).addEventListener('click', () => { form.reset(); form.dataset.editId=''; $('[data-mb-submit]', form).textContent='Material speichern'; $('[data-mb-cancel]', form).hidden=true; umschalten(); });
+    form.addEventListener('submit', ev => {
+      ev.preventDefault();
+      const name=$('[data-mb-name]',form).value.trim(), hersteller=$('[data-mb-hersteller]',form).value.trim(), dekor=$('[data-mb-dekor]',form).value.trim(), typ=art.value;
+      const slug = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60);
+      let id=form.dataset.editId || [hersteller,dekor,name].map(slug).filter(Boolean).join('-');
+      if (!id) { toast('Bitte einen Materialnamen eingeben.'); return; }
+      if (!form.dataset.editId && (bibliothek[id] || MATL.bibliothek[id])) id += '-' + Date.now().toString(36);
+      const m=Object.assign({}, MATL.bibliothek[id] || {}, {id,name,hersteller,dekor,art:typ,farbe:$('[data-mb-farbe]',form).value.toUpperCase(),glanz:$('[data-mb-glanz]',form).value,textur:$('[data-mb-textur]',form).value,zeit:jetztIso()});
+      if (typ==='holz') m.holz=$('[data-mb-holz]',form).value;
+      if (typ==='stein') m.stein=$('[data-mb-stein]',form).value;
+      MATL.bibliothek=MATL.bibliothek||{}; MATL.bibliothek[id]=m;
+      form.reset(); form.dataset.editId=''; $('[data-mb-submit]',form).textContent='Material speichern'; $('[data-mb-cancel]',form).hidden=true; umschalten();
+      matSpeichern('Verwaltung: Materialbibliothek');
+      vMaterialien(false);
+    });
+    if (!MATF.clickBound) {
+      $('#b-v').addEventListener('click', ev => {
+      const edit=ev.target.closest('[data-mb-edit]'), del=ev.target.closest('[data-mb-delete]');
+      const currentForm=$('#mt-bib-form');
+      if (!currentForm) return;
+      if (edit){
+        const m=MATL.bibliothek[edit.dataset.mbEdit]; if (!m) return;
+        const a=$('[data-mb-art]',currentForm);
+        currentForm.dataset.editId=m.id; $('[data-mb-name]',currentForm).value=m.name||''; $('[data-mb-hersteller]',currentForm).value=m.hersteller||''; $('[data-mb-dekor]',currentForm).value=m.dekor||'';
+        a.value=m.art||'uni'; $('[data-mb-holz]',currentForm).value=m.holz||Object.keys(HOLZ)[0]; $('[data-mb-stein]',currentForm).value=m.stein||Object.keys(STEIN)[0];
+        $('[data-mb-farbe]',currentForm).value=(m.farbe||'#cccccc').toLowerCase(); $('[data-mb-glanz]',currentForm).value=m.glanz||'naturmatt'; $('[data-mb-textur]',currentForm).value=m.textur||'';
+        $('[data-mb-submit]',currentForm).textContent='Änderungen speichern'; $('[data-mb-cancel]',currentForm).hidden=false;
+        $('[data-mb-holzbox]',currentForm).hidden=a.value!=='holz'; $('[data-mb-steinbox]',currentForm).hidden=a.value!=='stein';
+        currentForm.scrollIntoView({behavior:'smooth',block:'center'});
+      }
+      if (del){
+        const id=del.dataset.mbDelete;
+        if (Object.values(MATL.mat||{}).some(e=>e.materialId===id)){ toast('Dieses Material ist noch Materialcodes zugeordnet. Zuordnungen zuerst ändern.'); return; }
+        if (!confirm('Material aus der Bibliothek löschen?')) return;
+        delete MATL.bibliothek[id]; matSpeichern('Verwaltung: Materialbibliothek'); vMaterialien(false);
+      }
+      });
+      MATF.clickBound=true;
+    }
+  }
   const qi = $('[data-mt-q]'); if (qi) qi.addEventListener('input', () => { MATF.q = qi.value; clearTimeout(MATF.t); MATF.t = setTimeout(() => { vMaterialien(false); const x = $('[data-mt-q]'); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }, 300); });
   const oc = $('[data-mt-offen]'); if (oc) oc.addEventListener('change', () => { MATF.offen = oc.checked; vMaterialien(false); });
 }

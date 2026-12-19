@@ -6,7 +6,13 @@
 (function(){
   'use strict';
   const LIB = '../lib/pathtracer.js';
-  const FORMATE = { bild:'Wie der Bildschirm', quer:'Querformat 1920 × 1080', hoch:'Hochformat 1080 × 1350', gross:'Gross 3000 × 2000' };
+  const FORMATE = {
+    bild:'Wie der Bildschirm',
+    vorschau:'Vorschau 1280 × 720',
+    quer:'Querformat 1920 × 1080',
+    hoch:'Hochformat 1080 × 1350',
+    gross:'Druck 3000 × 2000'
+  };
   let PT = null, ov = null, lauf = null;
 
   const css = `
@@ -123,6 +129,7 @@
 
   function groesse(V, art){
     const c = V.renderer.domElement, a = c.clientWidth / Math.max(1, c.clientHeight), touch = matchMedia('(pointer: coarse)').matches;
+    if (art === 'vorschau') return [1280, 720];
     if (art === 'quer') return [1920, 1080];
     if (art === 'hoch') return [1080, 1350];
     if (art === 'gross') return [3000, 2000];
@@ -296,18 +303,29 @@
     try { const r = await fetch('renders.json?t=' + Date.now(), {cache:'no-store'}); if (!r.ok) return [];
       return JSON.parse(new TextDecoder().decode(await entschl(await r.json()))) || []; } catch(e){ return []; }
   }
-  function szeneJson(V, w, h){
+  function szeneJson(V, w, h, profil){
     const T = V.THREE, v = new T.Vector3(), teile = [];
     for (const t of V.renderTeile()){
-      const pos = t.g.attributes.position, P = [];
-      for (const g of [t.g, t.gm]) if (g && g.index) for (let k = 0; k < g.index.count; k++){ const j = g.index.getX(k);
-        v.set(pos.getX(j), pos.getY(j), pos.getZ(j)).applyMatrix4(t.M); P.push(Math.round(v.x * 10000), Math.round(v.y * 10000), Math.round(v.z * 10000)); }
-      if (!P.length) continue;
+      const V3 = [], I = [], indizes = new Map();
+      for (const g of [t.g, t.gm]){
+        if (!g || !g.index) continue;
+        const pos = g.attributes.position;
+        for (let k = 0; k < g.index.count; k++){
+          const j = g.index.getX(k);
+          v.set(pos.getX(j), pos.getY(j), pos.getZ(j)).applyMatrix4(t.M);
+          const P = [Math.round(v.x * 10000), Math.round(v.y * 10000), Math.round(v.z * 10000)];
+          const key = P.join(',');
+          let index = indizes.get(key);
+          if (index === undefined){ index = V3.length / 3; indizes.set(key, index); V3.push(...P); }
+          I.push(index);
+        }
+      }
+      if (!I.length) continue;
       const L = t.lauf && t.lauf.ax ? {ax:t.lauf.ax.toArray(), u:t.lauf.u.toArray(), v:t.lauf.v.toArray()} : null;
-      teile.push({i:t.i, k:t.k, farbe:t.farbe, holz:!!t.holz, hart:t.hart || '', beize:t.beize || '', stein:t.stein || '', glas:!!t.glas, glanz:t.glanz || '', lauf:L, P});
+      teile.push({i:t.i, k:t.k, farbe:t.farbe, holz:!!t.holz, hart:t.hart || '', beize:t.beize || '', stein:t.stein || '', glas:!!t.glas, glanz:t.glanz || '', textur:t.textur || '', lauf:L, V:V3, I});
     }
     const c = V.camera, vw = c.view && c.view.enabled ? c.view : null;
-    return JSON.stringify({v:1, w, h, cam:{pos:c.position.toArray(), q:c.quaternion.toArray(), fov:c.fov, offY: vw ? vw.offsetY / vw.fullHeight : 0}, teile});
+    return JSON.stringify({v:2, w, h, profil:profil || 'bild', cam:{pos:c.position.toArray(), q:c.quaternion.toArray(), fov:c.fov, offY: vw ? vw.offsetY / vw.fullHeight : 0}, teile});
   }
   async function gzip(text){ return new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); }
   function b64(u8){ let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
@@ -318,12 +336,13 @@
   }
   async function hqSenden(V, w, h, samples, info){
     const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
+    const profil = el('format').value || 'bild';
     info('Szene wird zusammengestellt …');
     await new Promise(r => setTimeout(r, 30));
-    const gz = await gzip(szeneJson(V, w, h));
+    const gz = await gzip(szeneJson(V, w, h, profil));
     info(`Wird hochgeladen (${Math.round(gz.length / 1e5) / 10} MB) …`);
     const zeit = new Date().toISOString(), von = ls('beta-name') || ls('protokoll-wer') || '';
-    const auftrag = {schluessel:ORDNER, bereich:BEREICH, id, w, h, samples, von, zeit, format:el('format').value};
+    const auftrag = {schluessel:ORDNER, bereich:BEREICH, id, w, h, samples, von, zeit, format:profil, profil};
     const ref = await gh('/git/ref/heads/beta'), basis = await gh('/git/commits/' + ref.object.sha);
     const blob = async (inhalt, art) => (await gh('/git/blobs', {method:'POST', body:JSON.stringify({content:inhalt, encoding:art})})).sha;
     const s1 = await blob(b64(gz), 'base64'), s2 = await blob(JSON.stringify(auftrag), 'utf-8');
@@ -332,7 +351,7 @@
     const commit = await gh('/git/commits', {method:'POST', body:JSON.stringify({message:'Rendering ' + ORDNER + (von ? ' · von ' + von : ''), tree:baum.sha, parents:[ref.object.sha]})});
     const branch = (DEMO ? 'demo-render/' : 'render/') + ORDNER + '-' + Date.now();
     await gh('/git/refs', {method:'POST', body:JSON.stringify({ref:'refs/heads/' + branch, sha:commit.sha})});
-    lsSet(LAUF_KEY, JSON.stringify({id, branch, zeit:Date.now()}));
+    lsSet(LAUF_KEY, JSON.stringify({id, branch, zeit:Date.now(), status:'wartet'}));
     return id;
   }
   let warteT = null;
@@ -340,13 +359,20 @@
     clearTimeout(warteT);
     const L = (() => { try { return JSON.parse(ls(LAUF_KEY) || 'null'); } catch(e){ return null; } })(); if (!L) return;
     const min = Math.round((Date.now() - L.zeit) / 60000);
+    const status = (z) => { L.status = z; lsSet(LAUF_KEY, JSON.stringify(L)); };
     info(`Wird auf dem Server gerechnet … (${min} Min., meist 4–8 Min.). Du kannst das Fenster schliessen – das Bild kommt trotzdem.`);
     bilderKnopf();
     if ((await bilderListe()).some(x => x.id === L.id)){ lsSet(LAUF_KEY, null); info('Fertig – das Bild ist unter «Bilder».', true); bilderKnopf(); return; }
-    if (Date.now() - L.zeit > 40 * 60000){ lsSet(LAUF_KEY, null); info('Keine Antwort vom Server (über 40 Min.). Bitte nochmals versuchen.', true); return; }
+    if (Date.now() - L.zeit > 40 * 60000){ status('fehler'); L.fehler = 'Keine Antwort vom Server (über 40 Min.)'; lsSet(LAUF_KEY, JSON.stringify(L)); info(L.fehler + '. Bitte nochmals versuchen.', true); return; }
     try { const r = await gh('/actions/runs?per_page=3&branch=' + encodeURIComponent(L.branch));
       const lauf = (r.workflow_runs || [])[0];
-      if (lauf && lauf.status === 'completed' && lauf.conclusion !== 'success'){ lsSet(LAUF_KEY, null); info('Das Rechnen auf dem Server ist fehlgeschlagen. Bitte nochmals versuchen.', true); return; }
+      if (lauf && lauf.status === 'in_progress'){ status('rechnet'); info(`Server rechnet … (${min} Min.). ${lauf.html_url ? 'Laufdetails im Browser möglich.' : ''}`); }
+      if (lauf && lauf.status === 'completed' && lauf.conclusion !== 'success'){
+        status('fehler'); L.fehler = 'Das Rechnen auf dem Server ist fehlgeschlagen'; L.fehlerUrl = lauf.html_url || '';
+        lsSet(LAUF_KEY, JSON.stringify(L));
+        info(L.fehler + '. Bitte nochmals versuchen.', true);
+        return;
+      }
     } catch(e){}
     info(`Wird auf dem Server gerechnet … (${min} Min., meist 4–8 Min.). Du kannst das Fenster schliessen – das Bild kommt trotzdem.`);
     warteT = setTimeout(() => warten(info), 15000);
@@ -366,7 +392,7 @@
     const p = panel(`<h3>Hochqualität (Blender)</h3>
       <p>Die aktuelle Ansicht wird auf dem Server mit Blender gerechnet: echte Holzbilder, Glanzgrad, abgerundete Kanten, ohne Rauschen.</p>
       <p>Format: <b>${w} × ${h}</b> (oben wählbar)</p>
-      <div class="rd-zeile"><label>Qualität <select data-rd="hqq"><option value="128">Normal</option><option value="256">Sehr hoch (länger)</option></select></label></div>
+      <div class="rd-zeile"><label>Qualität <select data-rd="hqq"><option value="64">Schnell</option><option value="128" selected>Standard</option><option value="256">Sehr hoch (länger)</option></select></label></div>
       <div class="rd-zeile"><button type="button" class="haupt" data-rd="hqlos">Rechnen lassen</button><button type="button" data-rd="pzu">Abbrechen</button></div>
       <p data-rd="hqinfo"></p>`);
     const info = (t, ende) => { fussInfo(t, ende); if (ende){ const b = p.querySelector('[data-rd="hqlos"]'); if (b) b.disabled = false; } };
@@ -376,12 +402,25 @@
       try { await hqSenden(V, w, h, +p.querySelector('[data-rd="hqq"]').value, info); warten(info); }
       catch(e){ info('Senden fehlgeschlagen: ' + e.message, true); }
     };
-    if (ls(LAUF_KEY)){ p.querySelector('[data-rd="hqlos"]').disabled = true; warten(info); }
+    const lauf = laeuft();
+    if (lauf){
+      const b = p.querySelector('[data-rd="hqlos"]');
+      if (lauf.status === 'fehler'){
+        b.disabled = false; b.textContent = 'Erneut versuchen';
+        const log = lauf.fehlerUrl ? ` <a href="${lauf.fehlerUrl}" target="_blank" rel="noopener">Fehlerdetails</a>` : '';
+        info((lauf.fehler || 'Das Rechnen ist fehlgeschlagen') + '.' + log, true);
+      }else{
+        b.disabled = true; warten(info);
+      }
+    }
   }
   async function bilderPanel(){
     const l = await bilderListe(); if (!ov) return;
     const L = laeuft(), lk = L ? `<div class="rd-bild" style="cursor:default"><img alt="" style="opacity:.3"><span>Wird gerechnet … seit ${Math.max(0, Math.round((Date.now() - L.zeit) / 60000))} Min.</span></div>` : '';
-    const p = panel(`<h3>Bilder (Blender)</h3><p>Antippen = herunterladen (PNG).${L ? ' Das laufende Bild erscheint hier von selbst.' : ''}</p><div class="rd-bilder">${lk}${l.map(x => `<button type="button" class="rd-bild" data-bild="${String(x.id).replace(/[^0-9a-f]/g, '')}"><img alt=""><span>${new Date(x.zeit || Date.now()).toLocaleString('de-CH', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})} · ${x.w}×${x.h}</span></button>`).join('')}</div>
+    const p = panel(`<h3>Bilder (Blender)</h3><p>Antippen = herunterladen (PNG).${L ? ' Das laufende Bild erscheint hier von selbst.' : ''}</p><div class="rd-bilder">${lk}${l.map(x => {
+      const details = [x.w + '×' + x.h, x.samples ? 'max. ' + x.samples + ' Samples' : '', x.dauer_s ? Math.round(x.dauer_s / 60) + ' Min.' : '', x.profil || x.format || ''].filter(Boolean).join(' · ');
+      return `<button type="button" class="rd-bild" data-bild="${String(x.id).replace(/[^0-9a-f]/g, '')}"><img alt=""><span>${new Date(x.zeit || Date.now()).toLocaleString('de-CH', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})} · ${details}</span></button>`;
+    }).join('')}</div>
       <div class="rd-zeile"><button type="button" data-rd="pzu">Schliessen</button></div>`, 'bilder');
     p.querySelector('[data-rd="pzu"]').onclick = () => panel('');
     for (const b of p.querySelectorAll('[data-bild]')){
