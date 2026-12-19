@@ -1468,6 +1468,61 @@ function matWirkt(code, label){
 }
 const matMuster = w => !w ? '<span class="mt-muster leer" title="nicht festgelegt">?</span>'
   : `<span class="mt-muster${w.art === 'holz' ? ' holz' : ''}" style="--mf:${esc(w.farbe)}"></span>`;
+// Dekor-Wähler (19.12., Wunsch Mathias «beim Material zuweisen auch die Egger- oder Swiss-Krono-Dekore zuordnen, mit Filter und Suche»):
+// Fenster über allem (#b-dekor), Suche über Name/Dekor-Nr./Hersteller/Holzart, Filter Hersteller + Art, Kacheln mit Farbmuster (Dekorbilder sind nur intern).
+const DK = {q:'', h:'', art:''};
+const dkHerst = m => m.standard ? (m.art === 'stein' ? 'Stein allgemein' : 'Holz allgemein') : m.hersteller ? String(m.hersteller).toLowerCase().replace(/(^|[\s-])\S/g, c => c.toUpperCase()) : 'Eigene';
+const dkArtText = a => a === 'holz' ? 'Holz' : a === 'stein' ? 'Stein' : 'Uni';
+function dekorEintrag(id){
+  const m = matBibliothek()[id]; if (!m) return null;
+  const e = {materialId:id, art:m.art === 'holz' || m.art === 'stein' ? m.art : 'uni', farbe:m.farbe || '#cccccc', name:[m.name, m.dekor && !String(m.name || '').includes(m.dekor) ? m.dekor : ''].filter(Boolean).join(' ')};
+  if (m.hersteller) e.hersteller = m.hersteller;
+  if (e.art === 'holz') e.holz = HOLZ[m.holz] ? m.holz : 'eiche';
+  if (e.art === 'stein') e.stein = STEIN[m.stein] ? m.stein : Object.keys(STEIN)[0];
+  if (m.textur) e.textur = m.textur;
+  return e;
+}
+const dekorText = e => !e ? '' : [e.name || e.materialId, e.hersteller ? dkHerst(e) : ''].filter(Boolean).join(' · ');
+function dekorWahl({titel, wert, wahl, zu}){
+  const bib = matBibliothek(), alle = Object.entries(bib).map(([id, m]) => ({id, m, h:dkHerst(m),
+    such:[id, m.name, m.dekor, m.hersteller, m.holz && HOLZ[m.holz] ? HOLZ[m.holz][0] : '', m.stein && STEIN[m.stein] ? STEIN[m.stein][0] : '', dkArtText(m.art)].filter(Boolean).join(' ').toLowerCase()}));
+  const hs = {}; alle.forEach(x => { hs[x.h] = (hs[x.h] || 0) + 1; });
+  const hListe = Object.keys(hs).sort((a, b) => (/allgemein|Eigene/.test(a) - /allgemein|Eigene/.test(b)) || a.localeCompare(b, 'de'));
+  if (DK.h && !hs[DK.h]) DK.h = '';
+  let box = $('#b-dekor'); if (box) box.remove();
+  box = document.createElement('div'); box.id = 'b-dekor'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', titel || 'Dekor wählen');
+  ($('#beta') || document.body).appendChild(box);
+  const MAX = 240;
+  const chip = (wert, text, an, attr) => `<button type="button" class="dk-chip${an ? ' an' : ''}" ${attr}="${esc(wert)}" aria-pressed="${an}">${esc(text)}</button>`;
+  box.innerHTML = `<div class="dk-box"><div class="dk-kopf"><h3>${esc(titel || 'Dekor wählen')}</h3><button type="button" class="knopf klein leer" data-dk-zu aria-label="Schliessen">✕</button></div>
+    <input class="eingabe dk-q" type="search" data-dk-q placeholder="Suchen: Name, Dekor-Nr. (z. B. U999, H1145), Holzart …" value="${esc(DK.q)}" aria-label="Dekor suchen">
+    <div class="dk-filter" data-dk-hbox>${chip('', 'Alle Hersteller', !DK.h, 'data-dk-h')}${hListe.map(h => chip(h, h + ' (' + hs[h] + ')', DK.h === h, 'data-dk-h')).join('')}</div>
+    <div class="dk-filter" data-dk-abox>${chip('', 'Alle Arten', !DK.art, 'data-dk-art')}${['uni', 'holz', 'stein'].map(a => chip(a, dkArtText(a), DK.art === a, 'data-dk-art')).join('')}</div>
+    <div class="sehrklein matt" data-dk-zahl></div><div class="dk-raster" data-dk-raster></div></div>`;
+  const zeichnen = () => {
+    const w = DK.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const t = alle.filter(x => (!DK.h || x.h === DK.h) && (!DK.art || (x.m.art || 'uni') === DK.art) && w.every(q => x.such.includes(q)));
+    const genau = x => w.length === 1 && String(x.m.dekor || '').toLowerCase() === w[0];
+    t.sort((a, b) => (b.id === wert) - (a.id === wert) || genau(b) - genau(a) || String(a.m.name).localeCompare(String(b.m.name), 'de'));
+    $('[data-dk-zahl]', box).textContent = t.length ? `${t.length} Dekor${t.length === 1 ? '' : 'e'}${t.length > MAX ? ` – die ersten ${MAX} gezeigt, Suche verfeinern` : ''}` : 'Keine Treffer.';
+    $('[data-dk-raster]', box).innerHTML = t.slice(0, MAX).map(x => `<button type="button" class="dk-kachel${x.id === wert ? ' an' : ''}" data-dk-id="${esc(x.id)}" title="${esc([x.m.name, x.m.dekor, x.h].filter(Boolean).join(' · '))}">
+      <span class="mt-muster${x.m.art === 'holz' ? ' holz' : ''}" style="--mf:${esc(x.m.farbe || '#ccc')}"></span><span class="dk-txt"><b>${esc(x.m.name || x.id)}</b><span class="sehrklein matt">${esc([x.m.dekor, x.h, dkArtText(x.m.art)].filter(Boolean).join(' · '))}</span></span></button>`).join('');
+  };
+  const schliessen = gewaehlt => { box.remove(); document.removeEventListener('keydown', taste, true); if (!gewaehlt && zu) zu(); };
+  const taste = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); ev.preventDefault(); schliessen(false); } };
+  document.addEventListener('keydown', taste, true);
+  box.addEventListener('input', ev => { if (ev.target.matches('[data-dk-q]')) { DK.q = ev.target.value; zeichnen(); } });
+  box.addEventListener('click', ev => {
+    const t = ev.target.closest('button,[data-dk-zu]');
+    if (ev.target === box || (t && t.matches('[data-dk-zu]'))) return schliessen(false);
+    if (!t) return;
+    if (t.matches('[data-dk-h]')) { DK.h = t.dataset.dkH; $$('[data-dk-h]', box).forEach(b => { b.classList.toggle('an', b === t); b.setAttribute('aria-pressed', b === t); }); zeichnen(); }
+    else if (t.matches('[data-dk-art]')) { DK.art = t.dataset.dkArt; $$('[data-dk-art]', box).forEach(b => { b.classList.toggle('an', b === t); b.setAttribute('aria-pressed', b === t); }); zeichnen(); }
+    else if (t.matches('[data-dk-id]')) { const id = t.dataset.dkId; schliessen(true); wahl(id); }
+  });
+  zeichnen();
+  setTimeout(() => { const q = $('[data-dk-q]', box); if (q && !matchMedia('(pointer:coarse)').matches) q.focus(); }, 0);
+}
 async function matLaden(){
   if (!repoBereit()) return;
   try {
@@ -1475,6 +1530,10 @@ async function matLaden(){
     if (a.d) { MATL = matMischen(a.d, MATL); ls.set('beta-materialien', JSON.stringify(MATL)); }
     if (b.d) { MATC = b.d; ls.set('beta-materialcodes', JSON.stringify(MATC)); }
   } catch(e){}
+}
+function mtDekorWahl(code){
+  const e = MATL.mat[code] || {}, c = (MATC.codes || {})[code] || {};
+  dekorWahl({titel:'Dekor für ' + (c.label || code), wert:e.materialId || '', wahl: id => { MATL.mat[code] = Object.assign(dekorEintrag(id), {zeit:jetztIso()}); matSpeichern(); vMaterialien(false); }});
 }
 function vMaterialien(neuLaden = true){
   if (neuLaden) matLaden().then(() => { if (aktuell().name === 'verwaltung' && aktuell().args[0] === 'materialien') vMaterialien(false); });
@@ -1484,13 +1543,18 @@ function vMaterialien(neuLaden = true){
   alle.sort((x, y) => (!!x.w - !!y.w) || x.label.localeCompare(y.label, 'de') || x.code.localeCompare(y.code));
   const q = MATF.q.toLowerCase(), offen = alle.filter(x => !x.w).length;
   const zeigen = alle.filter(x => (!MATF.offen || !x.w) && (!q || (x.code + ' ' + x.label).toLowerCase().includes(q)));
+  const kurzListe = Object.fromEntries(Object.entries(bibliothek).filter(([, m]) => m.standard || !m.quelle));
   const wahl = x => { const e = MATL.mat[x.code], art = e && e.materialId ? 'katalog:' + e.materialId : e && e.art !== 'auto' ? (e.art === 'holz' ? 'holz:' + e.holz : e.art === 'stein' ? 'stein:' + e.stein : 'uni') : 'auto', erk = matErkannt(x.code, x.label);
-    return `<select class="eingabe" data-mt-art="${esc(x.code)}" aria-label="Aussehen ${esc(x.label || x.code)}">
+    return `<div class="zeile" style="gap:6px;flex-wrap:nowrap"><select class="eingabe" data-mt-art="${esc(x.code)}" data-vorher="${esc(art)}" aria-label="Aussehen ${esc(x.label || x.code)}">
       <option value="auto" ${art === 'auto' ? 'selected' : ''}>Automatisch${erk ? ' (' + esc(erk.text) + ')' : ' – nicht erkannt'}</option>
-      <optgroup label="Materialbibliothek">${Object.entries(bibliothek).map(([id, m]) => `<option value="katalog:${esc(id)}" ${art === 'katalog:' + id ? 'selected' : ''}>${esc(m.name)}${m.hersteller ? ' · ' + esc(m.hersteller) : ''}</option>`).join('')}</optgroup>
+      <option value="dekor">🔍 Dekor suchen (Egger, Swiss Krono …)</option>
+      ${art.startsWith('katalog:') && bibliothek[art.slice(8)] && !kurzListe[art.slice(8)] ? `<option value="${esc(art)}" selected>${esc(dekorText(dekorEintrag(art.slice(8))))}</option>` : ''}
+      <optgroup label="Holz, Stein, eigene Materialien">${Object.entries(kurzListe).map(([id, m]) => `<option value="katalog:${esc(id)}" ${art === 'katalog:' + id ? 'selected' : ''}>${esc(m.name)}${m.hersteller ? ' · ' + esc(m.hersteller) : ''}</option>`).join('')}</optgroup>
       <option value="uni" ${art === 'uni' ? 'selected' : ''}>Uni-/Lackfarbe (direkt)</option>
-      ${art !== 'auto' && art !== 'uni' && !art.startsWith('katalog:') ? `<option value="${esc(art)}" selected>Alte Zuordnung (${esc(x.w ? x.w.text : art)})</option>` : ''}</select>`; };
-  const eigene = Object.entries(MATL.bibliothek || {}).filter(([, m]) => !m.standard);
+      ${art !== 'auto' && art !== 'uni' && !art.startsWith('katalog:') ? `<option value="${esc(art)}" selected>Alte Zuordnung (${esc(x.w ? x.w.text : art)})</option>` : ''}</select>
+      <button class="knopf klein leer" type="button" data-a="mt-dekor" data-code="${esc(x.code)}" title="Dekor aus der Bibliothek suchen">🔍</button></div>`; };
+  const eigene = Object.entries(MATL.bibliothek || {}).filter(([, m]) => !m.standard && !m.quelle);
+  const kollektion = {}; Object.values(MATL.bibliothek || {}).forEach(m => { if (m.quelle && !m.standard) kollektion[dkHerst(m)] = (kollektion[dkHerst(m)] || 0) + 1; });
   const texturen = Object.values(bibliothek).filter(m => !m.standard && m.textur);
   $('#b-v').innerHTML = `${keinRepoHinweis()}<div class="karte"><div class="zwischen" style="flex-wrap:wrap;gap:10px"><div><h3 style="margin:0">Materialien im 3D</h3>
     <p class="klein matt" style="margin:4px 0 0">Materialcodes aus CAD/Cut-Rite werden einer zentralen Materialkarte zugeordnet. Auftragsfarben bleiben eigene Überschreibungen.</p></div>
@@ -1524,15 +1588,17 @@ function vMaterialien(neuLaden = true){
       <div class="zeile" style="gap:8px;margin-top:8px"><button class="knopf" type="submit" data-mb-submit>Material speichern</button><button class="knopf leer" type="button" data-mb-cancel hidden>Abbrechen</button><span class="sehrklein matt" data-mb-info></span></div>
     </form>
     ${eigene.length ? `<div class="tw" style="margin-top:12px"><table class="tabelle"><thead><tr><th></th><th>Material</th><th>Art</th><th>Aktionen</th></tr></thead><tbody>${eigene.map(([id,m])=>`<tr><td>${matMuster({farbe:m.farbe,art:m.art})}</td><td><b>${esc(m.name)}</b><div class="sehrklein matt">${esc([m.hersteller,m.dekor].filter(Boolean).join(' · '))}</div></td><td>${esc(m.art==='holz'?'Holz':m.art==='stein'?'Stein':'Uni/Lack')}</td><td><button class="textknopf" type="button" data-mb-edit="${esc(id)}">Bearbeiten</button> <button class="textknopf" type="button" data-mb-delete="${esc(id)}">Löschen</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="sehrklein matt">Noch keine eigenen Materialien angelegt.</p>'}
+    ${Object.keys(kollektion).length ? `<p class="sehrklein matt" style="margin-top:10px">Hersteller-Kollektionen: ${Object.entries(kollektion).map(([h, n]) => esc(h) + ' ' + n).join(' · ')} Dekore – zuordnen über «🔍 Dekor suchen».</p>` : ''}
   </div>`);
   const tb = $('#mt-liste');
   if (tb) tb.addEventListener('change', ev => {
     const t = ev.target, code = t.dataset.mtArt || t.dataset.mtFarbe; if (!code) return;
     const alt = MATL.mat[code] || {}, z = jetztIso();
     if (t.dataset.mtArt) { const v = t.value;
+      if (v === 'dekor') { t.value = t.dataset.vorher || 'auto'; return mtDekorWahl(code); }
       if (v.startsWith('katalog:')) {
         const id = v.slice(8), m = bibliothek[id];
-        MATL.mat[code] = m ? {materialId:id, zeit:z} : {art:'auto', zeit:z};
+        MATL.mat[code] = m ? Object.assign(dekorEintrag(id), {zeit:z}) : {art:'auto', zeit:z};
       } else MATL.mat[code] = v === 'auto' ? {art:'auto', zeit:z} : v.startsWith('stein:') ? {art:'stein', stein:v.slice(6), farbe:STEIN[v.slice(6)][1], zeit:z} : v === 'uni' ? {art:'uni', farbe:alt.farbe || (matErkannt(code, '') || {}).farbe || '#cccccc', zeit:z} : {art:'holz', holz:v.slice(5), farbe:HOLZ[v.slice(5)][1], zeit:z}; }
     else MATL.mat[code] = alt.materialId ? Object.assign({}, alt, {farbe:t.value, zeit:z}) : Object.assign({}, alt, {art:alt.art && alt.art !== 'auto' ? alt.art : 'uni', farbe:t.value, zeit:z});
     matSpeichern(); vMaterialien(false);
@@ -1622,19 +1688,22 @@ function farbMix(a, b, t){
 const beizText = b => !b ? '' : BEIZEN[b.art] ? BEIZEN[b.art][0] : 'gebeizt ' + (b.art === 'ral' ? 'RAL ' + b.wert : b.art === 'ncs' ? 'NCS ' + b.wert : b.farbe);
 function mtZeile(nr, x){
   const e = matImAuftrag(nr, x.code) || {}, std = matWirkt(x.code, x.label);
-  const art = e.art === 'holz' ? 'holz:' + e.holz : e.art === 'stein' ? 'stein:' + e.stein : e.ral ? 'ral' : e.ncs ? 'ncs' : e.art === 'uni' ? 'farbe' : 'auto';
+  const art = e.materialId ? 'katalog:' + e.materialId : e.art === 'holz' ? 'holz:' + e.holz : e.art === 'stein' ? 'stein:' + e.stein : e.ral ? 'ral' : e.ncs ? 'ncs' : e.art === 'uni' ? 'farbe' : 'auto';
   const farbe = e.farbe || (std && std.farbe) || '#cccccc';
   return `<div class="mta-zeile" data-mta="${esc(x.code)}">
     <span class="mt-muster${(art === 'auto' ? std && std.art === 'holz' : art.startsWith('holz')) ? ' holz' : ''}" style="--mf:${esc(art === 'auto' ? (std ? std.farbe : '#ddd') : farbe)}" data-mta-muster></span>
     <div class="mta-name"><b>${esc(x.label)}</b><div class="sehrklein matt"><code>${esc(x.code)}</code> · Standard: ${esc(std ? std.text : 'nicht festgelegt')}</div></div>
-    <div class="mta-wahl"><select class="eingabe" data-mta-art aria-label="Aussehen ${esc(x.label)}">
+    <div class="mta-wahl"><select class="eingabe" data-mta-art data-vorher="${esc(art)}" aria-label="Aussehen ${esc(x.label)}">
       <option value="auto" ${art === 'auto' ? 'selected' : ''}>Standard (Verwaltung)</option>
+      <option value="dekor">🔍 Dekor suchen (Egger, Swiss Krono …)</option>
+      ${e.materialId ? `<option value="${esc(art)}" selected>Dekor: ${esc(dekorText(e))}</option>` : ''}
       <option value="ral" ${art === 'ral' ? 'selected' : ''}>RAL-Farbe</option><option value="ncs" ${art === 'ncs' ? 'selected' : ''}>NCS-Farbe</option>
       <optgroup label="Holz">${Object.entries(HOLZ).map(([k, h]) => `<option value="holz:${k}" ${art === 'holz:' + k ? 'selected' : ''}>${esc(h[0])}</option>`).join('')}</optgroup>
       ${steinOpt(art)}
       <option value="farbe" ${art === 'farbe' ? 'selected' : ''}>Farbe frei wählen</option></select>
     <input class="eingabe" data-mta-code placeholder="${art === 'ncs' ? 'z. B. S 0502-Y' : 'z. B. 9010'}" value="${esc(e.ral || e.ncs || '')}" ${art === 'ral' || art === 'ncs' ? '' : 'hidden'} aria-label="RAL- oder NCS-Nummer">
     <button class="knopf klein leer ff-knopf" type="button" data-a="ff-oeffnen" data-feld="code" ${art === 'ral' || art === 'ncs' ? '' : 'hidden'} title="Farbfächer">🎨 Fächer</button>
+    <button class="knopf klein leer" type="button" data-a="mt-dekor" title="Dekor aus der Bibliothek suchen">🔍 Dekor</button>
     <input type="color" data-mta-farbe value="${esc(farbe.toLowerCase())}" ${art === 'farbe' ? '' : 'hidden'} aria-label="Farbe">
     <div class="mta-beize" data-mta-beizbox ${art.startsWith('holz:') ? '' : 'hidden'}><select class="eingabe" data-mta-beize aria-label="Beize">
       <option value="">natur (ungebeizt)</option>${Object.entries(BEIZEN).map(([k, b]) => `<option value="${k}" ${e.beize && e.beize.art === k ? 'selected' : ''}>${esc(b[0])}</option>`).join('')}
@@ -1676,19 +1745,30 @@ function mtAuftragFenster(nr){
     else if (art === 'ncs') { f = window.FARBEN && FARBEN.ncs(code.value); t = f ? '' : code.value.trim() ? 'NCS nicht lesbar (Form «S 0502-Y»)' : ''; }
     else if (art === 'farbe') f = farbe.value;
     else if (art.startsWith('stein:')) f = STEIN[art.slice(6)][1];
+    else if (art.startsWith('katalog:')) { const m = matBibliothek()[art.slice(8)]; f = m && m.farbe; t = m ? [m.dekor, dkHerst(m)].filter(Boolean).join(' · ') : 'Dekor nicht mehr in der Bibliothek'; }
     else if (art.startsWith('holz:')) { f = HOLZ[art.slice(5)][1]; const b = beizeLesen(z, false); if (b && b.farbe) f = farbMix(f, b.farbe, BEIZ_ANTEIL); else if (b && b.fehler) t = b.fehler; }
     else { const std = matWirkt(z.dataset.mta, ''); f = std && std.farbe; }
     const bb = $('[data-mta-beizbox]', z); if (bb) bb.hidden = !art.startsWith('holz:');
     if (!t && art.startsWith('holz:')) { const b = beizeLesen(z); if (b && b.name) t = 'Beize RAL ' + b.wert + ' ' + b.name; }
     info.textContent = t; info.classList.toggle('t-fehler', /unbekannt|nicht lesbar/.test(t));
     if (f) mu.style.setProperty('--mf', f);
-    mu.classList.toggle('holz', art.startsWith('holz:'));
+    mu.classList.toggle('holz', art.startsWith('holz:') || (art.startsWith('katalog:') && (matBibliothek()[art.slice(8)] || {}).art === 'holz'));
     z.dataset.farbe = f || '';
   };
   farbenLaden().then(() => $$('[data-mta]', box).forEach(auffrischen));
   box.addEventListener('input', ev => { const z = ev.target.closest('[data-mta]'); if (z) auffrischen(z); });
-  box.addEventListener('change', ev => { const z = ev.target.closest('[data-mta]'); if (!z) return; auffrischen(z);
+  box.addEventListener('change', ev => { const z = ev.target.closest('[data-mta]'); if (!z) return;
+    if (ev.target.matches('[data-mta-art]')) { if (ev.target.value === 'dekor') { ev.target.value = ev.target.dataset.vorher || 'auto'; auffrischen(z); return mtaDekor(z); } ev.target.dataset.vorher = ev.target.value; }
+    auffrischen(z);
     if (ev.target.matches('[data-mta-art]')) { const c = $('[data-mta-code]', z); if (!c.hidden) c.focus(); } });
+}
+function mtaDekor(z){
+  const sel = $('[data-mta-art]', z), alt = sel.value.startsWith('katalog:') ? sel.value.slice(8) : '';
+  dekorWahl({titel:'Dekor für ' + ($('.mta-name b', z) || {}).textContent, wert:alt, wahl: id => {
+    let o = $$('option', sel).find(x => x.value.startsWith('katalog:'));
+    if (!o) { o = document.createElement('option'); sel.insertBefore(o, sel.options[2] || null); }
+    o.value = 'katalog:' + id; o.textContent = 'Dekor: ' + dekorText(dekorEintrag(id)); sel.value = o.value;
+    sel.dispatchEvent(new Event('change', {bubbles:true})); }});
 }
 async function mtAuftragSpeichern(nr){
   await farbenLaden();
@@ -1698,6 +1778,7 @@ async function mtAuftragSpeichern(nr){
     const code = r.dataset.mta, art = $('[data-mta-art]', r).value, wert = $('[data-mta-code]', r).value.trim(), f = r.dataset.farbe;
     let e;
     if (art === 'auto') e = {art:'auto'};
+    else if (art.startsWith('katalog:')) { const id = art.slice(8); e = dekorEintrag(id) || (alt[code] && alt[code].materialId === id ? Object.assign({}, alt[code]) : null); if (!e) { fehler++; return; } delete e.zeit; }
     else if (art.startsWith('holz:')) { const b = beizeLesen(r); if (b && (b.fehler !== undefined)) { fehler++; return; }
       e = {art:'holz', holz:art.slice(5), farbe: b ? farbMix(HOLZ[art.slice(5)][1], b.farbe, BEIZ_ANTEIL) : HOLZ[art.slice(5)][1]};
       if (b) e.beize = {art:b.art, ...(b.wert ? {wert:b.wert} : {}), farbe:b.farbe}; }
@@ -1706,7 +1787,7 @@ async function mtAuftragSpeichern(nr){
     else if (art === 'ncs') { if (!f) { fehler++; return; } e = {art:'uni', ncs:wert.toUpperCase().replace(/^NCS\s*/, ''), farbe:f}; }
     else e = {art:'uni', farbe:f};
     const gl = ($('[data-mta-glanz]', r) || {}).value || ''; if (gl) e.glanz = gl;
-    const a = alt[code] || {art:'auto'}, gleich = ['art', 'holz', 'stein', 'ral', 'ncs', 'farbe', 'glanz'].every(k => (a[k] || '') === (e[k] || '')) && JSON.stringify(a.beize || null) === JSON.stringify(e.beize || null);
+    const a = alt[code] || {art:'auto'}, gleich = ['art', 'holz', 'stein', 'ral', 'ncs', 'farbe', 'glanz', 'materialId', 'textur'].every(k => (a[k] || '') === (e[k] || '')) && JSON.stringify(a.beize || null) === JSON.stringify(e.beize || null);
     if (!gleich) neu[code] = Object.assign(e, {zeit:z});
   });
   if (fehler) { toast(`${fehler} Angabe${fehler > 1 ? 'n' : ''} nicht lesbar – bitte RAL-Nummer bzw. NCS-Bezeichnung prüfen.`); return; }
@@ -1936,6 +2017,7 @@ const AKTION = {
     const feld = el.dataset.feld, art = feld === 'bcode' ? $('[data-mta-beize]', z).value : $('[data-mta-art]', z).value, inp = $(feld === 'bcode' ? '[data-mta-bcode]' : '[data-mta-code]', z);
     window.FARBWAHL.oeffnen({art, wert:inp.value, gruppe: feld === 'bcode' ? '8' : '9', titel:(feld === 'bcode' ? 'Beize · ' : '') + (art === 'ral' ? 'RAL-Farbfächer' : 'NCS-Farbkreis'),
       wahl: w => { inp.value = w; inp.dispatchEvent(new Event('input', {bubbles:true})); }}); }); },
+  'mt-dekor'(el){ if (el.closest('[data-mta]')) return mtaDekor(el.closest('[data-mta]')); mtDekorWahl(el.dataset.code); },
   'mt-auto'(el){ MATL.mat[el.dataset.code] = {art:'auto', zeit:jetztIso()}; matSpeichern(); vMaterialien(false); },
   'farbe-standard'(){ ENTWURF.akzent = FIRMA_STANDARD.akzent; const i = $('[data-entwurf=akzent]'); if (i) i.value = ENTWURF.akzent.toLowerCase(); vorschau(); },
   'rechte-standard'(){ if (!confirm('Alle Rechte auf den Standard zurücksetzen?')) return; RECHTE.gruppen = JSON.parse(JSON.stringify(GRUPPEN_STANDARD)); rechteSpeichern(); vGruppen(); },
