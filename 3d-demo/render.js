@@ -109,7 +109,9 @@
     if (t.glas){   // Glasarten (19.12.): Spiegel metallisch, satiniert rau, getönt mit Farbe
       const g = t.glasArt || 'klar', GF = {klar:0xeef6f4, weiss:0xf8fbfb, satiniert:0xf2f5f5, grau:0x9ea4a8, bronze:0xb39a82, rauch:0x8a847e};
       if (g === 'spiegel') return new T.MeshStandardMaterial({color:0xe3e7e9, metalness:1, roughness:0.03});
-      return new T.MeshPhysicalMaterial({color:GF[g] || GF.klar, transmission:1, roughness:g === 'satiniert' ? 0.45 : 0.04, ior:1.5, thickness:0.006, metalness:0});
+      // Deckkraft statt Lichtbrechung (19.12., Mathias: Glas im lokalen Rendering verspiegelt) – transmission + verkehrt gedrehte CAD+T-Flächen gab Totalreflexion
+      const OP = {klar:0.1, weiss:0.07, satiniert:0.65, grau:0.4, bronze:0.4, rauch:0.55};
+      return new T.MeshStandardMaterial({color:GF[g] || GF.klar, transparent:true, opacity:OP[g] != null ? OP[g] : 0.1, depthWrite:false, roughness:g === 'satiniert' ? 0.5 : 0.05, metalness:0});
     }
     if (t.k === 'hw') return new T.MeshStandardMaterial({color:t.farbe, metalness:0.75, roughness:0.32});
     if (t.k === 'bst') return new T.MeshStandardMaterial({color:t.farbe, roughness:0.9, metalness:0});   // Bestand (Wände, Boden) matt
