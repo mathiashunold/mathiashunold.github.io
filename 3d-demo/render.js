@@ -94,12 +94,16 @@
   const RAUH = {naturmatt:0.85, stumpfmatt:0.72, matt:0.58, seidenmatt:0.4, seidenglanz:0.26, glanz:0.14, hochglanz:0.05};
   const matCache = {};
   function material(T, t){
-    const k = (t.glas ? 'g' : t.k === 'hw' ? 'm' : t.holz ? 'h' : t.stein ? 's' : 'u') + t.farbe + (t.glanz || '');
+    const k = (t.glas ? 'g' + (t.glasArt || '') : t.k === 'hw' ? 'm' : t.holz ? 'h' : t.stein ? 's' : 'u') + t.farbe + (t.glanz || '');
     if (!matCache[k]){ matCache[k] = materialNeu(T, t); matCache[k].side = T.DoubleSide; if (t.glanz && RAUH[t.glanz] != null && !t.glas && t.k !== 'hw') matCache[k].roughness = RAUH[t.glanz]; }   // CAD+T-Flächen teils verkehrt gedreht (Viewer zeigt auch beide Seiten)
     return matCache[k];
   }
   function materialNeu(T, t){
-    if (t.glas) return new T.MeshPhysicalMaterial({color:0xeaf4fb, transmission:1, roughness:0.04, ior:1.5, thickness:0.006, metalness:0});
+    if (t.glas){   // Glasarten (19.12.): Spiegel metallisch, satiniert rau, getönt mit Farbe
+      const g = t.glasArt || 'klar', GF = {klar:0xeef6f4, weiss:0xf8fbfb, satiniert:0xf2f5f5, grau:0x9ea4a8, bronze:0xb39a82, rauch:0x8a847e};
+      if (g === 'spiegel') return new T.MeshStandardMaterial({color:0xe3e7e9, metalness:1, roughness:0.03});
+      return new T.MeshPhysicalMaterial({color:GF[g] || GF.klar, transmission:1, roughness:g === 'satiniert' ? 0.45 : 0.04, ior:1.5, thickness:0.006, metalness:0});
+    }
     if (t.k === 'hw') return new T.MeshStandardMaterial({color:t.farbe, metalness:0.75, roughness:0.32});
     if (t.k === 'bst') return new T.MeshStandardMaterial({color:t.farbe, roughness:0.9, metalness:0});   // Bestand (Wände, Boden) matt
     if (t.holz) return new T.MeshStandardMaterial({color:0xffffff, map:holzBild(T, t.farbe), roughness:0.62, metalness:0});
@@ -325,7 +329,7 @@
       }
       if (!I.length) continue;
       const L = t.lauf && t.lauf.ax ? {ax:t.lauf.ax.toArray(), u:t.lauf.u.toArray(), v:t.lauf.v.toArray()} : null;
-      teile.push({i:t.i, k:t.k, farbe:t.farbe, holz:!!t.holz, hart:t.hart || '', beize:t.beize || '', stein:t.stein || '', glas:!!t.glas, glanz:t.glanz || '', textur:t.textur || '', lauf:L, V:V3, I});
+      teile.push({i:t.i, k:t.k, farbe:t.farbe, holz:!!t.holz, hart:t.hart || '', beize:t.beize || '', stein:t.stein || '', glas:!!t.glas, glasArt:t.glas ? (t.glasArt || 'klar') : '', glanz:t.glanz || '', textur:t.textur || '', lauf:L, V:V3, I});
     }
     const c = V.camera, vw = c.view && c.view.enabled ? c.view : null;
     return JSON.stringify({v:2, w, h, profil:profil || 'bild', cam:{pos:c.position.toArray(), q:c.quaternion.toArray(), fov:c.fov, offY: vw ? vw.offsetY / vw.fullHeight : 0}, teile});
