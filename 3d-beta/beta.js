@@ -1491,6 +1491,7 @@ function vMaterialien(neuLaden = true){
       <option value="uni" ${art === 'uni' ? 'selected' : ''}>Uni-/Lackfarbe (direkt)</option>
       ${art !== 'auto' && art !== 'uni' && !art.startsWith('katalog:') ? `<option value="${esc(art)}" selected>Alte Zuordnung (${esc(x.w ? x.w.text : art)})</option>` : ''}</select>`; };
   const eigene = Object.entries(MATL.bibliothek || {}).filter(([, m]) => !m.standard);
+  const texturen = Object.values(bibliothek).filter(m => !m.standard && m.textur);
   $('#b-v').innerHTML = `${keinRepoHinweis()}<div class="karte"><div class="zwischen" style="flex-wrap:wrap;gap:10px"><div><h3 style="margin:0">Materialien im 3D</h3>
     <p class="klein matt" style="margin:4px 0 0">Materialcodes aus CAD/Cut-Rite werden einer zentralen Materialkarte zugeordnet. Auftragsfarben bleiben eigene Überschreibungen.</p></div>
     <div class="zeile" style="flex-wrap:wrap;gap:8px"><input class="eingabe suche" type="search" placeholder="Code oder Name suchen" data-mt-q value="${esc(MATF.q)}" aria-label="Materialien suchen">
@@ -1517,7 +1518,8 @@ function vMaterialien(neuLaden = true){
         <label class="klein" data-mb-steinbox hidden>Steinart <select class="eingabe" data-mb-stein>${Object.entries(STEIN).map(([k,s])=>`<option value="${k}">${esc(s[0])}</option>`).join('')}</select></label>
         <label class="klein">Farbe <input type="color" data-mb-farbe value="#b48a5c" aria-label="Materialfarbe"></label>
         <label class="klein">Oberfläche <select class="eingabe" data-mb-glanz>${Object.entries(GLANZ).map(([k,g])=>`<option value="${k}" ${k==='naturmatt'?'selected':''}>${esc(g[0])}</option>`).join('')}</select></label>
-        <label class="klein">Textur <select class="eingabe" data-mb-textur><option value="">Automatisch</option><option value="eiche.jpg">Eiche Veneer 02 (CC0)</option><option value="eiche_dunkel.jpg">Black Oak Veneer (CC0)</option><option value="hell.jpg">Helle Holzoberfläche (CC0)</option><option value="kiefer.jpg">Oregon Pine Werkstatt (intern)</option></select></label>
+        <label class="klein">Textur <select class="eingabe" data-mb-textur><option value="">Automatisch</option><option value="eiche.jpg">Eiche Veneer 02 (CC0)</option><option value="eiche_dunkel.jpg">Black Oak Veneer (CC0)</option><option value="hell.jpg">Helle Holzoberfläche (CC0)</option><option value="kiefer.jpg">Oregon Pine Werkstatt (intern)</option>
+          ${texturen.map(m => `<option value="${esc(m.textur)}">${esc([m.hersteller, m.dekor, m.name].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>
       </div>
       <div class="zeile" style="gap:8px;margin-top:8px"><button class="knopf" type="submit" data-mb-submit>Material speichern</button><button class="knopf leer" type="button" data-mb-cancel hidden>Abbrechen</button><span class="sehrklein matt" data-mb-info></span></div>
     </form>
@@ -1548,7 +1550,7 @@ function vMaterialien(neuLaden = true){
       let id=form.dataset.editId || [hersteller,dekor,name].map(slug).filter(Boolean).join('-');
       if (!id) { toast('Bitte einen Materialnamen eingeben.'); return; }
       if (!form.dataset.editId && (bibliothek[id] || MATL.bibliothek[id])) id += '-' + Date.now().toString(36);
-      const m={id,name,hersteller,dekor,art:typ,farbe:$('[data-mb-farbe]',form).value.toUpperCase(),glanz:$('[data-mb-glanz]',form).value,textur:$('[data-mb-textur]',form).value,zeit:jetztIso()};
+      const m=Object.assign({}, MATL.bibliothek[id] || {}, {id,name,hersteller,dekor,art:typ,farbe:$('[data-mb-farbe]',form).value.toUpperCase(),glanz:$('[data-mb-glanz]',form).value,textur:$('[data-mb-textur]',form).value,zeit:jetztIso()});
       if (typ==='holz') m.holz=$('[data-mb-holz]',form).value;
       if (typ==='stein') m.stein=$('[data-mb-stein]',form).value;
       MATL.bibliothek=MATL.bibliothek||{}; MATL.bibliothek[id]=m;
