@@ -2,7 +2,7 @@
    Vom Viewer als ../render.js geladen (Knopf «Render», nur /3d-beta/ und /3d-demo/). Rechnet die aktuelle Ansicht mit Pfadverfolgung
    (three-gpu-pathtracer 0.0.23 + three 0.170 als ein Modul in lib/pathtracer.js, MIT) – das Bild wird mit jedem Durchgang ruhiger.
    Farben immer wie «Echt» (Materialien, Farben je Teil, Holz mit Maserung in Laufrichtung, Beize), Glas durchsichtig, Beschläge metallisch.
-   Eigener Boden + Studio-Licht (Himmel-Verlauf + grosse Flächenleuchte), Bestand (Wände) weggelassen. API: Rendering.oeffnen(V3D). */
+   Eigener Boden + Studio-Licht (Himmel-Verlauf + grosse Flächenleuchte), Bestand (Gruppe 0) matt hellgrau, ohne Decken und ohne Teile zwischen Kamera und Möbel (template.html bestandFuers). API: Rendering.oeffnen(V3D). */
 (function(){
   'use strict';
   const LIB = '../lib/pathtracer.js';
@@ -101,23 +101,26 @@
   function materialNeu(T, t){
     if (t.glas) return new T.MeshPhysicalMaterial({color:0xeaf4fb, transmission:1, roughness:0.04, ior:1.5, thickness:0.006, metalness:0});
     if (t.k === 'hw') return new T.MeshStandardMaterial({color:t.farbe, metalness:0.75, roughness:0.32});
+    if (t.k === 'bst') return new T.MeshStandardMaterial({color:t.farbe, roughness:0.9, metalness:0});   // Bestand (Wände, Boden) matt
     if (t.holz) return new T.MeshStandardMaterial({color:0xffffff, map:holzBild(T, t.farbe), roughness:0.62, metalness:0});
     if (t.stein) return new T.MeshStandardMaterial({color:t.farbe, roughness:0.55, metalness:0});   // Stein: geschliffen, Glanzgrad überschreibt
     return new T.MeshStandardMaterial({color:t.farbe, roughness:0.48, metalness:0});
   }
 
   function szene(T, V){
-    const sc = new T.Scene(), teile = V.renderTeile(), box = new T.Box3();
+    const sc = new T.Scene(), teile = V.renderTeile(), box = new T.Box3(), alle = new T.Box3();
     for (const t of teile){
       const g = geometrie(T, t); if (!g) continue;
       sc.add(new T.Mesh(g, material(T, t)));
-      box.union(new T.Box3(new T.Vector3(t.box.min.x, t.box.min.y, t.box.min.z), new T.Vector3(t.box.max.x, t.box.max.y, t.box.max.z)));
+      const b = new T.Box3(new T.Vector3(t.box.min.x, t.box.min.y, t.box.min.z), new T.Vector3(t.box.max.x, t.box.max.y, t.box.max.z));
+      if (t.k === 'bst') alle.union(b); else box.union(b);   // Licht/Grösse nach dem Möbel, Boden unter allem
     }
     if (box.isEmpty()) return null;
+    alle.union(box);
     const gr = box.getSize(new T.Vector3()), mi = box.getCenter(new T.Vector3()), r = Math.max(gr.x, gr.y, gr.z);
     // Boden (hell, matt) knapp unter dem Möbel
     const boden = new T.Mesh(new T.PlaneGeometry(r*400, r*400), new T.MeshStandardMaterial({color:0xe9e5df, roughness:0.92}));
-    boden.rotation.x = -Math.PI/2; boden.position.set(mi.x, box.min.y - 0.0005, mi.z); boden.name = 'boden'; sc.add(boden);
+    boden.rotation.x = -Math.PI/2; boden.position.set(mi.x, alle.min.y - 0.0005, mi.z); boden.name = 'boden'; sc.add(boden);
     sc.userData.box = box;
     // Licht: Himmel-Verlauf + grosse weiche Flächenleuchte schräg oben vorne
     const env = new PT.GradientEquirectTexture(); env.topColor.set(0xffffff); env.bottomColor.set(0x8c857c); env.exponent = 1.6; env.update();
