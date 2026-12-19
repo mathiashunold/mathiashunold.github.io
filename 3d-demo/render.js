@@ -94,11 +94,18 @@
   const RAUH = {naturmatt:0.85, stumpfmatt:0.72, matt:0.58, seidenmatt:0.4, seidenglanz:0.26, glanz:0.14, hochglanz:0.05};
   const matCache = {};
   function material(T, t){
-    const k = (t.glas ? 'g' + (t.glasArt || '') : t.k === 'hw' ? 'm' : t.holz ? 'h' : t.stein ? 's' : 'u') + t.farbe + (t.glanz || '');
+    const k = (t.licht ? 'l' + t.licht.k + t.licht.h : t.glas ? 'g' + (t.glasArt || '') : t.k === 'hw' ? 'm' : t.holz ? 'h' : t.stein ? 's' : 'u') + t.farbe + (t.glanz || '');
     if (!matCache[k]){ matCache[k] = materialNeu(T, t); matCache[k].side = T.DoubleSide; if (t.glanz && RAUH[t.glanz] != null && !t.glas && t.k !== 'hw') matCache[k].roughness = RAUH[t.glanz]; }   // CAD+T-Flächen teils verkehrt gedreht (Viewer zeigt auch beide Seiten)
     return matCache[k];
   }
+  // LED-Lichtfarbe aus Kelvin (Näherung nach Tanner Helland), Helligkeit je Stufe (19.12., Wunsch Mathias)
+  function kelvinRgb(k){ const t = Math.max(1000, Math.min(12000, k)) / 100, c = x => Math.max(0, Math.min(255, x)) / 255;
+    const r = t <= 66 ? 255 : 329.698727446 * Math.pow(t - 60, -0.1332047592), g = t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * Math.pow(t - 60, -0.0755148492),
+      b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307; return [c(r), c(g), c(b)]; }
+  const LICHT_STAERKE = {schwach:3, normal:8, stark:20};
   function materialNeu(T, t){
+    if (t.licht){ const [r, g, b] = kelvinRgb(t.licht.k); const c = new T.Color(r, g, b);
+      return new T.MeshStandardMaterial({color:c, emissive:c, emissiveIntensity:LICHT_STAERKE[t.licht.h] || 8, roughness:0.5}); }
     if (t.glas){   // Glasarten (19.12.): Spiegel metallisch, satiniert rau, getönt mit Farbe
       const g = t.glasArt || 'klar', GF = {klar:0xeef6f4, weiss:0xf8fbfb, satiniert:0xf2f5f5, grau:0x9ea4a8, bronze:0xb39a82, rauch:0x8a847e};
       if (g === 'spiegel') return new T.MeshStandardMaterial({color:0xe3e7e9, metalness:1, roughness:0.03});
@@ -151,6 +158,7 @@
       <button data-rd="neu" type="button">Neu rechnen</button>
       <button data-rd="speichern" class="haupt" type="button" disabled>Bild speichern</button>
       <button data-rd="hq" type="button" hidden title="Bild in bester Qualität auf dem Server rechnen (Blender)">Hochqualität …</button>
+      <button data-rd="licht" type="button" hidden title="LEDs: Lichtfarbe und Helligkeit">💡 LEDs</button>
       <button data-rd="bilder" type="button" hidden>Bilder</button>
       <button data-rd="zu" type="button" aria-label="Rendering schliessen">Schliessen</button></div>
       <div class="rd-buehne" style="position:relative"><div class="rd-hinweis" data-rd="hinweis">Rendering wird vorbereitet …</div>
@@ -286,9 +294,29 @@
     el('speichern').onclick = () => speichern(V);
     el('hq').hidden = !freigeschaltet(); el('hq').onclick = () => hqPanel(V);
     el('bilder').onclick = () => bilderPanel();
+    const leds = V.renderTeile().filter(t => t.licht).length;
+    el('licht').hidden = !leds || !V.licht; el('licht').textContent = '💡 LEDs (' + leds + ')'; el('licht').onclick = () => lichtPanel(V, leds);
     bilderKnopf(); if (laeuft()) warten(fussInfo);
     const fehler = e => { console.error(e); if (ov){ el('hinweis').hidden = false; el('hinweis').textContent = 'Das Rendering ist auf diesem Gerät nicht möglich (' + (e && e.message || e) + ').'; } };
     try { if (!PT) PT = await import(new URL(LIB, document.baseURI).href); await starten(V); } catch(e){ fehler(e); }
+  }
+  // ---------- LEDs (19.12.): Lichtfarbe (Standard 3000 K) und Helligkeit je Auftrag ----------
+  function lichtPanel(V, n){
+    const e = V.licht.einst(), KS = [2200, 2700, 3000, 3500, 4000, 5000, 6500];
+    const p = panel(`<h3>LEDs (${n} Teile)</h3><p>Leuchten im Rendering (Browser und Hochqualität). Welche Teile leuchten: im 3D Teil antippen → «💡 Leuchtet».</p>
+      <div class="rd-zeile"><label>Lichtfarbe <select data-rd="lk">${KS.map(k => `<option value="${k}" ${k === e.k ? 'selected' : ''}>${k} K${k === 2700 ? ' (warmweiss)' : k === 3000 ? ' (Standard)' : k === 4000 ? ' (neutralweiss)' : k === 6500 ? ' (tageslicht)' : ''}</option>`).join('')}${KS.includes(e.k) ? '' : `<option value="${e.k}" selected>${e.k} K</option>`}</select></label>
+        <label>oder Kelvin <input data-rd="lkf" type="number" min="1500" max="10000" step="100" value="${e.k}" style="width:90px"></label></div>
+      <div class="rd-zeile"><label>Helligkeit <select data-rd="lh">${['schwach', 'normal', 'stark'].map(h => `<option value="${h}" ${h === e.h ? 'selected' : ''}>${h}</option>`).join('')}</select></label></div>
+      <div class="rd-zeile"><button type="button" class="haupt" data-rd="lok">Übernehmen</button><button type="button" data-rd="pzu">Abbrechen</button></div>
+      <p data-rd="linfo">${V.licht.darf() ? 'Gilt für den ganzen Auftrag (für alle gespeichert).' : 'Nur Projektleitung kann die Lichtfarbe für alle speichern.'}</p>`);
+    const sel = p.querySelector('[data-rd="lk"]'), frei = p.querySelector('[data-rd="lkf"]');
+    sel.onchange = () => { frei.value = sel.value; };
+    p.querySelector('[data-rd="lok"]').onclick = async () => {
+      const k = Math.max(1500, Math.min(10000, Math.round(Number(frei.value) || 3000))), h = p.querySelector('[data-rd="lh"]').value;
+      if (V.licht.darf()) await V.licht.speichern({k, h}); else { p.querySelector('[data-rd="linfo"]').textContent = 'Keine Berechtigung – nicht gespeichert.'; return; }
+      p.hidden = true; starten(V).catch(() => {});
+    };
+    p.querySelector('[data-rd="pzu"]').onclick = () => panel('');
   }
   // ---------- Hochqualität: Blender auf dem Server (18.12., Wunsch Mathias «Blender einbauen») ----------
   // Szene (sichtbare Teile mit Echt-Farben, Holzart, Beize, Glanzgrad, Kamera) gzip → Branch render/<schlüssel>-<zeit> (Demo: demo-render/…, Baum von beta)
@@ -329,7 +357,7 @@
       }
       if (!I.length) continue;
       const L = t.lauf && t.lauf.ax ? {ax:t.lauf.ax.toArray(), u:t.lauf.u.toArray(), v:t.lauf.v.toArray()} : null;
-      teile.push({i:t.i, k:t.k, farbe:t.farbe, holz:!!t.holz, hart:t.hart || '', beize:t.beize || '', stein:t.stein || '', glas:!!t.glas, glasArt:t.glas ? (t.glasArt || 'klar') : '', glanz:t.glanz || '', textur:t.textur || '', lauf:L, V:V3, I});
+      teile.push({i:t.i, k:t.k, farbe:t.farbe, holz:!!t.holz, hart:t.hart || '', beize:t.beize || '', stein:t.stein || '', glas:!!t.glas, glasArt:t.glas ? (t.glasArt || 'klar') : '', licht:t.licht || null, glanz:t.glanz || '', textur:t.textur || '', lauf:L, V:V3, I});
     }
     const c = V.camera, vw = c.view && c.view.enabled ? c.view : null;
     return JSON.stringify({v:2, w, h, profil:profil || 'bild', cam:{pos:c.position.toArray(), q:c.quaternion.toArray(), fov:c.fov, offY: vw ? vw.offsetY / vw.fullHeight : 0}, teile});
