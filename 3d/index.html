@@ -225,7 +225,7 @@ html:has(#login:not([hidden])){background:var(--l-grund-html,#f5f3ef)} html[data
       <div class="card" id="upCard" hidden>
         <div class="drop" id="drop" tabindex="0" role="button" aria-describedby="dropHint">
           <strong>Dateien hierher ziehen oder antippen</strong>
-          <span id="dropHint">DWG und STK-Stückliste aus CAD+T</span>
+          <span id="dropHint">DWG oder DXF (+ STK-Stückliste, empfohlen) aus CAD+T</span>
         </div>
         <input type="file" id="fileIn" multiple hidden>
         <ul class="files" id="files"></ul>
@@ -618,7 +618,7 @@ function zeichneAuftrag(nr){
         <div class="acts"><a class="btn primary" href="${enr}/">3D öffnen</a><button class="btn" type="button" data-copy="${esc(link)}">Link kopieren</button>
         ${pl ? `<button class="btn" type="button" data-csv="${esc(nr)}">Positionsliste (CSV)</button>` : ''}
         ${S.beta && S.token ? `<a class="btn" href="${enr}/#kontrolle">Aufmass-Hilfe (Beta)</a>` : ''}${S.beta ? `<a class="btn" href="${enr}/#ar">AR (Beta)</a>` : ''}</div>`
-      : `<p class="info">Noch keine 3D-Ansicht.${pl ? ' Unten DWG und STK hochladen.' : ''}</p>`}
+      : `<p class="info">Noch keine 3D-Ansicht.${pl ? ' Unten DWG oder DXF (+ STK) hochladen.' : ''}</p>`}
       ${a.run ? `<p class="info" style="margin-top:10px">${a.run.status === 'completed' ? `<span class="badge fail">Fehler beim Erzeugen</span> <a href="${esc(a.run.url)}" target="_blank" rel="noopener">Details auf GitHub</a>` : '<span class="badge run">Wird erzeugt …</span> gestartet ' + esc(fmtDate(a.run.start))}</p>` : ''}</div>
     ${pl ? `<div class="card block"><h3>${j ? 'Neuen Planstand hochladen' : 'Planstand hochladen (DWG + STK)'}</h3><div id="upPlatz"></div></div>
     <div class="card block"><h3>Aufmass</h3><div class="acts">
@@ -718,25 +718,27 @@ async function art(f){
     const kopf = new Uint8Array(await f.slice(0, 400).arrayBuffer());
     const txt = new TextDecoder('windows-1252').decode(kopf);
     if (/^AC10\d\d/.test(txt)) return 'dwg';                                  // AutoCAD-Zeichnung
+    if (/^AutoCAD Binary DXF/.test(txt) || /^\s*(999\s*\r?\n[^\n]*\r?\n\s*)?0\s*\r?\nSECTION\s*\r?\n\s*2\s*\r?\n/.test(txt)) return 'dxf';   // DXF (24.12.)
     if (/^\s*\{1[\d.]*\}\{[^}]+\}/.test(txt) && /i:class|posnr|key/.test(txt)) return 'stk';   // CAD+T-Stückliste
   } catch(e){}
-  const m = f.name.toLowerCase().match(/\.(dwg|stk)$/); return m ? m[1] : null;
+  const m = f.name.toLowerCase().match(/\.(dwg|dxf|stk)$/); return m ? m[1] : null;
 }
 async function nimmDateien(list){
   const unbekannt = [];
-  for (const f of Array.from(list)) { const a = await art(f); if (a) F[a] = f; else unbekannt.push(f.name); }
-  if (unbekannt.length) toast('Nicht erkannt (keine DWG oder STK-Stückliste): ' + unbekannt.join(', '));
+  for (const f of Array.from(list)) { const a = await art(f); if (a === 'dxf' || a === 'dwg') { f._art = a; F.dwg = f; } else if (a) F[a] = f; else unbekannt.push(f.name); }
+  if (unbekannt.length) toast('Nicht erkannt (keine DWG, DXF oder STK-Stückliste): ' + unbekannt.join(', '));
+  if (F.dwg && !F.stk && !$('#fTitel').value) { $('#fTitel').value = F.dwg.name.replace(/\.(dwg|dxf)$/i, '').replace(/^\d+[_ ]*/, '').replace(/_/g, ' ').trim(); pruefeBereit(); }
   if (F.stk && !$('#fTitel').value) { $('#fTitel').value = F.stk.name.replace(/\.(stk|txt)$/i, '').replace(/^\d+[_ ]*/, '').replace(/_/g, ' ').trim(); pruefeBereit(); }
   zeichneDateien();
 }
 function zeichneDateien(){
   const row = (a, label, opt) => F[a]
     ? `<li><span class="k">${label}</span><span class="n">${esc(F[a].name)}</span><span class="s">${fmtMB(F[a].size)}</span><button class="x" type="button" data-rm="${a}" aria-label="${label} entfernen">×</button></li>`
-    : `<li class="miss"><span class="k">${label}</span><span class="n">${opt ? 'optional – für Massivholz, KVL, Granit' : 'fehlt noch'}</span></li>`;
-  $('#files').innerHTML = row('dwg', 'DWG') + row('stk', 'STK');
+    : `<li class="miss"><span class="k">${label}</span><span class="n">${opt || 'fehlt noch'}</span></li>`;
+  $('#files').innerHTML = row('dwg', F.dwg && F.dwg._art === 'dxf' ? 'DXF' : 'DWG/DXF') + row('stk', 'STK', F.dwg ? 'optional – ohne STK: Positionen aus der Zeichnung (evtl. veraltet), keine CNC-Programme' : '');
   pruefeBereit();
 }
-function pruefeBereit(){ $('#upBtn').disabled = !(F.dwg && F.stk && $('#fNr').value.trim() && $('#fTitel').value.trim()) || laeuft; }
+function pruefeBereit(){ $('#upBtn').disabled = !(F.dwg && $('#fNr').value.trim() && $('#fTitel').value.trim()) || laeuft; }
 ['#fNr', '#fTitel', '#fKunde'].forEach(s => $(s).addEventListener('input', pruefeBereit));
 $('#files').addEventListener('click', ev => { const b = ev.target.closest('[data-rm]'); if (b) { F[b.dataset.rm] = null; zeichneDateien(); } });
 const drop = $('#drop');
@@ -774,7 +776,7 @@ $('#upBtn').addEventListener('click', async () => {
   const repo = '/repos/' + S.repo;
   try {
     // 1. Dateien in Teilen als Git-Blobs hochladen
-    const dateien = ['dwg', 'stk'].filter(a => F[a]).map(a => ({art:a, f:F[a]}));
+    const dateien = ['dwg', 'stk'].filter(a => F[a]).map(a => ({art: F[a]._art || a, f:F[a]}));
     const gesamt = dateien.reduce((s, d) => s + d.f.size, 0); let fertig = 0;
     const tree = [], manifest = [];
     for (const d of dateien) {
