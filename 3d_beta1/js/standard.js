@@ -1,6 +1,10 @@
 /* Grundeinstellungen für einen neuen Betrieb. Alles hier ist in «Einstellungen» änderbar. */
+/** Setzt tools/app_schreiben.py beim Veröffentlichen */
+export const FASSUNG = '094d1bb';
 export const STANDARD = {
-  app: {name: 'Werkstattbuch', rueckmeldung: ''},
+  app: {name: 'Werkstattbuch', rueckmeldung: '', betreuung: '', ordner: ''},
+  mitteilung: {text: '', bis: ''},
+  kundenseite: {gruss: 'Hier finden Sie alles zu Ihrem Auftrag: Unterlagen, 3D-Ansicht und Termine. Fragen und Wünsche können Sie uns direkt auf dieser Seite schreiben.', annahme: 'Ich nehme die Offerte an und erteile den Auftrag.', freigabe: 'Masse, Einteilung und Material stimmen. Die Schreinerei darf so produzieren.', getrennt: false},
   firma: {name: '', zusatz: '', strasse: '', hausnr: '', plz: '', ort: '', land: 'CH', tel: '', mail: '', web: '', uid: '', logo: '', akzent: '#0F5A66', fenster: 'rechts'},
   konto: {iban: '', qriban: '', bank: '', bic: '', kundennr: ''},
   ebill: {an: false, partner: '', weg: 'mail', ziel: '', teilnehmer: ''},
@@ -37,7 +41,7 @@ export const STANDARD = {
   spesen: {km: 0.75, arten: [{id: 'verpflegung', name: 'Verpflegung', mwst: 'n', konto: 'transport'}, {id: 'fahrt', name: 'Fahrt mit eigenem Auto', km: true, mwst: '0', konto: 'transport'}, {id: 'oev', name: 'Bahn und Bus', mwst: 'n', konto: 'transport'}, {id: 'parkieren', name: 'Parkieren', mwst: 'n', konto: 'transport'}, {id: 'material', name: 'Material', mwst: 'n', konto: 'material'}, {id: 'uebernachten', name: 'Übernachtung', mwst: 's', konto: 'transport'}, {id: 'anderes', name: 'Anderes', mwst: 'n', konto: 'transport'}]},
   arbeitszeit: {tage: [9, 9, 9, 9, 6, 0, 0], beginn: '07:00', ferien: 25, aendern: 14},
   ziele: {umsatz: 0, marge: 12, fixkosten: 0, lohn: 0, konto: 0, kontoStand: '', auslastung: 85},
-  module: {service: true, spesen: true, verkauf: true, einkauf: true, lager: true, planung: true, zeit: true, zahlen: true, modell: true, aufmass: true, cnc: true},
+  module: {service: true, spesen: true, verkauf: true, kundenseite: true, einkauf: true, lager: true, planung: true, zeit: true, zahlen: true, modell: true, aufmass: true, cnc: true},
   rollen: [
     {id: 'leitung', name: 'Geschäftsleitung', rechte: {auftraege: 2, service: 2, verkauf: 2, einkauf: 2, lager: 2, planung: 2, zeit: 2, spesen: 2, kontakte: 2, zahlen: 2, einstellungen: 2}, freigabe: {gruppen: ['leitung', 'projekt', 'buero', 'werkstatt'], bis: null, eigene: true, zahlen: true}},
     {id: 'projekt', name: 'Projektleitung', rechte: {auftraege: 2, service: 2, verkauf: 2, einkauf: 2, lager: 2, planung: 2, zeit: 2, spesen: 1, kontakte: 2, zahlen: 0, einstellungen: 0}, freigabe: {gruppen: ['werkstatt'], bis: 500, eigene: false, zahlen: false}},

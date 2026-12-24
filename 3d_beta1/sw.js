@@ -1,8 +1,8 @@
 /* Offline-Betrieb: Das ganze Programm liegt in einer Fassung auf dem Gerät. So passen alle Dateien immer zusammen, und die App
    startet auch in der Werkstatt ohne Netz. Geschäftsdaten gehen nie durch diesen Speicher, sie liegen in IndexedDB (js/daten.js).
    FASSUNG und DATEIEN setzt tools/app_schreiben.py beim Veröffentlichen; ohne Dateiliste (Entwicklung) greift der Dienst nicht ein. */
-const FASSUNG = '68e569cd8125';
-const DATEIEN = ["app.css", "aufmass/gemeinsam.js", "aufmass/glm.js", "aufmass/plan.html", "aufmass/raum-seite.js", "aufmass/raum.css", "aufmass/raum.html", "aufmass/raum.js", "aufmass/tastatur.js", "aufmass/tueren.html", "icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "icon.svg", "index.html", "js/abnahme.js", "js/app.js", "js/aufgaben.js", "js/auftraege.js", "js/beispiel.js", "js/belege.js", "js/daten.js", "js/dia.js", "js/einkauf.js", "js/einstellungen.js", "js/heute.js", "js/hilfe.js", "js/kern.js", "js/kontakte.js", "js/lager.js", "js/modell.js", "js/pdf.js", "js/planung.js", "js/rechnen.js", "js/scannen.js", "js/service.js", "js/spesen.js", "js/standard.js", "js/teile.js", "js/uebernahme.js", "js/ui.js", "js/zahlen.js", "js/zeit.js", "lib/OrbitControls.js", "lib/codes.js", "lib/farben.js", "lib/farbwahl.js", "lib/pathtracer.js", "lib/pdf-lib.min.js", "lib/pdf.min.js", "lib/pdf.worker.min.js", "lib/plz-ch.txt", "lib/schrift.woff2", "lib/three.min.js", "lib/werkzeug.css", "lib/werkzeug.js", "lib/zxing-reader.js", "lib/zxing_reader.wasm", "manifest.webmanifest", "modell/ar.js", "modell/index.html", "modell/lader.js", "modell/modell.css", "modell/render.js"];
+const FASSUNG = '094d1bbab3bb';
+const DATEIEN = ["app.css", "aufmass/gemeinsam.js", "aufmass/glm.js", "aufmass/plan.html", "aufmass/raum-seite.js", "aufmass/raum.css", "aufmass/raum.html", "aufmass/raum.js", "aufmass/tastatur.js", "aufmass/tueren.html", "icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "icon.svg", "index.html", "js/abnahme.js", "js/app.js", "js/aufgaben.js", "js/auftraege.js", "js/beispiel.js", "js/belege.js", "js/bildschirm.js", "js/daten.js", "js/dia.js", "js/einkauf.js", "js/einstellungen.js", "js/heute.js", "js/hilfe.js", "js/kern.js", "js/kontakte.js", "js/kundenmodell.js", "js/kundenseite.js", "js/lager.js", "js/modell.js", "js/pdf.js", "js/planung.js", "js/rechnen.js", "js/scannen.js", "js/service.js", "js/spesen.js", "js/standard.js", "js/teile.js", "js/uebernahme.js", "js/ui.js", "js/zahlen.js", "js/zeichen.js", "js/zeit.js", "k/drei.js", "k/index.html", "k/kunde.css", "k/kunde.js", "lib/OrbitControls.js", "lib/codes.js", "lib/farben.js", "lib/farbwahl.js", "lib/krypto.js", "lib/pathtracer.js", "lib/pdf-lib.min.js", "lib/pdf.min.js", "lib/pdf.worker.min.js", "lib/plz-ch.txt", "lib/schrift.woff2", "lib/three.min.js", "lib/werkzeug.css", "lib/werkzeug.js", "lib/zxing-reader.js", "lib/zxing_reader.wasm", "manifest.webmanifest", "modell/ar.js", "modell/index.html", "modell/lader.js", "modell/modell.css", "modell/render.js"];
 const PRAEFIX = 'b1-seite-', LAGER = PRAEFIX + FASSUNG, BASIS = self.registration.scope;
 const sauber = u => { const x = new URL(u, BASIS); x.search = ''; x.hash = ''; return x.pathname.endsWith('/') ? x.href + 'index.html' : x.href; };
 
@@ -19,7 +19,7 @@ self.addEventListener('activate', ev => ev.waitUntil((async () => {
 })()));
 
 self.addEventListener('fetch', ev => {
-  const q = ev.request; if (q.method !== 'GET' || !DATEIEN.length || !q.url.startsWith(BASIS)) return;
+  const q = ev.request; if (q.method !== 'GET' || !DATEIEN.length || !q.url.startsWith(BASIS) || q.url.startsWith(BASIS + 'kd/')) return;   // kd/ = freigegebene Unterlagen für Kunden, immer frisch
   ev.respondWith((async () => {
     const c = await caches.open(LAGER), k = sauber(q.url), da = await c.match(k); if (da) return da;
     const r = await fetch(q); if (r.ok && r.type === 'basic' && !r.redirected) c.put(k, r.clone()).catch(() => {}); return r;

@@ -152,6 +152,11 @@ export const mangelOffen = m => m.stand === 'offen' || m.stand === 'arbeit';
 /** Garantie läuft ab der letzten unterschriebenen Abnahme mit Ergebnis «abgenommen» oder «mit Mängeln» */
 export function garantie(aid){ const x = abnahmenVon(aid).filter(x => x.fest && x.ergebnis !== 'nicht').pop(); if (!x) return null; const t = tageZw(heute(), x.garantieBis); return {abnahme: x, bis: x.garantieBis, verdeckt: x.verdecktBis, tage: t, stand: t < 0 ? 'abgelaufen' : t <= Number(E('garantie').vorlauf) ? 'bald' : 'laeuft'}; }
 
+// ---------- Kundenseite ----------
+export const linkVon = aid => alle('kundenlinks').find(l => l.auftrag === aid) || null;
+export const rueckVon = aid => alle('rueckmeldungen').filter(r => r.auftrag === aid).sort(nach(r => r.erstellt));
+export const rueckOffen = r => r.stand !== 'erledigt';
+
 // ---------- Planung und Auslastung ----------
 export const personen = (nurPlan = true) => alle('team').filter(p => p.aktiv !== false && (!nurPlan || p.planbar)).sort(nach(p => (p.mittel ? '1' : '0') + String(p.reihe ?? 50).padStart(3, '0') + p.name));
 export const pensum = (p, tag) => { const i = (vonIso(tag).getDay() + 6) % 7; return Number(((p.tage || E('arbeitszeit').tage)[i]) || 0); };

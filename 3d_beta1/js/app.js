@@ -1,17 +1,12 @@
 /* Einstieg: Anmeldung, Rahmen mit Navigation, Seitenwechsel, Suche über alles, «Neu», Scannen. */
-import {$, $$, esc, heute, vonIso, MON, uhr, ls, aufFarbe, mische, trifft, neueId, jetzt, geld, pwHash, pwSetzen} from './kern.js';
+import {$, $$, esc, heute, vonIso, MON, uhr, ls, aufFarbe, farbsatz, trifft, neueId, jetzt, geld, pwHash, pwSetzen} from './kern.js';
 import {S, E, alle, hole, zustand, beiAenderung, starte, abgleich, speichere, eSetzen, Fern, beispielNeu, fertigGespeichert} from './daten.js';
 import {zeichen, knopf, verweis, leer, fenster, felder, feld, meldung, frage, aktionen, AKTION, SEITEN, SUCHE, NEU, CODES, LIVE, setzeZeichner, zeichne, ort, gehe, recht, ICH, kname, fensterZu, menue, SUCH} from './ui.js';
 import {scanne, handscanner} from './scannen.js';
 import './heute.js'; import './aufgaben.js'; import './kontakte.js'; import './auftraege.js'; import './belege.js'; import './einkauf.js'; import './lager.js'; import './planung.js'; import './zeit.js';
-import './abnahme.js'; import './service.js'; import './spesen.js'; import './zahlen.js'; import './einstellungen.js'; import {nachStart} from './modell.js'; import './hilfe.js';
+import './abnahme.js'; import './service.js'; import './spesen.js'; import './zahlen.js'; import './einstellungen.js'; import {nachStart} from './modell.js'; import './bildschirm.js'; import {nachStart as kundenStart} from './kundenseite.js'; import './hilfe.js';
 
 // ---------- Erscheinungsbild ----------
-// Farbsatz des Betriebs: Fläche, Text darauf, dunklere Stufe, helle Fläche und eine Textfarbe, die auf dem Grund lesbar bleibt
-function farbsatz(a, dunkel){
-  const auf = aufFarbe(a); let t = a; for (let i = 0; i < 12; i++) { const g = aufFarbe(t) === '#ffffff'; if (dunkel ? !g : g) break; t = mische(t, dunkel ? '#ffffff' : '#000000', .14); } if (dunkel) t = mische(t, '#ffffff', .25);
-  return {'--f': a, '--auf-f': auf, '--f-tief': mische(a, auf === '#ffffff' ? '#000000' : '#ffffff', .18), '--f-hell': mische(a, dunkel ? '#15191b' : '#ffffff', dunkel ? .72 : .89), '--f-text': t};
-}
 export function farben(){
   const a = /^#[0-9a-f]{6}$/i.test(E('firma').akzent) ? E('firma').akzent : '#0F5A66', dunkel = (ls.get('thema') || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dunkel' : 'hell')) === 'dunkel', r = document.documentElement;
   r.dataset.thema = dunkel ? 'dunkel' : 'hell'; for (const [k, w] of Object.entries(farbsatz(a, dunkel))) r.style.setProperty(k, w);
@@ -41,14 +36,20 @@ function willkommen(){
 function personenWahl(){
   const l = alle('team').filter(p => p.aktiv !== false && !p.mittel && p.rolle).sort((a, b) => (a.reihe ?? 50) - (b.reihe ?? 50) || a.name.localeCompare(b.name)), g = id => (E('rollen').find(r => r.id === id) || {}).name || '';
   if (!l.length) return einrichten();
-  rahmenLogin(`<h2>Wer bist du?</h2><div class="personen">${l.map(p => `<button type="button" data-tu="ich-bin" data-id="${p.id}"><span><b>${esc(p.name)}</b><small>${esc(g(p.rolle))}</small></span>${zeichen('weiter')}</button>`).join('')}</div><p>${knopf(zustand.modus === 'beispiel' ? 'Beispielbetrieb verlassen' : 'Gerät abmelden', 'geraet-trennen', {art: 'leise'})}</p>`, zustand.modus === 'beispiel' ? 'Beispielbetrieb. Jede Person sieht nur, was sie für ihre Arbeit braucht. Probiere mehrere aus.' : '');
+  rahmenLogin(`<h2>Wer bist du?</h2><div class="personen">${l.map(p => `<button type="button" data-tu="ich-bin" data-id="${p.id}"><span><b>${esc(p.name)}</b><small>${esc(g(p.rolle))}${!p.pw && zustand.modus === 'firma' ? ', noch ohne Passwort' : ''}</small></span>${zeichen('weiter')}</button>`).join('')}</div><p>${knopf(zustand.modus === 'beispiel' ? 'Beispielbetrieb verlassen' : 'Gerät abmelden', 'geraet-trennen', {art: 'leise'})}</p>`, zustand.modus === 'beispiel' ? 'Beispielbetrieb. Jede Person sieht nur, was sie für ihre Arbeit braucht. Probiere mehrere aus.' : '');
 }
 function einrichten(){
   rahmenLogin(`<h2>Betrieb einrichten</h2><p class="leise-t">Zwei Angaben genügen für den Anfang. Alles Weitere steht später unter Einstellungen.</p><form id="ersteinrichtung">${felder({n: 'firma', l: 'Name des Betriebs', pflicht: true, k: 'ganz', w: E('firma').name}, {n: 'name', l: 'Dein Name', pflicht: true, k: 'ganz'}, {n: 'pw', l: 'Dein Passwort', t: 'pw', pflicht: true, k: 'ganz', hilfe: 'Mindestens 8 Zeichen'})}<p style="margin-top:18px"><button class="k haupt gross">Betrieb anlegen</button></p></form>`);
   $('#ersteinrichtung').onsubmit = async ev => { ev.preventDefault(); const f = ev.target, d = Object.fromEntries(new FormData(f)); if (!d.firma.trim() || !d.name.trim() || d.pw.length < 8) { meldung('Bitte alle Felder ausfüllen, das Passwort mit mindestens 8 Zeichen.', 'warn'); return; }
     eSetzen('firma', {name: d.firma.trim()}); const p = speichere('team', {name: d.name.trim(), kuerzel: d.name.trim().split(/\s+/).map(x => x[0]).join('').toUpperCase(), rolle: 'leitung', aktiv: true, planbar: true, pw: await pwSetzen(d.pw)}); await fertigGespeichert(); abgleich(); anmelden(p.id); };
 }
-function anmelden(id){ zustand.ich = id; ls.set('ich', id); document.body.className = ''; werkzeugAngaben(); rahmen(); if (!location.hash || location.hash === '#') history.replaceState(null, '', '#/heute'); zeichne(); nachStart(); }
+/** Im eigenen Betrieb meldet sich niemand ohne Passwort an. Hat noch gar niemand mit Zugriff auf die Einstellungen eines, darf es diese Person jetzt setzen. */
+async function ohnePasswort(p){
+  const leitet = x => x.aktiv !== false && ((E('rollen').find(r => r.id === x.rolle) || {}).rechte || {}).einstellungen > 1, l = alle('team').filter(leitet), mit = l.filter(x => x.pw);
+  if (!leitet(p) || mit.length) return void await fenster({titel: p.name, k: 'klein', ja: null, nein: 'Schliessen', inhalt: `<p class="text">Für ${esc(p.name)} ist noch kein Passwort gesetzt.</p><p class="text">${mit.length ? `${esc(mit.map(x => x.name).slice(0, 3).join(' oder '))} kann es unter «Einstellungen, Personen und Fahrzeuge» vergeben.` : 'Das macht eine Person mit Zugriff auf die Einstellungen.'}</p>`});
+  if (await fenster({titel: 'Passwort setzen', k: 'klein', ja: 'Speichern und anmelden', inhalt: felder({n: 'pw', l: 'Neues Passwort', t: 'pw', pflicht: true, k: 'ganz', hilfe: 'Mindestens 8 Zeichen'}), fertig: async x => { if (x.pw.length < 8) { meldung('Das Passwort braucht mindestens 8 Zeichen.', 'warn'); return false; } speichere('team', Object.assign({}, p, {pw: await pwSetzen(x.pw)}), 'Passwort gesetzt: ' + p.name); }})) anmelden(p.id);
+}
+function anmelden(id){ zustand.ich = id; ls.set('ich', id); document.body.className = ''; werkzeugAngaben(); rahmen(); if (!location.hash || location.hash === '#') history.replaceState(null, '', '#/heute'); zeichne(); nachStart(); kundenStart(); }
 aktionen({
   async 'start-beispiel'(){ await starte('beispiel'); farben(); personenWahl(); },
   async 'start-firma'(){
@@ -56,8 +57,9 @@ aktionen({
     await fenster({titel: 'Eigenen Betrieb verbinden', ja: 'Verbinden', inhalt: `<p class="leise-t">Die Daten liegen in einem privaten Speicher, den nur dein Betrieb öffnen kann.</p>${felder({n: 'repo', l: 'Speicher', pflicht: true, k: 'ganz', w: ls.get('repo') || r, platz: 'konto/speicher'}, {n: 'schluessel', l: 'Zugangsschlüssel', t: 'pw', pflicht: true, k: 'ganz', w: ls.get('schluessel') || k, hilfe: k ? 'Vom bisherigen System auf diesem Gerät übernommen.' : 'Bleibt nur auf diesem Gerät.'})}`, fertig: async d => {
       ls.set('repo', d.repo.replace(/^https:\/\/github\.com\//, '').replace(/\/$/, '')); ls.set('schluessel', d.schluessel); const x = await Fern.ruf('GET', ''); if (!x) { throw new Error('Diesen Speicher gibt es nicht oder der Schlüssel darf ihn nicht lesen.'); } if (!x.private) throw new Error('Dieser Speicher ist öffentlich. Bitte einen privaten verwenden.');
       await starte('firma'); if (zustand.stand === 'fehler') throw new Error(zustand.fehler); }}) && (farben(), personenWahl()); },
-  async 'ich-bin'(el, d){ const p = hole('team', d.id); if (!p) return; if (!p.pw) return anmelden(p.id);
+  async 'ich-bin'(el, d){ const p = hole('team', d.id); if (!p) return; if (!p.pw) return zustand.modus === 'firma' ? ohnePasswort(p) : anmelden(p.id);
     if (await fenster({titel: p.name, k: 'klein', ja: 'Anmelden', inhalt: felder({n: 'pw', l: 'Passwort', t: 'pw', pflicht: true, k: 'ganz'}), fertig: async x => { if (await pwHash(x.pw, p.pw.salt) !== p.pw.hash) { meldung('Das Passwort stimmt nicht.', 'warn'); return false; } }})) anmelden(p.id); },
+  async 'passwort'(){ const p = ICH(), d = await fenster({titel: 'Passwort ändern', k: 'klein', ja: 'Ändern', inhalt: felder({n: 'alt', l: 'Bisheriges Passwort', t: 'pw', pflicht: true, k: 'ganz'}, {n: 'neu', l: 'Neues Passwort', t: 'pw', pflicht: true, k: 'ganz', hilfe: 'Mindestens 8 Zeichen'}), fertig: async x => { if (p.pw && await pwHash(x.alt, p.pw.salt) !== p.pw.hash) { meldung('Das bisherige Passwort stimmt nicht.', 'warn'); return false; } if (x.neu.length < 8) { meldung('Das neue Passwort braucht mindestens 8 Zeichen.', 'warn'); return false; } speichere('team', Object.assign({}, S.team[p.id], {pw: await pwSetzen(x.neu)}), 'Passwort geändert: ' + p.name); }}); if (d) meldung('Das neue Passwort gilt ab sofort auf allen Geräten.'); },
   abmelden(){ zustand.ich = null; ls.set('ich', null); location.hash = ''; personenWahl(); },
   async 'geraet-trennen'(){ if (zustand.modus === 'firma' && !await frage('Gerät abmelden?', 'Der Zugangsschlüssel wird von diesem Gerät entfernt. Noch nicht übertragene Änderungen gehen verloren.', 'Abmelden', true)) return; if (zustand.modus === 'firma') { ls.set('schluessel', null); indexedDB.deleteDatabase('b1-firma'); werkzeugeLeeren('b1f'); } for (const k of ['modus', 'ich']) ls.set(k, null); location.hash = ''; location.reload(); },
   async 'beispiel-neu'(){ if (await frage('Beispielbetrieb zurücksetzen?', 'Alle Änderungen im Beispielbetrieb gehen verloren. Die Daten werden frisch auf das heutige Datum angelegt.', 'Zurücksetzen')) { const ich = zustand.ich; werkzeugeLeeren('b1e'); await beispielNeu(); if (hole('team', ich)) { gehe('#/heute'); meldung('Der Beispielbetrieb ist wieder wie am Anfang.'); } else personenWahl(); } },
@@ -89,7 +91,7 @@ function hinweis(){
 }
 function rahmen(){
   const p = ICH();
-  $('#app').innerHTML = `<a class="sprung" href="#seite">Zum Inhalt</a><header id="oben"><a class="firma" href="#/heute">${esc(E('firma').name || appName())}</a><button type="button" class="suchknopf" data-tu="suche">${zeichen('suche')}<span>Suchen</span><kbd>Ctrl K</kbd></button><span class="luft"></span>${menue(NEU.filter(n => !n.wenn || n.wenn()).map(n => [n.text, n.tu, n.d]), {z: 'plus', text: 'Neu', art: 'neu'}).replace('class="menue"', 'class="menue neu"')}${knopf('', 'scannen', {z: 'scan', hilfe: 'Scannen'})}<details class="menue"><summary class="k nur-z" aria-label="Angemeldet als ${esc(p.name)}"><b>${esc(p.kuerzel || (p.name || '?')[0])}</b></summary><div><p class="wer">${esc(p.name)}</p><button type="button" data-tu="abmelden">Person wechseln</button><button type="button" data-tu="thema">Hell oder dunkel</button><button type="button" data-tu="gehe" data-hin="#/hilfe">Hilfe</button>${recht('einstellungen') ? '' : '<button type="button" data-tu="gehe" data-hin="#/geraet">Dieses Gerät</button>'}</div></details></header><div id="hinweis" hidden></div><div id="rahmen"><nav id="nav" aria-label="Hauptmenü"></nav><main id="seite" tabindex="-1"></main></div><nav id="unten" aria-label="Schnellzugriff"></nav>`;
+  $('#app').innerHTML = `<a class="sprung" href="#seite">Zum Inhalt</a><header id="oben"><a class="firma" href="#/heute">${esc(E('firma').name || appName())}</a><button type="button" class="suchknopf" data-tu="suche">${zeichen('suche')}<span>Suchen</span><kbd>Ctrl K</kbd></button><span class="luft"></span>${menue(NEU.filter(n => !n.wenn || n.wenn()).map(n => [n.text, n.tu, n.d]), {z: 'plus', text: 'Neu', art: 'neu'}).replace('class="menue"', 'class="menue neu"')}${knopf('', 'scannen', {z: 'scan', hilfe: 'Scannen'})}<details class="menue"><summary class="k nur-z" aria-label="Angemeldet als ${esc(p.name)}"><b>${esc(p.kuerzel || (p.name || '?')[0])}</b></summary><div><p class="wer">${esc(p.name)}</p><button type="button" data-tu="abmelden">Person wechseln</button><button type="button" data-tu="thema">Hell oder dunkel</button>${zustand.modus === 'firma' ? '<button type="button" data-tu="passwort">Passwort ändern</button>' : ''}<button type="button" data-tu="gehe" data-hin="#/hilfe">Hilfe</button><button type="button" data-tu="melden">Problem melden</button>${recht('einstellungen') ? '' : '<button type="button" data-tu="gehe" data-hin="#/geraet">Dieses Gerät</button>'}</div></details></header><div id="hinweis" hidden></div><div id="rahmen"><nav id="nav" aria-label="Hauptmenü"></nav><main id="seite" tabindex="-1"></main></div><nav id="unten" aria-label="Schnellzugriff"></nav>`;
   farben(); hinweis();
 }
 
@@ -101,7 +103,7 @@ setzeZeichner((o = {}) => {
   if (!hole('team', zustand.ich)) { AKTION.abmelden(); return; }
   const {teile, frage: q} = ort(), n = teile[0] || 'heute', p = SEITEN[n], hier = location.hash.split('?')[0], gleich = letzte === hier; let akt = document.activeElement, fk = null;
   if (o.still && akt && s.contains(akt) && akt.matches('input,textarea,select')) { const k = schluessel(akt); if (!k) { offenZeichnen = true; akt.addEventListener('blur', () => { if (offenZeichnen) setTimeout(() => zeichne({still: true}), 250); }, {once: true}); return; } fk = {k, v: akt.value, a: akt.selectionStart, e: akt.selectionEnd, typ: akt.type}; }
-  offenZeichnen = false; const halt = gleich ? $$('[data-halt]', s).map(e => [e.dataset.halt, e.scrollLeft, e.scrollTop]) : [], auf = gleich ? $$('details[data-auf]', s).map(e => [e.dataset.auf, e.open]) : [], y = scrollY;
+  document.body.classList.toggle('voll', !!(p && p.voll)); offenZeichnen = false; const halt = gleich ? $$('[data-halt]', s).map(e => [e.dataset.halt, e.scrollLeft, e.scrollTop]) : [], auf = gleich ? $$('details[data-auf]', s).map(e => [e.dataset.auf, e.open]) : [], y = scrollY;
   let h, f = null; const darf = p && (!p.recht || recht(p.recht) > 0);
   if (!p) h = leer('Diese Seite gibt es nicht.', verweis('Zur Startseite', '#/heute')); else if (!darf) h = leer('Für diesen Bereich hast du keinen Zugriff.', verweis('Zur Startseite', '#/heute'));
   else try { h = p.zeige(teile, q); } catch(e) { console.error(e); f = e; h = leer('Diese Seite lässt sich gerade nicht anzeigen.', `<p class="leise-t">${esc(e.message)}</p>${knopf('Nochmals laden', 'neu-laden')}`); }
@@ -145,5 +147,5 @@ handscanner.bei = async t => { if (!zustand.ich || $('dialog.scanner')) return; 
 // Programm auf dem Gerät halten (ohne Netz benutzbar) und melden, wenn eine neue Fassung bereit ist
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || ls.get('offline-test'))) {
   const w = navigator.serviceWorker, hatte = !!w.controller; let r = null; w.register('sw.js', {updateViaCache: 'none'}).then(x => { r = x; }).catch(() => {});
-  w.addEventListener('controllerchange', () => { if (hatte) { neueFassung = true; hinweis(); } }); document.addEventListener('visibilitychange', () => { if (!document.hidden && r) r.update().catch(() => {}); });
+  w.addEventListener('controllerchange', () => { if (hatte) { if (document.body.classList.contains('voll')) return location.reload(); neueFassung = true; hinweis(); } }); document.addEventListener('visibilitychange', () => { if (!document.hidden && r) r.update().catch(() => {}); });
 }

@@ -5,7 +5,7 @@
 import {neueId, jetzt, ls, kopie, pfadLesen, pfadSetzen} from './kern.js';
 import {STANDARD} from './standard.js';
 
-export const SAMMLUNGEN = ['einstellungen', 'team', 'kontakte', 'auftraege', 'belege', 'eingang', 'bestellungen', 'artikel', 'bewegungen', 'zeiten', 'plan', 'abwesend', 'aufgaben', 'notizen', 'dateien', 'abnahmen', 'maengel', 'spesen', 'modelle', 'vorlagen', 'protokoll'];
+export const SAMMLUNGEN = ['einstellungen', 'team', 'kontakte', 'auftraege', 'belege', 'eingang', 'bestellungen', 'artikel', 'bewegungen', 'zeiten', 'plan', 'abwesend', 'aufgaben', 'notizen', 'dateien', 'abnahmen', 'maengel', 'spesen', 'modelle', 'vorlagen', 'kundenlinks', 'rueckmeldungen', 'protokoll'];
 export const S = Object.fromEntries(SAMMLUNGEN.map(s => [s, {}]));
 export const zustand = {modus: null, ich: null, stand: 'lokal', fehler: '', letzte: null, rev: 0};
 const hoerer = new Set(); export const beiAenderung = f => { hoerer.add(f); return () => hoerer.delete(f); };
@@ -16,6 +16,7 @@ let db;
 const oeffne = name => new Promise((ok, err) => { const r = indexedDB.open(name, 1); r.onupgradeneeded = () => { r.result.createObjectStore('d'); r.result.createObjectStore('blob'); r.result.createObjectStore('meta'); }; r.onsuccess = () => ok(r.result); r.onerror = () => err(r.error); });
 const idb = (st, art, f) => new Promise((ok, err) => { const t = db.transaction(st, art), r = f(t.objectStore(st)); t.oncomplete = () => ok(r && r.result); t.onerror = () => err(t.error); t.onabort = () => err(t.error); });
 export const blobSetzen = (id, b) => idb('blob', 'readwrite', s => s.put(b, id));
+export const blobWeg = async (vor, nicht = []) => { const l = await idb('blob', 'readonly', s => s.getAllKeys(IDBKeyRange.bound(vor, vor + '\uffff'))); for (const k of l || []) if (!nicht.includes(k)) await idb('blob', 'readwrite', s => s.delete(k)); };
 export const blobLokal = id => idb('blob', 'readonly', s => s.get(id));
 const metaSetzen = (k, v) => idb('meta', 'readwrite', s => s.put(v, k)), metaLesen = k => idb('meta', 'readonly', s => s.get(k));
 
@@ -26,7 +27,7 @@ export const hole = (s, id) => { const x = id && S[s][id]; return x && !x.weg ? 
 export const E = k => { const x = S.einstellungen[k], st = STANDARD[k]; return Array.isArray(st) ? (x && x.liste) || st : Object.assign({}, st, x || {}); };
 export function eSetzen(k, wert){ speichere('einstellungen', Array.isArray(STANDARD[k]) ? {id: k, liste: wert} : Object.assign({}, S.einstellungen[k], wert, {id: k})); }
 /** So heissen die Einstellungen im Änderungsverlauf */
-export const EINSTNAME = {firma: 'Firma und Logo', app: 'Firma und Logo', konto: 'Bank und QR-Rechnung', ebill: 'eBill', mwst: 'MWST', zahlung: 'Fristen und Teilzahlungen', mahnung: 'Mahnungen', texte: 'Texte auf Belegen', nummern: 'Nummern', arbeit: 'Arbeiten und Ansätze', zuschlag: 'Zuschläge', phasen: 'Schritte eines Auftrags', einheiten: 'Einheiten', kategorien: 'Kategorien im Lager', lagerorte: 'Lagerorte', kostenarten: 'Kostenarten', garantie: 'Abnahme und Garantie', service: 'Service', spesen: 'Spesen', arbeitszeit: 'Arbeitszeit und Ferien', ziele: 'Ziele und Fixkosten', module: 'Bereiche', rollen: 'Gruppen und Rechte'};
+export const EINSTNAME = {firma: 'Firma und Logo', app: 'Firma und Logo', mitteilung: 'Mitteilung an alle', kundenseite: 'Kundenseite', konto: 'Bank und QR-Rechnung', ebill: 'eBill', mwst: 'MWST', zahlung: 'Fristen und Teilzahlungen', mahnung: 'Mahnungen', texte: 'Texte auf Belegen', nummern: 'Nummern', arbeit: 'Arbeiten und Ansätze', zuschlag: 'Zuschläge', phasen: 'Schritte eines Auftrags', einheiten: 'Einheiten', kategorien: 'Kategorien im Lager', lagerorte: 'Lagerorte', kostenarten: 'Kostenarten', garantie: 'Abnahme und Garantie', service: 'Service', spesen: 'Spesen', arbeitszeit: 'Arbeitszeit und Ferien', ziele: 'Ziele und Fixkosten', module: 'Bereiche', rollen: 'Gruppen und Rechte'};
 
 // ---------- Zusammenführen ----------
 /* Ändern zwei Personen gleichzeitig verschiedene Felder desselben Eintrags, bleibt beides erhalten: «_f» merkt sich je geändertes
@@ -110,8 +111,19 @@ export const Fern = {
     const c = await Fern.ruf('POST', '/git/commits', {message: text, tree: t.sha, parents: [vor]}); await Fern.ruf('PATCH', '/git/refs/heads/' + DB, {sha: c.sha, force: false}); return aus;
   },
   datei: pfad => Fern.ruf('GET', '/contents/' + zuPfad(pfad) + '?ref=' + DB, null, true),
+  /** Alle Dateien eines Zweigs: {commit, l: {Pfad: sha}}, null = Zweig gibt es nicht */
+  async baum(zweig){ const r = await Fern.ruf('GET', '/git/ref/heads/' + zweig); if (!r) return null; return {commit: r.object.sha, l: Object.fromEntries((((await Fern.ruf('GET', '/git/trees/' + r.object.sha + '?recursive=1')) || {}).tree || []).filter(x => x.type === 'blob').map(x => [x.path, x.sha]))}; },
+  /** Dateien neben den Sammlungen ablegen: l = [[Pfad, sha des vorhandenen Inhalts oder null, neuer Inhalt base64]] */
+  async beilegen(l, text){
+    const e = []; for (const [path, sha, inhalt] of l) e.push({path, mode: '100644', type: 'blob', sha: sha || (await Fern.ruf('POST', '/git/blobs', {content: inhalt, encoding: 'base64'})).sha});
+    for (let v = 0; ; v++) { const r = await Fern.ruf('GET', '/git/ref/heads/' + DB), t = await Fern.ruf('POST', '/git/trees', {base_tree: r.object.sha, tree: e}), c = await Fern.ruf('POST', '/git/commits', {message: text, tree: t.sha, parents: [r.object.sha]});
+      try { await Fern.ruf('PATCH', '/git/refs/heads/' + DB, {sha: c.sha, force: false}); return; } catch(x) { if (x.status !== 422 && x.status !== 409 || v > 5) throw x; await new Promise(ok => setTimeout(ok, 300 * (v + 1))); } }
+  },
   b64, blob64, DB
 };
+/** Gibt es im verbundenen Speicher ein bisheriges System zum Übernehmen? Einmal je Start gefragt, null = noch nicht bekannt. */
+let alt = null; export const altBekannt = () => alt;
+export async function altSuchen(){ if (alt == null) { alt = false; try { alt = !!await Fern.ruf('GET', '/git/ref/heads/kontrolle'); } catch(e) { alt = null; } } return alt; }
 let laeuft = null, nochmal = false;
 /** Neuere Dateien lesen und zusammenführen; antwortet, ob etwas dazukam */
 async function holen(){

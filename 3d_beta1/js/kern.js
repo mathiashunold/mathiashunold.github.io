@@ -71,6 +71,14 @@ export const ls = {roh: k => { try { return localStorage.getItem(k); } catch(e){
 export function aufFarbe(hex){ const n = parseInt(String(hex).slice(1), 16), k = [n >> 16 & 255, n >> 8 & 255, n & 255].map(c => { c /= 255; return c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }); const L = .2126 * k[0] + .7152 * k[1] + .0722 * k[2]; return 1.05 / (L + .05) >= (L + .05) / .06 ? '#ffffff' : '#111518'; }
 export const mische = (a, b, t) => { const x = parseInt(a.slice(1), 16), y = parseInt(b.slice(1), 16); return '#' + [16, 8, 0].map(s => Math.round((x >> s & 255) * (1 - t) + (y >> s & 255) * t).toString(16).padStart(2, '0')).join(''); };
 
+/** Farbsatz des Betriebs: Fläche, Text darauf, dunklere Stufe, helle Fläche und eine Textfarbe, die auf dem Grund lesbar bleibt */
+export function farbsatz(a, dunkel){
+  const auf = aufFarbe(a); let t = a; for (let i = 0; i < 12; i++) { const g = aufFarbe(t) === '#ffffff'; if (dunkel ? !g : g) break; t = mische(t, dunkel ? '#ffffff' : '#000000', .14); } if (dunkel) t = mische(t, '#ffffff', .25);
+  return {'--f': a, '--auf-f': auf, '--f-tief': mische(a, auf === '#ffffff' ? '#000000' : '#ffffff', .18), '--f-hell': mische(a, dunkel ? '#15191b' : '#ffffff', dunkel ? .72 : .89), '--f-text': t};
+}
+/** Kurzer Vergleichswert eines Textes (nicht für Geheimnisse) */
+export function kurzwert(t){ let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36); }
+
 // ---------- Passwort: gespeichert wird nur der Hash ----------
 export const pwHash = async (pw, salt) => { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']), b = await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: 200000}, k, 256); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); };
 export const pwSetzen = async pw => { const salt = neueId() + neueId(); return {salt, hash: await pwHash(pw, salt)}; };

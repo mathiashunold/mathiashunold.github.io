@@ -21,7 +21,7 @@ const aufmassZiel = (a, was) => `aufmass/${was}.html?nr=${encodeURIComponent(wer
 // Das Werkzeugfenster zeigt Auftrag und Kunde. Beides reist auf dem Gerät mit, nie in der Adresse.
 for (const art of ['pointerdown', 'click']) document.addEventListener(art, ev => {
   const l = ev.target.closest && ev.target.closest('a[href^="aufmass/"],a[href^="modell/"]'); if (!l) return; const p = new URL(l.href).searchParams, nr = p.get('nr');
-  const a = nr ? alle('auftraege').find(x => werkNr(x) === nr) : S.auftraege[(S.modelle[p.get('id')] || {}).auftrag]; if (!a) return; const k = S.kontakte[a.kunde];
+  const a = nr ? alle('auftraege').find(x => werkNr(x) === nr) || alle('auftraege').find(x => nr.startsWith(werkNr(x) + '-')) : S.auftraege[(S.modelle[p.get('id')] || {}).auftrag]; if (!a) return; const k = S.kontakte[a.kunde];
   let w = {}; try { w = JSON.parse(ls.get('werkzeug') || '{}'); } catch(e) {} w.auftrag = {id: a.id, nr: nr || a.nr, titel: a.titel, kunde: kname(k), objekt: a.objekt || adresse(k)}; ls.set('werkzeug', JSON.stringify(w));
 }, true);
 
@@ -37,19 +37,19 @@ export function modellLesen(d){
   return {teile: l, anzahl: n, positionen: (d.hpos || []).filter(h => h.h).map(h => [h.h, (h.bez || []).join(', ')]), material: Object.values(fl).filter(m => m[0]).map(m => [m[0], m[1], r2(m[2])]).sort((a, b) => b[2] - a[2]), gebaeude: !!d.ifc};
 }
 const liest = new Set();
-async function auswerten(m){
+export async function auswerten(m){
   if (!m || !m.datei || m.gelesen === m.datei || liest.has(m.id)) return; liest.add(m.id);
   try { const b = await dateiInhalt(m.datei); if (b) speichere('modelle', Object.assign({}, S.modelle[m.id], modellLesen(JSON.parse(await b.text())), {gelesen: m.datei})); } catch(e) { console.error(e); } finally { liest.delete(m.id); }
 }
 
 // ---------- Zeichnungen und Programme zum Rechnen geben ----------
 const PROGRAMM = ['beta', ''];   // Stand mit den Rechenprogrammen, '' = Hauptstand des Speichers
-async function programm(){
+export async function programm(){
   for (const z of PROGRAMM) { const s = z || ((await Fern.ruf('GET', '')) || {}).default_branch; if (!s || !await Fern.ruf('GET', '/contents/.github/workflows/app.yml?ref=' + s)) continue; const r = await Fern.ruf('GET', '/git/ref/heads/' + s); if (r) return {sha: r.object.sha, baum: (await Fern.ruf('GET', '/git/commits/' + r.object.sha)).tree.sha}; }
   throw new Error('In diesem Datenspeicher ist das Rechnen noch nicht eingerichtet.');
 }
 /** l = [[Pfad, Blob]]. Legt sie in einem eigenen Zweig ab; dadurch startet die Berechnung. */
-async function abgeben(zweig, l, text, weiter){
+export async function abgeben(zweig, l, text, weiter = () => {}){
   const p = await programm(), baum = [], alles = summe(l, x => x[1].size) || 1; let da = 0;
   for (const [pfad, b] of l) { weiter(da / alles); const r = await Fern.ruf('POST', '/git/blobs', {content: await Fern.blob64(b), encoding: 'base64'}); if (!r) throw new Error('Der Datenspeicher ist nicht erreichbar.'); baum.push({path: pfad, mode: '100644', type: 'blob', sha: r.sha}); da += b.size; }
   weiter(1); const t = await Fern.ruf('POST', '/git/trees', {base_tree: p.baum, tree: baum}), c = await Fern.ruf('POST', '/git/commits', {message: text, tree: t.sha, parents: [p.sha]});
@@ -69,7 +69,7 @@ function ablageBinden(f, bei){
   z.ondragover = ev => { ev.preventDefault(); z.classList.add('ziel'); }; z.ondragleave = () => z.classList.remove('ziel');
   z.ondrop = async ev => { ev.preventDefault(); z.classList.remove('ziel'); const e = [...ev.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean); bei(e.length ? (await Promise.all(e.map(ausOrdner))).flat() : [...ev.dataTransfer.files]); };
 }
-const fortschritt = f => { const u = $('footer', f), p = document.createElement('div'); p.className = 'laufbalken'; p.innerHTML = '<span></span><i><b></b></i>'; u.before(p); return (t, w) => { $('span', p).textContent = t; $('b', p).style.width = Math.round(100 * w) + '%'; }; };
+export const fortschritt = f => { const u = $('footer', f), p = document.createElement('div'); p.className = 'laufbalken'; p.innerHTML = '<span></span><i><b></b></i>'; u.before(p); return (t, w) => { $('span', p).textContent = t; $('b', p).style.width = Math.round(100 * w) + '%'; }; };
 
 async function modellFenster(a, alt){
   const text = 'Zeichnung aus dem CAD (DWG oder DXF) oder Gebäudemodell (IFC). Mit der Stückliste (STK) bekommt jedes Teil Position, Material und Kanten.';
@@ -130,6 +130,11 @@ function aufmassStand(k, a){
   if (k === 'planaufmass') return x.vorlagen ? `${mz(x.vorlagen, 'Plan', 'Pläne')}, ${x.fertig || 0} von ${mz(x.blaetter || 0, 'Blatt', 'Blättern')} abgeschlossen` : ''; if (k === 'tueren') return x.anzahl ? mz(x.anzahl, 'Türe', 'Türen') : ''; return x.raeume ? `${mz(x.raeume, 'Raum', 'Räume')}, ${x.fertig || 0} abgeschlossen` : '';
 }
 const WERKZEUGE = [['planaufmass', 'plan', 'Aufmass im Plan', 'massstab', 'Masslinien am PC vorbereiten, auf der Baustelle ausfüllen'], ['tueren', 'tueren', 'Türen', 'tuere', 'Masse, Anschlag und Fotos je Türe'], ['raum', 'raum', 'Raum', 'raum', 'Grundriss, Höhen, Fenster und Anschlüsse']];
+/** Übernommene Aufmasse, die im bisherigen System zu einer einzelnen Position gehörten (Nummer-Position) */
+function weitereAufmasse(a){
+  const n = werkNr(a) + '-', l = []; for (const [k, s, t] of WERKZEUGE) { const m = {}; for (const x of [...(fernIdx.d[k] || []), ...idxLokal(k)]) if (String(x.nr).startsWith(n) && !x.weg && (x.blaetter || x.vorlagen || x.anzahl || x.raeume) && (!m[x.nr] || String(x.zeit) > String(m[x.nr].zeit))) m[x.nr] = x; for (const x of Object.values(m)) l.push([x, s, t]); }
+  return l.length ? `<ul class="liste">${l.map(([x, s, t]) => `<li>${zeichen('massstab')}<a class="t" href="${esc(`aufmass/${s}.html?nr=${encodeURIComponent(x.nr)}&z=${hier()}`)}">${esc(String(x.titel || x.nr).split(' · ').pop())}<small>${esc(t)} ${esc(x.nr)}</small></a></li>`).join('')}</ul>` : '';
+}
 const aufmassHtml = a => `<div class="werkz">${WERKZEUGE.map(([k, s, t, z, hilfe]) => `<a href="${esc(aufmassZiel(a, s))}">${zeichen(z)}<span><b>${t}</b><small>${esc(aufmassStand(k, a) || hilfe)}</small></span></a>`).join('')}</div>`;
 
 // ---------- CNC-Prüfung ----------
@@ -168,18 +173,18 @@ function cncHtml(a){
 // ---------- Reiter am Auftrag ----------
 function modellHtml(m){
   const d = {id: m.id}, l = m.teile || [], zeit = m.fertigAm || m.erstellt, was = [l.length && mz(m.anzahl || summe(l, t => t[4]), 'Teil', 'Teile'), (m.positionen || []).length && mz(m.positionen.length, m.gebaeude ? 'Geschoss' : 'Position', m.gebaeude ? 'Geschosse' : 'Positionen'), m.datei && 'Stand ' + dat(zeit)].filter(Boolean).join(', ');
-  return `<div class="modell"><div class="mz">${m.bild ? `<a class="mbild" href="${esc(modellZiel(m))}" tabindex="-1" aria-hidden="true"><img data-datei="${esc(m.bild)}" alt=""></a>` : ''}<div class="t"><b>${esc(m.name)}</b><small>${esc(was)}</small>${m.stand === 'laeuft' ? stand('Wird gerechnet', 'neu') : m.fehler ? `<span class="rot">${esc(m.fehler)}</span>` : ''}</div>${m.datei ? `<a class="k haupt" href="${esc(modellZiel(m))}">${zeichen('wuerfel')}<span>3D öffnen</span></a>` : ''}${dv() ? menue([m.stand !== 'laeuft' && ['Neue Fassung hochladen', 'modell-fassung', d], (m.material || []).length && recht('einkauf') > 1 && ['Material bestellen', 'modell-bestellen', d], ['Umbenennen', 'modell-name', d], ['Löschen', 'modell-weg', d, true]]) : ''}</div>` +
+  return `<div class="modell"><div class="mz">${m.bild ? `<a class="mbild" href="${esc(modellZiel(m))}" tabindex="-1" aria-hidden="true"><img data-datei="${esc(m.bild)}" alt=""></a>` : ''}<div class="t"><b>${esc(m.name)}</b><small>${esc(was)}</small>${m.stand === 'laeuft' ? stand('Wird gerechnet', 'neu') : m.fehler ? `<span class="rot">${esc(m.fehler)}</span>` : m.freigabe ? stand(m.freigabe.datei === m.datei ? `Freigegeben am ${datKurz(m.freigabe.zeit)}` : 'Freigabe gilt für einen älteren Stand', m.freigabe.datei === m.datei ? 'gut' : 'warn') : ''}</div>${m.datei ? `<a class="k haupt" href="${esc(modellZiel(m))}">${zeichen('wuerfel')}<span>3D öffnen</span></a>` : ''}${dv() ? menue([m.stand !== 'laeuft' && ['Neue Fassung hochladen', 'modell-fassung', d], (m.material || []).length && recht('einkauf') > 1 && ['Material bestellen', 'modell-bestellen', d], ['Umbenennen', 'modell-name', d], ['Löschen', 'modell-weg', d, true]]) : ''}</div>` +
     (l.length ? `<details class="mehr" data-auf="teile-${m.id}"><summary>Teileliste (${l.length})</summary>${l.length > 12 ? `<div class="filter"><input type="search" data-filter="#teile-${m.id} tbody tr" placeholder="Position, Teil oder Material" aria-label="Teile filtern"></div>` : ''}<div id="teile-${m.id}">${tabelle([{t: 'Pos.', f: t => t[0] ? `<a href="${esc(modellZiel(m, t[0]))}" title="Im 3D zeigen">${esc(t[0])}</a>` : ''}, {t: 'Teil', k: 'h', f: t => `${esc(t[1])}<small>${esc(t[2])}</small>`}, {t: 'Fertigmass mm', f: t => `<span class="zahl">${esc(t[3])}</span>`}, {t: 'Stück', k: 'r', f: t => t[4]}], l)}</div></details>` : '') +
     ((m.material || []).some(x => x[2]) ? `<details class="mehr" data-auf="mat-${m.id}"><summary>Material (${m.material.length})</summary>${tabelle([{t: 'Material', k: 'h', f: x => esc(x[0])}, {t: 'Teile', k: 'r', f: x => x[1]}, {t: 'Fläche m²', k: 'r', f: x => zahl(x[2], 1)}], m.material)}</details>` : '') + '</div>';
 }
 const planZeile = d => `<li>${zeichen(/^image/.test(d.typ || '') ? 'kamera' : 'verkauf')}<button type="button" class="t" data-tu="datei" data-id="${d.id}">${esc(d.name || 'Datei')}<small>${datKurz(d.erstellt)}${d.von && pname(d.von) ? ', ' + esc(pname(d.von)) : ''}${d.werkzeug ? ', aus dem Aufmass' : ''}</small></button>${dv() || d.von === ICH().id ? knopf('', 'datei-weg', {art: 'leise', z: 'weg', hilfe: 'Löschen', d: {id: d.id}}) : ''}</li>`;
 AKTE.reiter.push({id: 'technik', text: 'Pläne und 3D', reihe: 20, zahl: a => (an('modell') ? modelleVon(a.id).length : 0) + plaeneVon(a.id).length, zeige(a){
   idxFern(); const m = modelleVon(a.id), p = plaeneVon(a.id), d = {auftrag: a.id};
-  return `<div class="zwei"><div>${an('modell') ? abschnitt('3D-Modell', m.length ? m.map(modellHtml).join('') : leer('Noch kein 3D-Modell. Aus der CAD-Zeichnung entsteht eine Ansicht, in der die Werkstatt jedes Teil mit Mass und Material antippen kann.'), dv() ? knopf('3D hochladen', 'modell-neu', {z: 'plus', d}) : '') : ''}${an('cnc') ? abschnitt('CNC-Programme', cncHtml(a), dv() ? knopf(pruefungen(a.id).length ? 'Nochmals prüfen' : 'Prüfen', 'cnc-neu', {z: 'cnc', d}) : '') : ''}</div><div>${abschnitt('Pläne und Dateien', p.length ? `<ul class="liste">${p.map(planZeile).join('')}</ul>` : leer('Noch keine Pläne.'), knopf('Hinzufügen', 'plan-neu', {z: 'plus', d}))}${an('aufmass') ? abschnitt('Aufmass', aufmassHtml(a)) : ''}</div></div>`; }});
+  return `<div class="zwei"><div>${an('modell') ? abschnitt('3D-Modell', m.length ? m.map(modellHtml).join('') : leer('Noch kein 3D-Modell. Aus der CAD-Zeichnung entsteht eine Ansicht, in der die Werkstatt jedes Teil mit Mass und Material antippen kann.'), dv() ? knopf('3D hochladen', 'modell-neu', {z: 'plus', d}) : '') : ''}${an('cnc') ? abschnitt('CNC-Programme', cncHtml(a), dv() ? knopf(pruefungen(a.id).length ? 'Nochmals prüfen' : 'Prüfen', 'cnc-neu', {z: 'cnc', d}) : '') : ''}</div><div>${abschnitt('Pläne und Dateien', p.length ? `<ul class="liste">${p.map(planZeile).join('')}</ul>` : leer('Noch keine Pläne.'), knopf('Hinzufügen', 'plan-neu', {z: 'plus', d}))}${an('aufmass') ? abschnitt('Aufmass', aufmassHtml(a) + weitereAufmasse(a)) : ''}</div></div>`; }});
 // In «Mein Tag»: direkt ins 3D des eingeplanten Auftrags
 AKTE.kurz.push(a => { const m = an('modell') && bereitesModell(a.id); return m ? `<a class="k nur-z" href="${esc(modellZiel(m))}" aria-label="3D-Modell: ${esc(m.name)}" title="3D-Modell öffnen">${zeichen('wuerfel')}</a>` : ''; });
 // Auf der Übersicht des Auftrags: der schnellste Weg zu 3D und Plänen
-AKTE.bloecke.push({spalte: 'rechts', reihe: 5, wenn: a => !!(bereitesModell(a.id) || plaeneVon(a.id).some(d => d.art === 'plan')), zeige: a => abschnitt('Pläne und 3D', `<ul class="liste">${(an('modell') ? modelleVon(a.id).filter(m => m.datei) : []).map(m => `<li>${zeichen('wuerfel')}<a class="t" href="${esc(modellZiel(m))}">${esc(m.name)}<small>3D-Modell</small></a></li>`).join('')}${plaeneVon(a.id).filter(d => d.art === 'plan').slice(0, 5).map(d => `<li>${zeichen('verkauf')}<button type="button" class="t" data-tu="datei" data-id="${d.id}">${esc(d.name)}<small>Plan vom ${datKurz(d.erstellt)}</small></button></li>`).join('')}</ul>`, verweis('Alles', `#/auftrag/${a.id}/technik`))});
+AKTE.bloecke.push({spalte: 'rechts', reihe: 5, wenn: a => !!(bereitesModell(a.id) || plaeneVon(a.id).some(d => d.art === 'plan')), zeige: a => abschnitt('Pläne und 3D', `<ul class="liste">${(an('modell') ? modelleVon(a.id).filter(m => m.datei) : []).map(m => `<li>${zeichen('wuerfel')}<a class="t" href="${esc(modellZiel(m))}">${esc(m.name)}<small>${m.freigabe && m.freigabe.datei === m.datei ? 'Vom Kunden freigegeben' : '3D-Modell'}</small></a></li>`).join('')}${plaeneVon(a.id).filter(d => d.art === 'plan').slice(0, 5).map(d => `<li>${zeichen('verkauf')}<button type="button" class="t" data-tu="datei" data-id="${d.id}">${esc(d.name)}<small>Plan vom ${datKurz(d.erstellt)}</small></button></li>`).join('')}</ul>`, verweis('Alles', `#/auftrag/${a.id}/technik`))});
 
 // ---------- Suche, Werkstattetikett, Hinweise ----------
 SUCHE.push({titel: 'Teile im 3D', wenn: () => an('modell') && recht('auftraege') > 0, suche: t => {
