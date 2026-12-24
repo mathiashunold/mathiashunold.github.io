@@ -1,0 +1,30 @@
+/* 3D-Ansicht: gleiche Schrift, Farben und Formen wie die App */
+:root{--bg:#e9eced;--edge:#20282d;--grid:#bcc4c6;--ghost:#7e8a90;--mach:#d4243b;--sel:#1c5fd1;--akzent-text:var(--ink);--titel:var(--font)}
+:root[data-theme="dark"],:root[data-theme="dark"]:not([data-theme="light"]){--bg:#101416;--surface:#1b2124;--surface-2:#252d31;--edge:#07090a;--grid:#2b3438;--ghost:#8c979c;--mach:#ff6b7d;--sel:#6aa2ff}
+body{font-size:16px;line-height:1.4}button:focus-visible,a:focus-visible,[tabindex]:focus-visible,#q:focus{outline:3px solid var(--info);outline-offset:2px}
+/* Kopfzeile wie in der App: Leiste in der Farbe des Betriebs */
+header{padding:max(8px,env(safe-area-inset-top)) 14px 8px 8px;align-items:center;gap:8px;background:var(--f,#0f5a66);color:var(--auf-f,#fff);pointer-events:auto;min-height:58px}body::before{display:none}
+header .t{pointer-events:auto}header h1{font-size:19px;font-weight:650;line-height:1.2;overflow-wrap:anywhere}header p{color:inherit;opacity:.88;font-size:14px;margin:0}header #stand{display:none}header #sub:empty{display:none}
+.hb{width:44px;height:44px;border-radius:4px;border:1px solid transparent;background:transparent;box-shadow:none;color:inherit}.hb:hover{background:var(--f-tief,rgba(0,0,0,.2))}.hb svg{width:24px;height:24px;stroke-width:1.9}.hb:focus-visible{outline-color:currentColor!important}.hbtns{gap:4px}
+/* Knöpfe */
+.chip{border-radius:4px;border-color:var(--line2);background:var(--surface);min-height:42px;font-size:15px;font-weight:550;padding:7px 13px}.chip:hover{background:var(--surface-2)}
+.chip.primary,.chip[aria-pressed="true"]{background:var(--f,#0f5a66);border-color:var(--f,#0f5a66);color:var(--auf-f,#fff)}
+#views{gap:6px;right:10px}#views button{border-radius:4px;min-height:42px;height:auto;min-width:92px;font-size:15px;font-weight:550;box-shadow:none;border-color:var(--line2);background:var(--surface);padding:0 10px}#views button:hover{background:var(--surface-2)}
+#views button[aria-pressed="true"],#views #vbtn[aria-expanded="true"]{background:var(--f,#0f5a66);border-color:var(--f,#0f5a66);color:var(--auf-f,#fff)}#views #xray,#views #mbtn{margin-top:0}
+/* Teilkarte, Messen, Schnitt */
+#label,.card{border-radius:6px;border:1px solid var(--line2);border-left:1px solid var(--line2);box-shadow:var(--shadow);padding:14px 16px}#meas{border-left:1px solid var(--line2)}
+#label .bez{font-size:19px;font-weight:650}#label .dims{font-size:clamp(21px,6vw,27px);font-weight:600;letter-spacing:0}#label .dims span,#meas .mval span{font-size:16px;font-weight:400}#label .pos,#label .meta,#label .bea,#label .mat small{font-size:14px}#label .mat b{font-size:16px;font-weight:550}
+#label .note{color:var(--run);background:var(--run-bg);border-radius:4px;font-size:14px}#label .acts .chip{flex:0 1 auto}#label .beatab,#label .beatab th,#label .beaklapp summary{font-size:14px}#label .lnk{border-radius:4px;font-size:15px}
+#label .close,.card .close{min-width:42px;min-height:42px;margin:-10px -12px -10px 0}
+#status{border-radius:6px;border-color:var(--line2)}#status .txt{font-weight:550}#status .txt small{font-size:14px}
+#secpanel .seg{border-radius:4px;border-color:var(--line2)}#secpanel .seg button{font-weight:550;min-height:42px;font-size:15px;background:var(--surface)}#secpanel .seg button[aria-pressed="true"]{background:var(--f,#0f5a66);color:var(--auf-f,#fff)}#secr{accent-color:var(--accent)}
+/* Liste unten und Suche */
+#sheet{border-radius:6px 6px 0 0;border:1px solid var(--line2);border-bottom:0}#tabs button{border-radius:4px;font-weight:550;background:var(--surface);border-color:var(--line2);min-height:44px}#tabs button small{font-weight:400;margin-left:6px}#tabs button[aria-selected="true"]{background:var(--f,#0f5a66);color:var(--auf-f,#fff);border-color:var(--f,#0f5a66)}
+.li .nm,.res .nm{font-weight:550}.li .sub,.res .sub,.intro,#hint{font-size:14px}.eye{border-radius:4px;width:44px;height:44px;border-color:var(--line2);background:var(--surface)}.posno{border-radius:3px;font-weight:600;font-size:15px}.sw{border-radius:3px}.sec{font-weight:600}
+#search{border-radius:0;border-bottom-color:var(--line2);padding-bottom:12px}#q{border-radius:4px;border-color:var(--line2);background:var(--surface)}
+#farbdlg .fd-box{border-radius:6px;padding:18px 20px}#farbdlg select,#farbdlg input:not([type=color]){border-radius:4px;border-color:var(--line2);min-height:44px;font-size:16px}#farbdlg .fd-klein,#farbdlg .fd-info{font-size:14px}#farbdlg .fd-info.fehler{color:var(--warn)}#farbdlg input[type=color],#farbdlg .fd-muster{border-radius:3px;height:44px;width:44px;border-color:var(--line2)}#farbdlg .fd-kopf b{font-size:18px;font-weight:650}
+#laden{position:fixed;inset:0;z-index:40;display:grid;place-items:center;padding:24px;text-align:center;background:var(--bg);color:var(--ink)}#laden p{max-width:44ch;margin:0 0 16px}#laden .chip{display:inline-flex;align-items:center;text-decoration:none}
+/* Am grossen Bildschirm steht die Teilkarte neben dem Modell */
+@media (min-width:1000px){#label{left:12px;right:auto;width:400px;margin:0;transform:none;bottom:auto;top:var(--views-top,80px);max-height:calc(100vh - var(--views-top,80px) - var(--sheet-h,120px) - var(--tool-h,0px) - 20px)}}
+@media (max-width:700px){header{padding-right:8px}#status .txt{flex:1 1 100%}#status .txt small{display:inline;margin-left:8px}header h1{font-size:17px}#views button{min-width:78px;max-width:104px;font-size:14px;line-height:1.15;padding:4px 8px}#label,.card{left:8px;right:8px;padding:12px 14px}#label .kurz .chip{min-height:44px}}
+.maus{display:none}@media (hover:hover) and (pointer:fine){.maus{display:inline}.finger{display:none}}

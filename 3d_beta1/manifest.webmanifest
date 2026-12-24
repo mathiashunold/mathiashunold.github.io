@@ -1,0 +1,21 @@
+{
+  "name": "Werkstattbuch",
+  "short_name": "Werkstattbuch",
+  "description": "Aufträge, Offerten, Rechnungen, Lager, Planung und Zeit für Schreinereien",
+  "id": "./?app=werkstattbuch",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "lang": "de-CH",
+  "background_color": "#f6f5f2",
+  "theme_color": "#0F5A66",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "shortcuts": [
+    {"name": "Scannen", "url": "./#/lager/scannen"},
+    {"name": "Zeit erfassen", "url": "./#/zeit"}
+  ]
+}

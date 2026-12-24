@@ -1,0 +1,46 @@
+/* Aussehen der Werkzeugfenster (Aufmass, 3D): gleiche Schrift, Farben und Formen wie die App. Kommt nach den eigenen Stilen der Seite. */
+@font-face{font-family:"Lesbar";src:url(schrift.woff2) format("woff2");font-weight:200 800;font-display:swap}
+:root{--bg:#fff;--surface:#fff;--surface-2:#f3f4f4;--ink:#171c1e;--muted:#566063;--line:#d6dada;--line2:#a9b0b1;--accent:var(--f-text,#0b454e);--on-accent:var(--auf-f-text,#fff);
+  --warn:#b3261e;--warn-bg:#fbe9e7;--ok:#23693c;--ok-bg:#e4f2e7;--run:#7a5200;--run-bg:#fff3d3;--info:#1d5391;--info-bg:#e5eef8;--shadow:0 8px 24px rgba(0,0,0,.18);--font:"Lesbar",system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:light}
+:root[data-theme="dark"],:root[data-theme="dark"]:not([data-theme="light"]){--bg:#15191b;--surface:#15191b;--surface-2:#1e2427;--ink:#edf0f0;--muted:#a7b1b4;--line:#343d41;--line2:#5d686c;
+  --warn:#ff9d93;--warn-bg:#40201d;--ok:#8fd0a1;--ok-bg:#1c3524;--run:#f3c969;--run-bg:#3a2f14;--info:#9cc4f2;--info-bg:#1c2f45;--shadow:0 8px 24px rgba(0,0,0,.5);color-scheme:dark}
+
+/* ---------- Aufmass ---------- */
+body.werkzeug{font-size:16px;line-height:1.45;padding:0 16px max(28px,env(safe-area-inset-bottom));overflow-x:clip}
+.werkzeug main{max-width:900px}
+.werkzeug :focus-visible{outline:3px solid var(--info);outline-offset:2px}
+/* Kopfzeile: gleiche Leiste wie in der App, über die ganze Breite */
+.werkzeug .top{position:sticky;top:0;z-index:30;min-height:58px;margin:0 calc(50% - 50vw) 20px;padding:max(7px,env(safe-area-inset-top)) max(16px,calc(50vw - 50%)) 7px;background:var(--f,#0f5a66);color:var(--auf-f,#fff);gap:10px;flex-wrap:wrap}
+.werkzeug.breit .top{margin-bottom:12px}
+.werkzeug .top h1{font-size:19px;font-weight:650;line-height:1.2;overflow-wrap:anywhere}.werkzeug .top small{color:inherit;opacity:.88;font-size:14px;font-weight:400}
+.werkzeug .top .btn{background:transparent;border-color:color-mix(in srgb,currentColor 45%,transparent);color:inherit;min-height:42px}.werkzeug .top .btn:hover{background:var(--f-tief,rgba(0,0,0,.18))}
+.werkzeug .top .btn.icon{border-color:transparent;font-size:28px;line-height:1;width:42px;margin-left:-8px;padding-bottom:4px}
+.werkzeug .top .btn.primary,.werkzeug .top .btn[aria-pressed="true"]{background:var(--auf-f,#fff);border-color:var(--auf-f,#fff);color:var(--f,#0f5a66)}
+.werkzeug .top :focus-visible{outline-color:currentColor}
+/* Flächen */
+.werkzeug .card{border-radius:4px;box-shadow:none;padding:16px 18px;margin-bottom:14px}
+.werkzeug h2{font-size:18px;font-weight:650;letter-spacing:0;text-transform:none;color:var(--ink);line-height:1.3;margin:22px 0 10px}
+.werkzeug .btn{border-radius:4px;border-color:var(--line2);background:var(--surface);font-weight:550;font-size:16px;padding:0 15px}.werkzeug .btn:hover{background:var(--surface-2)}
+.werkzeug .btn.primary,.werkzeug .btn[aria-pressed="true"]{background:var(--f,#0f5a66);border-color:var(--f,#0f5a66);color:var(--auf-f,#fff)}.werkzeug .btn.primary:hover{background:var(--f-tief,#0a4650)}
+.werkzeug .btn.klein{min-height:40px;padding:0 12px;font-size:15px}.werkzeug .btn.icon{padding:0}
+.werkzeug label{font-weight:550}
+.werkzeug .field,.werkzeug table.masse input,.werkzeug .eingabe .zeile input{border-radius:4px;border-color:var(--line2);background:var(--surface)}.werkzeug .field{font-size:17px;padding:9px 11px;min-height:44px}
+.werkzeug .hint,.werkzeug .sync,.werkzeug .status{font-size:15px}
+.werkzeug .eintrag,.werkzeug .tuer,.werkzeug .notizzeile{border-radius:0;border-width:0 0 1px;margin:0;padding:12px 4px;background:none}.werkzeug .eintrag:hover,.werkzeug .tuer:hover,.werkzeug .notizzeile:hover{background:var(--surface-2)}.werkzeug .eintrag b,.werkzeug .tuer b{font-size:17px;font-weight:600}
+.werkzeug .plan,.werkzeug .seite,.werkzeug .zuschnitt,.werkzeug .vorlage img,.werkzeug .seiten button,.werkzeug .seiten img,.werkzeug .fotoleiste button,.werkzeug .fotoleiste img,.werkzeug .fotos img,.werkzeug .eingabe canvas,.werkzeug .notizfenster canvas.skizze,.werkzeug .notizfenster img{border-radius:3px}
+.werkzeug .seiten button.fertig{box-shadow:0 0 0 1px var(--ok)}
+.werkzeug .seg button,.werkzeug .kacheln button,.werkzeug .rechnung,.werkzeug .ergebnis div,.werkzeug .warn,.werkzeug .warnung{border-radius:4px}
+.werkzeug .seg button,.werkzeug .kacheln button{border-color:var(--line2);background:var(--surface);font-weight:550}.werkzeug .seg button[aria-pressed="true"]{background:var(--f,#0f5a66);border-color:var(--f,#0f5a66);color:var(--auf-f,#fff)}
+.werkzeug .kacheln button[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
+.werkzeug .warn,.werkzeug .warnung{font-weight:500;padding:10px 14px}
+.werkzeug .chip{border-radius:3px;font-weight:550}
+.werkzeug .eingabe,.werkzeug .schiebeleiste{border:1px solid var(--line2);border-radius:6px;box-shadow:var(--shadow)}.werkzeug .notizfenster .box,.werkzeug #pdfLaeuft .box{border-radius:6px}
+.werkzeug .fotoleiste span{background:var(--info);border-radius:2px}
+.werkzeug summary{font-weight:550}
+.werkzeug table.masse th{font-weight:550;font-size:14px}
+.werkzeug .leiste{padding:12px 0}
+.werkzeug .werkzeuge{gap:6px}.werkzeug .werkzeuge .btn{min-height:42px}
+.werkzeug .bodenfeld input{min-height:40px}
+@media (max-width:700px){body.werkzeug{padding-left:12px;padding-right:12px}.werkzeug .card{padding:14px}.werkzeug .top h1{font-size:17px;min-width:150px}.werkzeug .werkzeuge .trenner,.werkzeug .werkzeuge #glm[disabled],.werkzeug .werkzeuge #bodenAb[disabled]{display:none}}
+/* Am Handy wird mit zwei Fingern vergrössert, die Knöpfe dafür brauchen nur Platz */
+@media (max-width:700px) and (pointer:coarse){.werkzeug .werkzeuge [data-z]:not([data-z="0"]){display:none}}

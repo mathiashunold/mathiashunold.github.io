@@ -1,0 +1,803 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<script src="../lib/werkzeug.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0F5A66">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<title>Türaufmass</title>
+<style>
+:root{
+  --bg:#E6EAEC; --surface:#FFFFFF; --surface-2:#F1F3F4; --ink:#1A2024; --muted:#5A656C;
+  --line:#CBD2D6; --accent:#1C5FD1; --on-accent:#FFFFFF; --warn:#B8323A; --warn-bg:#FBE9EA;
+  --ok:#1E7A46; --ok-bg:#E5F3EA; --run:#8A5A00; --run-bg:#FFF3D6; --shadow:0 6px 24px rgba(20,30,40,.10);
+  --font:"Barlow Semi Condensed","Arial Narrow",system-ui,-apple-system,"Segoe UI",sans-serif; color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#13171A; --surface:#1D2226; --surface-2:#252B30; --ink:#E4E8EB; --muted:#97A2A9;
+    --line:#343C42; --accent:#6AA2FF; --on-accent:#0A1830; --warn:#FF7378; --warn-bg:#3A1C1F;
+    --ok:#6FD39A; --ok-bg:#16301F; --run:#F2C15C; --run-bg:#3A2E12; --shadow:0 6px 24px rgba(0,0,0,.4); color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:17px;line-height:1.4;min-height:100vh;
+  padding:max(12px,env(safe-area-inset-top)) 12px max(24px,env(safe-area-inset-bottom))}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+main{max-width:720px;margin:0 auto}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:16px;margin:0 0 12px}
+.top{display:flex;align-items:center;gap:10px;margin:4px 0 14px}
+.top h1{flex:1;margin:0;font-size:24px;line-height:1.15}
+.top small{display:block;font-size:14px;font-weight:500;color:var(--muted)}
+h2{font-size:15px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:16px 0 8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--surface-2);
+  border-radius:10px;padding:8px 14px;font-size:16px;font-weight:600;min-height:44px;cursor:pointer;text-decoration:none;color:var(--ink)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.icon{width:44px;padding:0}
+.btn:disabled{opacity:.5}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.acts > *{flex:1 1 auto}
+label{display:block;font-size:15px;font-weight:600;margin:10px 0 4px}
+.field{width:100%;font-size:18px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);min-height:48px}
+textarea.field{min-height:72px;resize:vertical}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{flex:1 1 auto;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);font-weight:600;padding:0 10px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.kacheln{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.kacheln button span{overflow-wrap:break-word;text-align:center;line-height:1.2}
+.kacheln.zwei{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (max-width:560px){.kacheln{grid-template-columns:repeat(3,minmax(0,1fr))}.kacheln button{font-size:14px}}
+.kacheln button{display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:12px;border:1px solid var(--line);background:var(--surface-2);
+  padding:6px 4px 8px;font-weight:600;font-size:15px;cursor:pointer;min-height:44px}
+.kacheln button[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent);background:var(--surface)}
+.kacheln svg{width:100%;max-width:150px;height:auto}
+.rechnung{background:var(--surface-2);border-radius:10px;padding:8px 12px;margin-top:8px;font-size:15px}
+.rechnung b{font-size:18px}
+.messbild{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,1fr);gap:8px;align-items:center;margin-top:10px}
+.messbild .oeff{border:4px solid var(--muted);border-bottom:2px dashed var(--muted);border-radius:6px 6px 0 0;padding:6px 8px 14px;display:grid;gap:14px}
+.messbild label{font-size:13px;margin:4px 0 2px;white-space:nowrap}
+.messbild .mass input{padding-left:6px}
+.mbild{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px;align-items:center;margin-top:8px}
+.mbild svg,svg.sbild{width:100%;height:auto;display:block}
+.mbild.breit{grid-template-columns:1fr}
+svg.sbild{max-width:420px;margin:8px auto 0}
+.mbild label{margin-top:4px}
+.mk{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--accent);color:var(--on-accent);font-size:13px;font-style:normal;font-weight:700;margin-right:6px;vertical-align:1px}
+.pf{stroke:var(--accent);stroke-width:1.6;fill:none}.mkc{fill:var(--accent)}.mkt{fill:var(--on-accent)}
+.fortschritt{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 0}
+details{border-top:1px solid var(--line);margin-top:12px}
+summary{min-height:48px;display:flex;align-items:center;font-weight:600;cursor:pointer}
+summary small{font-weight:500;color:var(--muted);margin-left:8px}
+.mass{position:relative}
+.mass input{text-align:right;font-weight:700;font-size:20px;padding-right:40px}
+.mass span{position:absolute;right:12px;bottom:13px;font-size:14px;color:var(--muted)}
+.mass.aktiv input{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.hint{font-size:14px;color:var(--muted);margin:6px 0 0}
+.chip{display:inline-block;border-radius:8px;padding:3px 8px;font-size:14px;font-weight:700}
+.chip.ok{background:var(--ok-bg);color:var(--ok)}.chip.warn{background:var(--warn-bg);color:var(--warn)}.chip.offen{background:var(--run-bg);color:var(--run)}
+.tuer{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:14px;
+  padding:12px;margin:0 0 8px;cursor:pointer;min-height:64px}
+.tuer .n{flex:1;min-width:0}.tuer b{display:block;font-size:18px}.tuer .s{font-size:14px;color:var(--muted)}
+.ergebnis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.ergebnis div{background:var(--surface-2);border-radius:10px;padding:8px}.ergebnis small{display:block;font-size:13px;color:var(--muted)}
+.ergebnis b{font-size:22px}
+.warnung{background:var(--warn-bg);color:var(--warn);border-radius:10px;padding:8px 12px;margin-top:8px;font-weight:600}
+.fotos{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.fotos img{width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:pointer}
+.gross{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:12px}
+.gross img{max-width:100%;max-height:calc(100% - 80px);object-fit:contain;border-radius:8px}.gross .acts{margin:0;justify-content:center;flex-wrap:wrap}
+.leiste{position:sticky;bottom:0;background:var(--bg);padding:10px 0 4px;display:flex;gap:8px}
+.leiste > *{flex:1}
+.status{font-size:14px;color:var(--muted);margin:8px 0}
+svg.skizze{width:100%;max-width:320px;height:auto;display:block;margin:8px auto 0}
+.check{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}
+.check input{width:22px;height:22px}
+[hidden]{display:none !important}
+</style>
+<link rel="stylesheet" href="../lib/werkzeug.css">
+</head>
+<body class="werkzeug">
+<main id="app"></main>
+<script src="gemeinsam.js"></script>
+<script src="glm.js"></script>
+<script>(function(){
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ls = { get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }, set(k, v){ try { localStorage.setItem(k, v); } catch(e){} } };
+const jetzt = () => new Date().toISOString();
+const mm = v => v == null || v === '' || isNaN(v) ? '–' : String(Math.round(v * 2) / 2).replace('.', ',');
+const zahl = s => { const v = parseFloat(String(s).replace(/[\s’']/g, '').replace(',', '.')); return isFinite(v) ? v : null; };
+const neueId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const TOL = 5;
+const SCHIEBE_VOR = 'Schiebetüre vor Wand', KASTEN = 'Schiebetürkasten', AUSSEN = 'Haus-/Aussentüre';
+const TYPEN = ['Blockrahmen', 'Futter', 'Stahlzarge', 'Rahmentüre', 'Blendrahmen', SCHIEBE_VOR, KASTEN, AUSSEN];
+const insTyp = typ => typ === 'Rahmentüre' || typ === 'Blendrahmen';
+const schiebeTyp = typ => typ === SCHIEBE_VOR || typ === KASTEN;
+const rahmenTyp = typ => !!typ && !schiebeTyp(typ);
+const LAUF = ['schiebt nach links', 'schiebt nach rechts'];
+const FUEHRUNG = ['Bodenführung', 'Wandführung'], BEFEST = ['Wand', 'Decke'], UNTERGRUND = ['Beton/Mauerwerk', 'Gips/Leichtbau', 'Holz'];
+const KASTEN_STAND = ['Rohbau', 'Kasten eingebaut'];
+const EINBAU = ['in der Leibung', 'Maueranschlag aussen', 'Maueranschlag innen'], SCHWELLE = ['Nullschwelle', 'mit Schwelle'], SEITENTEIL = ['links', 'rechts', 'beidseitig'];
+const KACHEL_TEXT = {[KASTEN]: 'Schiebe&shy;türkasten', [AUSSEN]: 'Haus-/<wbr>Aussentüre'};
+const ZAHL_F = ['meterriss', 'bodenaufbau', 'luft', 'luftH', 'insLicht', 'boden_i', 'versatz', 'boden_a', 'plusB'];
+const OPK = {plusB: 80, ueberSturz: 71, minusH: {'Bodenführung': 68, 'Wandführung': 69}, minB: 580, profile: [[33, 5], [47, 29], [53, 35], [59, 41]], schienen: [2050, 2500, 3500],
+  decke: 68,
+  pocket: {plusB: 40, tasche: 60, schiene: 30, minusH: {'55': 83, '38': 83.5}, dicke: {'35': [10, 55], '40': [7.5, 55], '45': [7.5, 60]}}};
+const POCKET_PROFIL = ['55', '38'], TUERDICKE = ['35', '40', '45'];
+const artText = t => [t.typ, schiebeTyp(t.typ) ? '' : t.einschlag, schiebeTyp(t.typ) ? t.lauf : t.anschlag,
+  t.seite && t.typ !== KASTEN && (schiebeTyp(t.typ) ? 'montiert ' : 'Anschlag ') + t.seite].filter(Boolean).join(', ');
+const EINSCHLAG = ['stumpf', 'mit Überschlag'];
+const ANSCHLAG = ['DIN links', 'DIN rechts'], SEITE = ['innen', 'aussen'];
+const VERLAUF = ['gerade weiter', 'Ecke innen', 'Ecke aussen', 'Wandende'], VERSATZ = ['aussen tiefer', 'aussen höher'];
+const ANFORD = ['EI30', 'EI60', 'Rauchschutz', 'Schallschutz', 'Nassraum'];
+const RC = ['RC2', 'RC3'];
+const MASSE = [
+  {k:'b_o', t:'Breite oben', g:'b'}, {k:'b_m', t:'Breite Mitte', g:'b'}, {k:'b_u', t:'Breite unten', g:'b'},
+  {k:'h_l', t:'Höhe links', g:'h'}, {k:'h_r', t:'Höhe rechts', g:'h'},
+  {k:'w_l', t:'Wand links', g:'w'}, {k:'w_r', t:'Wand rechts', g:'w'},
+  {k:'d_b', t:'Durchgang Breite', g:'opt'}, {k:'d_h', t:'Durchgang Höhe', g:'opt'}, 
+  {k:'rb_l', t:'Rahmendicke links', g:'rb'}, {k:'rb_r', t:'Rahmendicke rechts', g:'rb'}, {k:'rb_o', t:'Rahmendicke oben', g:'rb'},
+  {k:'s_decke', t:'Höhe bis Decke', g:'s'}, {k:'s_oben', t:'Platz über Öffnung', g:'s'}, {k:'s_frei_l', t:'Freie Wand links', g:'s'}, {k:'s_frei_r', t:'Freie Wand rechts', g:'s'}, {k:'s_vor', t:'Vorsprung an der Wand', g:'s'},
+  {k:'k_wf', t:'Wandstärke fertig', g:'k'}, {k:'k_t', t:'Schlitzbreite Tasche', g:'k'}, {k:'k_b', t:'Taschenlänge', g:'k'},
+  {k:'a_anschlag', t:'Maueranschlag Tiefe', g:'a'}, {k:'a_schwelle', t:'Schwellenhöhe', g:'a'},
+];
+const token = () => ls.get('w-schluessel'), repo = () => ls.get('w-speicher');
+const Q = new URLSearchParams(location.search);
+let S = {ansicht: 'liste', nr: null, tuerId: null, aktivFeld: null, sync: '', offen: {}, fokus: null};
+let index = ladeLokal('tueren-index') || {v:1, auftraege: []};
+let daten = null;
+function ladeLokal(k){ try { return JSON.parse(ls.get(k) || 'null'); } catch(e){ return null; } }
+const {API, BRANCH, gh, b64enc, b64dec, pfad, holeJson, schreibe, branchSicher, mischeIndex} = GEMEINSAM;
+const online = () => !!(token() && repo() && navigator.onLine);
+function mischeDaten(a, b){
+  if (!a) return b; if (!b) return a;
+  const t = {}; for (const q of [a, b]) for (const x of q.tueren || []) if (!t[x.id] || (x.zeit || '') > (t[x.id].zeit || '')) t[x.id] = x;
+  const auftrag = (a.auftrag && b.auftrag) ? ((a.auftrag.zeit || '') > (b.auftrag.zeit || '') ? a.auftrag : b.auftrag) : (a.auftrag || b.auftrag);
+  return {v: 1, auftrag, tueren: Object.values(t).sort((x, y) => (x.erstellt || '').localeCompare(y.erstellt || ''))};
+}
+function datenUebernehmen(m){
+  if (!daten || !m) { daten = m || daten; return; }
+  const map = new Map((daten.tueren || []).map(x => [x.id, x]));
+  daten.tueren = (m.tueren || []).map(x => { const a = map.get(x.id); if (!a) return x; for (const k of Object.keys(a)) if (!(k in x)) delete a[k]; return Object.assign(a, x); });
+  Object.assign(daten.auftrag, m.auftrag);
+}
+let syncT = 0, laeuft = false;
+function speichern(){
+  if (daten) ls.set('tueren-' + daten.auftrag.nr, JSON.stringify(daten));
+  ls.set('tueren-index', JSON.stringify(index));
+  clearTimeout(syncT); syncT = setTimeout(hochladen, 2000);
+}
+async function hochladen(versuch){
+  if (!token() || !repo()) { S.sync = 'Auf diesem Gerät gespeichert.'; return zeigeSync(); }
+  if (!navigator.onLine) { S.sync = 'Offline – auf dem Gerät gespeichert, wird später hochgeladen.'; return zeigeSync(); }
+  if (laeuft) { clearTimeout(syncT); syncT = setTimeout(hochladen, 1500); return; }
+  laeuft = true; S.sync = 'Speichere …'; zeigeSync();
+  try {
+    await branchSicher();
+    await fotosHochladen();
+    const fi = await holeJson('tueren/index.json'); index = mischeIndex(fi.d, index); ls.set('tueren-index', JSON.stringify(index));
+    await schreibe('tueren/index.json', b64enc(JSON.stringify(index, null, 1)), fi.sha, 'Türaufmass: Auftragsliste');
+    if (daten) {
+      const p = 'tueren/' + daten.auftrag.nr + '.json', f = await holeJson(p);
+      datenUebernehmen(mischeDaten(f.d, daten)); ls.set('tueren-' + daten.auftrag.nr, JSON.stringify(daten));
+      await schreibe(p, b64enc(JSON.stringify(daten, null, 1)), f.sha, 'Türaufmass ' + daten.auftrag.nr);
+    }
+    S.sync = 'Gespeichert für die Planung · ' + new Date().toLocaleTimeString('de-CH', {hour: '2-digit', minute: '2-digit'});
+  } catch(e) {
+    laeuft = false;
+    if ((e.status === 409 || e.status === 422) && !versuch) return hochladen(1);
+    S.sync = e.status === 401 ? 'Der Zugang dieses Geräts gilt nicht mehr. Auf dem Gerät gespeichert, übertragen wird nach dem erneuten Verbinden.'
+           : 'Hochladen fehlgeschlagen (' + (e.status || e.message) + '). Auf dem Gerät gespeichert.';
+  }
+  laeuft = false; zeigeSync();
+}
+addEventListener('online', () => hochladen());
+function zeigeSync(){ const el = $('#sync'); if (el) el.textContent = S.sync; }
+let idb = null;
+function db(){ return idb || (idb = new Promise((ok, err) => { const r = indexedDB.open('tueraufmass', 1); r.onupgradeneeded = () => r.result.createObjectStore('fotos');
+  r.onsuccess = () => ok(r.result); r.onerror = () => err(r.error); })); }
+async function idbTx(mode, fn){ const d = await db(); return new Promise((ok, err) => { const t = d.transaction('fotos', mode); const r = fn(t.objectStore('fotos')); t.oncomplete = () => ok(r && r.result); t.onerror = () => err(t.error); }); }
+const fotoSetzen = (k, v) => idbTx('readwrite', s => s.put(v, k)), fotoHolen = k => idbTx('readonly', s => s.get(k)),
+      fotoLoeschen = k => idbTx('readwrite', s => s.delete(k)), fotoSchluessel = () => idbTx('readonly', s => s.getAllKeys());
+async function verkleinern(file){
+  const img = await createImageBitmap(file); const f = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * f); c.height = Math.round(img.height * f);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.72));
+}
+const blobB64 = b => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(b); });
+async function fotosHochladen(){
+  for (const k of (await fotoSchluessel().catch(() => [])) || []) {
+    const blob = await fotoHolen(k); if (!blob) continue;
+    const vorhanden = await gh('GET', pfad(k) + '?ref=' + BRANCH);
+    if (!vorhanden) await schreibe(k, await blobB64(blob), null, 'Türaufmass Foto');
+    await fotoLoeschen(k);
+  }
+}
+const fotoUrls = {}, fotoBlobs = {};
+async function fotoBlob(k){ if (!fotoBlobs[k]) await fotoUrl(k); return fotoBlobs[k] || null; }
+const fotoName = (t, k) => `${(t.nr || 'Tuer').replace(/[^A-Za-z0-9._-]+/g, '_')}_${(t.fotos || []).indexOf(k) + 1}.jpg`;
+async function fotoUrl(k){
+  if (fotoUrls[k]) return fotoUrls[k];
+  let blob = await fotoHolen(k).catch(() => null);
+  if (!blob && online()) {
+    const r = await fetch(API + pfad(k) + '?ref=' + BRANCH, {headers: {'Authorization': 'Bearer ' + token(), 'Accept': 'application/vnd.github.raw'}});
+    if (r.ok) blob = await r.blob();
+  }
+  if (blob) fotoBlobs[k] = blob;
+  return blob ? (fotoUrls[k] = URL.createObjectURL(blob)) : '';
+}
+const werte = (t, g) => MASSE.filter(m => m.g === g).map(m => t.masse[m.k]).filter(v => v != null && v !== '');
+function auswerten(t){
+  const B = werte(t, 'b'), Hm = werte(t, 'h'), W = werte(t, 'w').concat(['w_o', 'w_m', 'w_u'].map(k => t.masse[k]).filter(v => v != null && v !== ''));
+  const bezug = t.bezug || 'Fertigboden', mr = +t.meterriss || 1000, ba = t.keinBoden ? (+t.bodenaufbau || +t.boden_i || 0) : 0;
+  const zuFB = h => bezug === 'Meterriss' ? h + mr : h - ba;
+  const H = Hm.map(zuFB);
+  const r = {B: B.length ? Math.min(...B) : null, H: H.length ? Math.min(...H) : null, W: W.length ? Math.max(...W) : null, hinweise: [], fehlt: []};
+  const spanne = a => a.length > 1 ? Math.max(...a) - Math.min(...a) : 0;
+  if (spanne(B) > TOL) r.hinweise.push(`Breite oben/unten ${mm(spanne(B))} mm verschieden – nicht im Lot`);
+  if (spanne(H) > TOL) r.hinweise.push(`Höhe links/rechts ${mm(spanne(H))} mm verschieden – Sturz/Boden schief`);
+  if (spanne(W) > TOL) r.hinweise.push(`Wandstärke links/rechts ${mm(spanne(W))} mm verschieden`);
+  const M = t.masse, gesetzt = v => v != null && v !== '' && !isNaN(v);
+  const rl = gesetzt(M.rb_l) ? +M.rb_l : (gesetzt(M.rb) ? +M.rb : null), rr = gesetzt(M.rb_r) ? +M.rb_r : (gesetzt(M.rb) ? +M.rb : null);
+  r.rbl = rl; r.rbr = rr; r.RA = r.RL = r.RAH = r.RLH = null; r.rechnung = '';
+  const tr = x => r.rechnung += (r.rechnung ? ' · ' : '') + x;
+  if (r.B != null && insTyp(t.typ) && gesetzt(t.insLicht)) {
+    r.RL = r.B - 2 * t.insLicht; r.rechnung = `Rahmenlicht = ${mm(r.B)} − 2 × ${mm(t.insLicht)} = ${mm(r.RL)}`;
+    if (rl != null && rr != null) { r.RA = r.RL + rl + rr; r.rechnung += ` · Rahmen aussen = ${mm(r.RL)} + ${mm(rl)} + ${mm(rr)} = ${mm(r.RA)}`; }
+    if (r.RL <= 0) r.hinweise.push('Rahmen ins Licht: Mass prüfen');
+  } else if (r.B != null && rahmenTyp(t.typ) && !insTyp(t.typ) && gesetzt(t.luft)) {
+    r.RA = r.B - t.luft; r.rechnung = `Rahmen aussen = ${mm(r.B)} − ${mm(t.luft)} = ${mm(r.RA)} (je Seite ${mm(t.luft / 2)} Luft)`;
+    if (rl != null && rr != null) { r.RL = r.RA - rl - rr; r.rechnung += ` · Rahmenlicht = ${mm(r.RA)} − ${mm(rl)} − ${mm(rr)} = ${mm(r.RL)}`; }
+    if (t.luft < 0 || t.luft > 60) r.hinweise.push('Luft seitlich: Mass prüfen');
+  }
+  const ro = gesetzt(M.rb_o) ? +M.rb_o : null; r.rbo = ro;
+  if (r.H != null && insTyp(t.typ) && gesetzt(t.insLicht)) { r.RLH = r.H - t.insLicht; tr(`Rahmenlicht Höhe = ${mm(r.H)} − ${mm(t.insLicht)} = ${mm(r.RLH)}`);
+    if (ro != null) { r.RAH = r.RLH + ro; tr(`Rahmen aussen Höhe = ${mm(r.RLH)} + ${mm(ro)} = ${mm(r.RAH)}`); } }
+  else if (r.H != null && rahmenTyp(t.typ) && !insTyp(t.typ) && gesetzt(t.luftH)) {
+    r.RAH = r.H - t.luftH; tr(`Rahmen aussen Höhe = ${mm(r.H)} − ${mm(t.luftH)} = ${mm(r.RAH)} (oben und unten je ${mm(t.luftH / 2)} Luft)`);
+    if (ro != null) { r.RLH = r.RAH - ro; tr(`Rahmenlicht Höhe = ${mm(r.RAH)} − ${mm(ro)} = ${mm(r.RLH)}`); }
+    if (t.luftH < 0 || t.luftH > 60) r.hinweise.push('Luft Höhe: Mass prüfen');
+  }
+  if (t.keinBoden && !t.bodenaufbau && !t.boden_i) r.hinweise.push('Kein Fertigboden: Bodenaufbau fehlt');
+  r.blattB = r.blattH = r.schiene = r.montH = r.profil = null;
+  if (t.typ === SCHIEBE_VOR) {
+    const links = t.lauf === LAUF[0], frei = M[links ? 's_frei_l' : 's_frei_r'], fu = t.fuehrung || FUEHRUNG[0], decke = t.befest === 'Decke';
+    const plus = decke && gesetzt(t.plusB) ? +t.plusB : OPK.plusB;
+    if (r.B != null) { r.blattB = r.B + plus; tr(`Türbreite DW = ${mm(r.B)} + ${mm(plus)} = ${mm(r.blattB)}`);
+      const n = 2 * r.blattB, std = OPK.schienen.find(x => x >= n); r.schiene = n;
+      tr(`Laufschiene mind. = 2 × ${mm(r.blattB)} = ${mm(n)}${std ? ' → OPK ' + std : ' → länger als 3500, verbinden'}`);
+      if (r.blattB < OPK.minB) r.hinweise.push(`Türbreite ${mm(r.blattB)} unter ${OPK.minB} – Dämpfer von OPK Spaceship 80 braucht mind. ${OPK.minB}`); }
+    if (decke) {
+      if (gesetzt(M.s_decke)) { r.montH = +M.s_decke; r.blattH = r.montH - OPK.decke; tr(`Türhöhe DH = ${mm(r.montH)} − ${OPK.decke} = ${mm(r.blattH)}`);
+        if (r.H != null && r.blattH + 7 < r.H + 10) r.hinweise.push(`Oberkante Türe ${mm(r.blattH + 7)} (Türhöhe + 7 Luft) liegt weniger als 10 mm über der Öffnung ${mm(r.H)} – Türe überdeckt oben zu wenig`); }
+      if (fu === 'Wandführung') r.hinweise.push('Deckenmontage: im OPK-Katalog nur mit Bodenführung (7 mm Luft)');
+    } else if (r.H != null) { r.montH = r.H + OPK.ueberSturz; r.blattH = r.montH - OPK.minusH[fu];
+      tr(`Oberkante Laufschiene = ${mm(r.H)} + ${OPK.ueberSturz} = ${mm(r.montH)}`); tr(`Türhöhe DH = ${mm(r.montH)} − ${OPK.minusH[fu]} = ${mm(r.blattH)}`); }
+    if (gesetzt(M.s_vor)) { const v = +M.s_vor;
+      if (decke) { r.profil = `Blatt mind. ${mm(v + 5)} ab Wand (Laufschiene entsprechend setzen)`; tr(`Wandabstand: Vorsprung ${mm(v)} + 5 = ${mm(v + 5)}`); }
+      else { const pr = OPK.profile.find(([, a]) => a >= v + 5);
+        r.profil = pr ? `Profil ${pr[0]} (Blatt ${pr[1]} mm ab Wand)` : 'grösser als Profil 59 – Distanzleiste nötig'; tr(`Wandabstand: Vorsprung ${mm(v)} → ${r.profil}`); } }
+    if (!decke && gesetzt(M.s_oben) && +M.s_oben < OPK.ueberSturz) r.hinweise.push(`Platz über Öffnung ${mm(M.s_oben)} – OPK Wandmontage braucht mind. ${OPK.ueberSturz} mm`);
+    if (t.lauf && r.blattB != null && gesetzt(frei) && +frei < r.blattB) r.hinweise.push(`Freie Wand ${links ? 'links' : 'rechts'} ${mm(frei)} kleiner als Türbreite ${mm(r.blattB)} – Türe öffnet nicht ganz`);
+    if (decke ? !gesetzt(M.s_decke) : !gesetzt(M.s_oben)) r.fehlt.push(decke ? 'Höhe bis Decke' : 'Platz über Öffnung');
+    if (t.lauf && !gesetzt(frei)) r.fehlt.push('Freie Wand ' + (links ? 'links' : 'rechts'));
+  }
+  r.tasche = r.gesamt = null;
+  if (t.typ === KASTEN) {
+    const P = OPK.pocket, pr = t.pprofil || POCKET_PROFIL[0], [luft, schlitz] = P.dicke[t.tdicke || '40'], roh = t.kastenStand !== KASTEN_STAND[1];
+    if (r.B != null) {
+      if (roh) { r.gesamt = r.B; const w = (r.B - P.tasche) / 2; r.licht = w; tr(`Lichtbreite max. W = (${mm(r.B)} − ${P.tasche}) / 2 = ${mm(w)}`); }
+      const w = roh ? r.licht : r.B;
+      r.blattB = w + P.plusB; tr(`Türbreite DW = ${mm(w)} + ${P.plusB} = ${mm(r.blattB)}`);
+      if (!roh) { r.tasche = gesetzt(M.k_b) ? +M.k_b : w + P.tasche; r.gesamt = w + r.tasche;
+        tr(`${gesetzt(M.k_b) ? 'Tasche (gemessen)' : 'Tasche mind. W1 = ' + mm(w) + ' + ' + P.tasche} = ${mm(r.tasche)}`);
+        if (gesetzt(M.k_b) && +M.k_b < w + P.tasche) r.hinweise.push(`Tasche ${mm(M.k_b)} zu kurz – OPK braucht mind. Licht + ${P.tasche} = ${mm(w + P.tasche)}`); }
+      r.schiene = r.gesamt - P.schiene; tr(`Laufschiene L = ${mm(r.gesamt)} − ${P.schiene} = ${mm(r.schiene)}`);
+      if (r.blattB < OPK.minB) r.hinweise.push(`Türbreite ${mm(r.blattB)} unter ${OPK.minB} – Dämpfer von OPK Pocket braucht mind. ${OPK.minB}`); }
+    if (r.H != null) { r.montH = r.H; r.blattH = r.H - P.minusH[pr]; tr(`Türhöhe DH = ${mm(r.H)} − ${String(P.minusH[pr]).replace('.', ',')} = ${mm(r.blattH)}`); }
+    r.profil = `Profil ${pr}, Türdicke ${t.tdicke || '40'}: Luft je Seite ${String(luft).replace('.', ',')}, Schlitz ${schlitz}`; tr(`Schlitz in der Wand = ${schlitz}`);
+    if (!roh && gesetzt(M.k_t) && +M.k_t < schlitz) r.hinweise.push(`Schlitz ${mm(M.k_t)} schmaler als ${schlitz} (OPK bei Türdicke ${t.tdicke || '40'})`);
+    if (!t.kastenStand) r.fehlt.push('Rohbau/Tasche eingebaut');
+  }
+  if (t.typ === AUSSEN && t.schwelleArt === 'mit Schwelle') {
+    if (!gesetzt(M.a_schwelle)) r.fehlt.push('Schwellenhöhe'); else if (+M.a_schwelle > 25) r.hinweise.push(`Schwelle ${mm(M.a_schwelle)} mm – über 25 mm nicht hindernisfrei (SIA 500)`); }
+  if (t.typ === AUSSEN && t.einbau && t.einbau !== EINBAU[0] && !gesetzt(M.a_anschlag)) r.fehlt.push('Maueranschlag');
+  if (!t.typ) r.fehlt.push('Typ');
+  if (schiebeTyp(t.typ)) { if (!t.lauf) r.fehlt.push('Laufrichtung'); } else if (!t.anschlag) r.fehlt.push('Anschlag');
+  if (!B.length) r.fehlt.push('Breite'); if (!Hm.length) r.fehlt.push('Höhe'); if (!W.length && t.typ !== SCHIEBE_VOR) r.fehlt.push('Wandstärke');
+  return r;
+}
+function chip(t){
+  const r = auswerten(t);
+  if (r.fehlt.length) return `<span class="chip offen">fehlt: ${esc(r.fehlt.join(', '))}</span>`;
+  if (r.hinweise.length) return `<span class="chip warn">${r.hinweise.length} Hinweis${r.hinweise.length > 1 ? 'e' : ''}</span>`;
+  return '<span class="chip ok">vollständig</span>';
+}
+function detail(typ, einschlag){
+  const ue = einschlag === 'mit Überschlag', holz = 'fill="#C58B3C" stroke="currentColor" stroke-width="1"';
+  const wand = '<rect x="0" y="15" width="50" height="50" fill="currentColor" opacity=".16"/><path d="M0 35 l20 -20 M0 55 l40 -40 M10 65 l40 -40 M30 65 l20 -20" stroke="currentColor" opacity=".35" fill="none"/>';
+  const svg = inhalt => `<svg viewBox="0 0 120 90" aria-hidden="true"><g transform="translate(0,14)">${inhalt}</g></svg>`;
+  if (typ === SCHIEBE_VOR) return svg(`${wand}<rect x="24" y="4" width="96" height="8" fill="currentColor" opacity=".6"/><rect x="38" y="12" width="5" height="3" fill="currentColor"/>
+    <path d="M70 -6 H100 M94 -10 L100 -6 L94 -2" stroke="currentColor" stroke-width="1.4" fill="none"/>`);
+  if (typ === KASTEN) return svg(`<rect x="0" y="15" width="50" height="20" fill="currentColor" opacity=".16"/><rect x="0" y="45" width="50" height="20" fill="currentColor" opacity=".16"/>
+    <path d="M0 35 H50 V45 H0" stroke="currentColor" stroke-dasharray="3 2" fill="none"/><rect x="6" y="37" width="114" height="6" fill="currentColor" opacity=".6"/>
+    <path d="M70 76 H40 M46 72 L40 76 L46 80" stroke="currentColor" stroke-width="1.4" fill="none"/>`);
+  if (typ === AUSSEN) return svg(`<path d="M0 15 H62 V30 H50 V65 H0 Z" fill="currentColor" opacity=".16"/><path d="M0 35 l20 -20 M0 55 l40 -40 M10 65 l40 -40 M30 65 l20 -20" stroke="currentColor" opacity=".35" fill="none"/>
+    <rect x="50" y="30" width="14" height="18" ${holz}/><rect x="${ue ? 58 : 64}" y="${ue ? 28 : 33}" width="${ue ? 62 : 56}" height="${ue ? 13 : 8}" fill="currentColor" opacity=".6"/>`);
+  const falz = (x, y) => `<path d="M${x + 30} ${y} V${y + 13} H${x + 26} V${y + 15.6} H${x + 37.5} V${y + 20} H${x} V${y} Z" ${holz}/>`;
+  const falzBlatt = (x, y) => `<path d="M120 ${y} H${x + 32} V${y + 13.5} H${x + 39.4} V${y + 20} H120 Z" fill="currentColor" opacity=".6"/>`;
+  const licht = (x1, x2, y) => `<path d="M${x1} ${y} H${x2} M${x1} ${y - 4} v8 M${x2} ${y - 4} v8" stroke="currentColor" stroke-width="1.2" fill="none"/><text x="${x1 + 3}" y="${y + 13}" font-size="9" fill="currentColor">ins Licht</text>`;
+  let rahmen, fy, lx, extra = '', eigen = '';
+  if (typ === 'Rahmentüre') { fy = 15; lx = 82; rahmen = falz(50, 15); eigen = falzBlatt(50, 15); extra = licht(50, 87.5, 50); }
+  else if (typ === 'Blendrahmen') { fy = -5; lx = 57; rahmen = falz(25, -5); eigen = falzBlatt(25, -5); extra = licht(50, 62.5, 28); }
+  else if (typ === 'Futter') { fy = 9; lx = 59; rahmen = `<path d="M34 9 H58 V17 H63 V30 H58 V71 H34 V65 H50 V15 H34 Z" ${holz}/>`; }
+  else if (typ === 'Stahlzarge') { fy = 11; lx = 59; rahmen = '<polyline points="38,15 38,11 58,11 58,19 63,19 63,69 38,69 38,65" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/>'; }
+  else { fy = 15; lx = 67; rahmen = `<path d="M52 15 H66 V23 H72 V50 H52 Z" ${holz}/>`;
+    extra = '<path d="M50 58 H52 M50 54 v8 M52 54 v8" stroke="currentColor" stroke-width="1.2" fill="none"/><text x="56" y="62" font-size="9" fill="currentColor">Luft</text>'; }
+  const blatt = (eigen || `<rect x="${lx}" y="${fy}" width="${120 - lx}" height="8" fill="currentColor" opacity=".6"/>`) +
+    (ue ? `<rect x="${lx - 9}" y="${fy - 6}" width="${129 - lx}" height="6" fill="currentColor" opacity=".6"/>` : '');
+  return `<svg viewBox="0 0 120 90" aria-hidden="true"><g transform="translate(0,14)">
+    <rect x="0" y="15" width="50" height="50" fill="currentColor" opacity=".16"/>
+    <path d="M0 35 l20 -20 M0 55 l40 -40 M10 65 l40 -40 M30 65 l20 -20" stroke="currentColor" opacity=".35" fill="none"/>
+    ${rahmen}${blatt}${extra}</g></svg>`;
+}
+const PF = (x1, y1, x2, y2) => `<path class="pf" d="M${x1} ${y1} L${x2} ${y2} ${y1 === y2 ? `M${x1} ${y1 - 4} v8 M${x2} ${y1 - 4} v8` : `M${x1 - 4} ${y1} h8 M${x1 - 4} ${y2} h8`}"/>`;
+const MK = (x, y, b) => `<circle class="mkc" cx="${x}" cy="${y}" r="7.5"/><text class="mkt" x="${x}" y="${y + 3.6}" text-anchor="middle" font-size="10.5" font-weight="700">${b}</text>`;
+const WAND = d => `<path d="${d}" fill="currentColor" opacity=".18"/>`, HOLZ = 'fill="#C58B3C" stroke="currentColor" stroke-width="1"';
+const TXT = (x, y, t, a) => `<text x="${x}" y="${y}" font-size="9" fill="currentColor" opacity=".75" text-anchor="${a || 'start'}">${t}</text>`;
+const OEFFNUNG = 'M8 2 H112 V92 H95 V15 H25 V92 H8 Z';
+const BODEN = '<path d="M2 92 H118" stroke="currentColor" stroke-width="1.5"/>';
+function bildWand(t){
+  const y1 = 82, y2 = 102, seite = (v, sp) => { const X = x => sp ? 240 - x : x;
+    return v === 'Wandende' ? `M${X(90)} ${y1} H${X(58)} V${y2} H${X(90)} Z`
+      : v === 'Ecke innen' ? `M${X(90)} ${y1} H${X(40)} V182 H${X(60)} V${y2} H${X(90)} Z`
+      : v === 'Ecke aussen' ? `M${X(90)} ${y2} H${X(40)} V2 H${X(60)} V${y1} H${X(90)} Z`
+      : `M${X(90)} ${y1} H${X(0)} V${y2} H${X(90)} Z`; };
+  let blatt = `<path d="M90 ${(y1 + y2) / 2} H150" stroke="currentColor" stroke-dasharray="3 3" opacity=".5"/>`;
+  if (t.typ === SCHIEBE_VOR && t.lauf) { const y = t.seite === 'aussen' ? y1 - 7 : y2 + 7, l = t.lauf === LAUF[0];
+    blatt = `<path d="M82 ${y} H158" stroke="currentColor" stroke-width="4"/><path d="${l ? `M110 ${y + (t.seite === 'aussen' ? -12 : 12)} H70 m8 -5 l-8 5 l8 5` : `M130 ${y + (t.seite === 'aussen' ? -12 : 12)} H170 m-8 -5 l8 5 l-8 5`}" stroke="currentColor" stroke-width="1.4" fill="none"/>`; }
+  else if (t.typ === KASTEN && t.lauf) { const l = t.lauf === LAUF[0], m = (y1 + y2) / 2;
+    blatt = `<path d="M${l ? 30 : 150} ${y1 + 4} h60 v12 h-60 z" stroke="currentColor" stroke-dasharray="3 2" fill="none"/><path d="M90 ${m} H150" stroke="currentColor" stroke-width="4"/>
+      <path d="${l ? `M110 ${m + 22} H70 m8 -5 l-8 5 l8 5` : `M130 ${m + 22} H170 m-8 -5 l8 5 l-8 5`}" stroke="currentColor" stroke-width="1.4" fill="none"/>`; }
+  else if (t.seite && t.anschlag) { const innen = t.seite === 'innen', bandL = (t.anschlag === 'DIN links') === innen, bx = bandL ? 90 : 150, zx = bandL ? 150 : 90, by = innen ? y2 : y1, ey = innen ? y2 + 60 : y1 - 60;
+    blatt = `<path d="M${bx} ${ey} A60 60 0 0 ${bandL === innen ? 0 : 1} ${zx} ${by}" stroke="currentColor" stroke-dasharray="4 3" fill="none" opacity=".6"/>
+      <path d="M${bx} ${by} V${ey}" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="${bx}" cy="${by}" r="4.5" fill="currentColor"/>`; }
+  return `<svg class="sbild" viewBox="0 0 240 184" aria-hidden="true">${WAND(seite(t.wand_l) + seite(t.wand_r, true))}
+    <path d="${seite(t.wand_l)}${seite(t.wand_r, true)}" stroke="currentColor" stroke-width=".8" fill="none"/>${blatt}
+    ${TXT(120, 12, 'aussen', 'middle')}${TXT(120, 180, 'innen', 'middle')}${TXT(2, 180, 'links')}${TXT(238, 180, 'rechts', 'end')}
+    ${PF(82, y1, 82, y2)}${MK(70, 92, 'a')}${PF(158, y1, 158, y2)}${MK(170, 92, 'b')}</svg>`;
+}
+function bildBezug(t){
+  const mr = t.bezug === 'Meterriss', roh = !!t.keinBoden, unten = mr ? 54 : (roh ? 98 : 92);
+  return `<svg viewBox="0 0 120 106" aria-hidden="true">${WAND(OEFFNUNG)}
+    ${roh ? '<path d="M2 92 H118" stroke="currentColor" stroke-dasharray="4 3"/><path d="M2 98 H118" stroke="currentColor" stroke-width="1.5"/>' + TXT(118, 105, 'Rohboden', 'end') + PF(104, 92, 104, 98) + MK(104, 80, 'b') : BODEN}
+    ${mr ? '<path d="M2 54 H118" stroke="currentColor" stroke-dasharray="6 3"/>' + TXT(27, 50, 'Meterriss') + PF(36, 54, 36, 92) + MK(36, 73, 'a') : ''}
+    ${PF(62, 15, 62, unten)}${TXT(67, mr ? 36 : 56, 'Höhe')}</svg>`;
+}
+function bildRahmen(t){
+  const ins = insTyp(t.typ), blend = t.typ === 'Blendrahmen';
+  if (ins) { const a = blend ? 17 : 25, o = blend ? 7 : 15;
+    return `<svg viewBox="0 0 120 100" aria-hidden="true">${WAND(OEFFNUNG)}${BODEN}
+      <path d="M${a} 92 V${o} H${120 - a} V92 H86 V24 H34 V92 Z" ${HOLZ}/>${blend ? '<path d="M25 92 V15 H95 V92" stroke="currentColor" stroke-dasharray="3 3" fill="none"/>' : ''}
+      ${PF(25, 46, 34, 46)}${MK(46, 46, 'a')}${PF(a, 72, 34, 72)}${MK(46, 72, 'b')}${PF(86, 72, 120 - a, 72)}${MK(74, 72, 'c')}${PF(66, o, 66, 24)}${MK(66, 36, 'd')}</svg>`; }
+  return `<svg viewBox="0 0 120 100" aria-hidden="true">${WAND(OEFFNUNG)}${BODEN}
+    <path d="M29 92 V19 H91 V92 H84 V26 H36 V92 Z" ${HOLZ}/>
+    ${PF(25, 42, 29, 42)}${MK(14, 42, 'a')}${PF(74, 15, 74, 19)}${MK(86, 8, 'b')}${PF(50, 19, 50, 26)}${MK(50, 38, 'e')}${PF(29, 72, 36, 72)}${MK(47, 72, 'c')}${PF(84, 72, 91, 72)}${MK(73, 72, 'd')}</svg>`;
+}
+function bildSchiebe(t){
+  const links = t.lauf !== LAUF[1], pf = links ? 'M112 66 H86 M92 61 L86 66 L92 71' : 'M128 66 H154 M148 61 L154 66 L148 71';
+  return `<svg class="sbild" viewBox="0 0 240 128" aria-hidden="true">${WAND('M4 8 H236 V112 H150 V34 H90 V112 H4 Z')}
+    <path d="M2 6 H238 M2 112 H238" stroke="currentColor" stroke-width="1.5"/>${TXT(8, 18, 'Decke / Hindernis')}
+    <rect x="${links ? 6 : 82}" y="${t.befest === 'Decke' ? 7 : 19}" width="152" height="5" fill="currentColor" opacity=".75"/>
+    <rect x="82" y="27" width="76" height="81" fill="#C58B3C" opacity=".55" stroke="currentColor" stroke-width="1"/>
+    <path d="${pf}" stroke="currentColor" stroke-width="2" fill="none"/>
+    ${t.befest === 'Decke' ? PF(214, 6, 214, 112) + MK(226, 60, 'a') : PF(214, 6, 214, 34) + MK(226, 20, 'a')}${PF(4, 84, 90, 84)}${MK(30, 76, 'b')}${PF(150, 84, 236, 84)}${MK(200, 76, 'c')}
+    ${TXT(120, 124, t.befest === 'Decke' ? 'Deckenmontage: Türhöhe = Höhe bis Decke − 68' : 'Blatt: Licht + 80 · 10 über Sturz · 7 über Boden', 'middle')}</svg>`;
+}
+function bildKasten(t){
+  const links = t.lauf !== LAUF[1], X = x => links ? x : 240 - x, roh = t.kastenStand !== KASTEN_STAND[1];
+  const r = (x1, x2, y, h, a) => `<rect x="${Math.min(X(x1), X(x2))}" y="${y}" width="${Math.abs(x2 - x1)}" height="${h}" ${a}/>`;
+  return `<svg class="sbild" viewBox="0 0 240 120" aria-hidden="true">
+    ${r(0, 30, 40, 26, 'fill="currentColor" opacity=".18"')}${r(200, 240, 40, 26, 'fill="currentColor" opacity=".18"')}
+    ${r(30, 120, 40, 26, 'fill="currentColor" opacity=".07" stroke="currentColor" stroke-dasharray="3 2"')}
+    ${roh ? '' : r(34, 128, 50, 6, 'fill="#C58B3C" stroke="currentColor" stroke-width=".8"')}
+    ${TXT(120, 12, 'aussen', 'middle')}${TXT(120, 116, 'innen', 'middle')}${TXT(X(75), 32, 'Tasche W1', 'middle')}
+    ${PF(X(214), 40, X(214), 66)}${MK(X(228), 53, 'a')}
+    ${roh ? PF(X(30), 84, X(200), 84) + TXT(120, 100, 'Rohbauöffnung (Durchgang + Tasche) = Breite oben', 'middle')
+      : PF(X(100), 50, X(100), 56) + MK(X(146), 53, 'b') + PF(X(30), 84, X(120), 84) + MK(X(75), 96, 'c') + PF(X(120), 74, X(200), 74) + TXT(X(160), 70, 'Licht', 'middle')}</svg>`;
+}
+function bildAussen(t){
+  const e = t.einbau || EINBAU[0], an = e !== EINBAU[0], innen = e === EINBAU[2];
+  const wand = !an ? 'M0 10 H50 V80 H0 Z' : innen ? 'M0 10 H50 V60 H62 V80 H0 Z' : 'M0 10 H62 V30 H50 V80 H0 Z';
+  const fy = !an ? 36 : innen ? 42 : 30;
+  return `<svg viewBox="0 0 120 92" aria-hidden="true">${WAND(wand)}<rect x="50" y="${fy}" width="14" height="18" ${HOLZ}/>
+    <rect x="64" y="${fy + 4}" width="56" height="8" fill="currentColor" opacity=".6"/>${TXT(118, 8, 'aussen', 'end')}${TXT(118, 90, 'innen', 'end')}
+    ${an ? PF(50, innen ? 70 : 20, 62, innen ? 70 : 20) + MK(80, innen ? 70 : 20, 'a') : ''}</svg>`;
+}
+function bildDurchgang(){
+  return `<svg viewBox="0 0 120 100" aria-hidden="true">${WAND(OEFFNUNG)}${BODEN}<path d="M25 92 V15 H95 V92 H88 V22 H32 V92 Z" ${HOLZ}/>
+    ${PF(32, 40, 88, 40)}${MK(60, 40, 'a')}${PF(72, 22, 72, 92)}${MK(72, 64, 'b')}</svg>`;
+}
+function bildBoden(t){
+  const ya = t.versatzR === 'aussen höher' ? 28 : 44;
+  return `<svg class="sbild" viewBox="0 0 240 92" aria-hidden="true">
+    <rect x="0" y="62" width="240" height="26" fill="currentColor" opacity=".18"/><path d="M0 62 H240" stroke="currentColor" stroke-width="1.5"/>
+    <path d="M0 80 l18 -18 M30 88 l26 -26 M70 88 l26 -26 M110 88 l26 -26 M150 88 l26 -26 M190 88 l26 -26" stroke="currentColor" opacity=".3" fill="none"/>
+    <rect x="0" y="36" width="120" height="26" fill="currentColor" opacity=".08" stroke="currentColor" stroke-width=".8"/>
+    <rect x="120" y="${ya}" width="120" height="${62 - ya}" fill="currentColor" opacity=".08" stroke="currentColor" stroke-width=".8"/>
+    <rect x="113" y="0" width="14" height="${Math.min(36, ya) - 4}" fill="currentColor" opacity=".55"/>
+    <path d="M${ya < 36 ? '96 ' + ya + ' H120' : '120 36 H146'}" stroke="currentColor" stroke-dasharray="3 3"/>
+    ${TXT(4, 14, 'innen')}${TXT(236, 14, 'aussen', 'end')}${TXT(4, 84, 'Rohboden')}
+    ${PF(44, 36, 44, 62)}${MK(58, 49, 'a')}${ya < 36 ? PF(104, ya, 104, 36) + MK(88, 22, 'b') : PF(138, 36, 138, ya) + MK(152, 28, 'b')}${PF(196, ya, 196, 62)}${MK(210, (ya + 62) / 2, 'c')}</svg>`;
+}
+function kacheln(name, opts, wert, bild){
+  return `<div class="kacheln${opts.length === 2 ? ' zwei' : ''}" role="group" data-seg="${name}">${opts.map(o =>
+    `<button type="button" data-v="${esc(o)}" aria-pressed="${wert === o}">${bild(o)}<span>${KACHEL_TEXT[o] || esc(o)}</span></button>`).join('')}</div>`;
+}
+function skizze(t){
+  const r = auswerten(t), B = r.B || 900, H = r.H || 2100, s = 190 / Math.max(B, H) ;
+  const w = B * s, h = H * s, x0 = 70, y0 = 20, links = t.anschlag === 'DIN links';
+  const bandX = links ? x0 : x0 + w;
+  const schiebe = schiebeTyp(t.typ), sl = t.lauf !== LAUF[1];
+  const baender = schiebe ? '' : [0.12, 0.88].map(f => `<rect x="${bandX - 3}" y="${y0 + h * f - 8}" width="6" height="16" fill="currentColor"/>`).join('');
+  const bogen = schiebe ? `M ${x0 + w * (sl ? 0.7 : 0.3)} ${y0 + h * 0.5} H ${x0 + w * (sl ? 0.3 : 0.7)} m ${sl ? 10 : -10} -8 l ${sl ? -10 : 10} 8 l ${sl ? 10 : -10} 8`
+    : `M ${bandX} ${y0 + h} L ${links ? x0 + w : x0} ${y0 + h * 0.5} L ${bandX} ${y0}`;
+  return `<svg class="skizze" viewBox="0 0 ${x0 + w + 70} ${y0 + h + 60}" role="img" aria-label="Skizze Tür ${esc(t.nr)}: Breite ${mm(r.B)}, Höhe ${mm(r.H)}">
+    <path d="M${x0 - 6} ${y0 + h} V${y0 - 6} H${x0 + w + 6} V${y0 + h}" fill="none" stroke="currentColor" stroke-width="10" opacity=".18"/>
+    <line x1="${x0 - 24}" y1="${y0 + h}" x2="${x0 + w + 24}" y2="${y0 + h}" stroke="currentColor" stroke-width="1.5"/>
+    <rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="none" stroke="currentColor" stroke-width="2"/>
+    <path d="${bogen}" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="5 4" opacity=".6"/>${baender}
+    <line x1="${x0}" y1="${y0 + h + 22}" x2="${x0 + w}" y2="${y0 + h + 22}" stroke="currentColor"/>
+    <text x="${x0 + w / 2}" y="${y0 + h + 42}" text-anchor="middle" font-size="16" font-weight="700" fill="currentColor">${mm(r.B)}</text>
+    <line x1="${x0 + w + 22}" y1="${y0}" x2="${x0 + w + 22}" y2="${y0 + h}" stroke="currentColor"/>
+    <text x="${x0 + w + 30}" y="${y0 + h / 2}" font-size="16" font-weight="700" fill="currentColor" transform="rotate(90 ${x0 + w + 30} ${y0 + h / 2})" text-anchor="middle">${mm(r.H)}</text>
+    <text x="${x0 + w / 2}" y="${y0 + h + 57}" font-size="12" fill="currentColor" text-anchor="middle">Wand ${mm(r.W)}</text>
+  </svg>`;
+}
+function zeichne(){
+  if (S.ansicht === 'tuer') return zeichneTuer();
+  if (S.ansicht === 'auftrag') return zeichneAuftrag();
+  zeichneListe();
+}
+function zeichneListe(){ B1.zurueck(); }
+async function oeffneAuftrag(nr, neu){
+  daten = ladeLokal('tueren-' + nr);
+  if (!daten) daten = {v: 1, auftrag: Object.assign({nr, titel: '', kunde: '', objekt: '', zeit: jetzt()}, neu || {}), tueren: []};
+  else if (neu) Object.assign(daten.auftrag, Object.fromEntries(Object.entries(neu).filter(([, v]) => v)), {zeit: jetzt()});
+  merkeIndex(); S.ansicht = 'auftrag'; S.nr = nr; zeichne(); speichern();
+  if (online()) holeJson('tueren/' + nr + '.json').then(f => { if (f.d && daten && daten.auftrag.nr === nr) { datenUebernehmen(mischeDaten(f.d, daten)); ls.set('tueren-' + nr, JSON.stringify(daten)); merkeIndex(); if (S.ansicht === 'auftrag') zeichne(); } }).catch(() => {});
+}
+function merkeIndex(){
+  const a = daten.auftrag, e = {nr: a.nr, titel: a.titel, kunde: a.kunde, objekt: a.objekt, anzahl: daten.tueren.filter(t => !t.geloescht).length, zeit: jetzt()};
+  index.auftraege = [e].concat(index.auftraege.filter(x => x.nr !== a.nr));
+}
+function zeichneAuftrag(){
+  const a = daten.auftrag, T = daten.tueren.filter(t => !t.geloescht);
+  const liste = T.map(t => { const r = auswerten(t);
+    return `<button class="tuer" type="button" data-tuer="${esc(t.id)}"><span class="n"><b>${esc(t.nr || 'ohne Nr.')}${t.raum ? ' · ' + esc(t.raum) : ''}</b>
+      <span class="s">${esc(artText(t) || 'Typ fehlt')} · ${mm(r.B)} × ${mm(r.H)} · Wand ${mm(r.W)}</span></span>${chip(t)}</button>`; }).join('')
+    || '<p class="hint">Noch keine Tür erfasst.</p>';
+  $('#app').innerHTML = `<div class="top"><button class="btn icon" type="button" id="zurueck" aria-label="Zurück zum Auftrag">‹</button>
+      <h1>${esc(a.nr)} · ${esc(a.titel || 'Türaufmass')}<small>${esc([a.kunde, a.objekt].filter(Boolean).join(' · ') || 'Türaufmass')}</small></h1></div>
+    <div class="card"><h2 style="margin-top:0">Türen (${T.length})</h2>${liste}
+      <div class="acts"><button class="btn primary" type="button" id="neueTuer">+ Tür hinzufügen</button></div></div>
+    <div class="card"><h2 style="margin-top:0">Für den Türhersteller</h2>
+      <div class="acts"><button class="btn" type="button" id="pdf">Türliste PDF</button><button class="btn" type="button" id="csv">Excel/CSV</button><button class="btn" type="button" id="teilen">Teilen</button><button class="btn" type="button" id="fotosZip">Alle Fotos</button></div></div>
+    <p class="status" id="sync">${esc(S.sync)}</p>`;
+  $('#zurueck').onclick = B1.zurueck;
+  $('#neueTuer').onclick = neueTuer;
+  $('#app').querySelectorAll('[data-tuer]').forEach(b => b.onclick = () => { S.tuerId = b.dataset.tuer; S.ansicht = 'tuer'; S.aktivFeld = null; zeichne(); scrollTo(0, 0); });
+  $('#pdf').onclick = drucken; $('#csv').onclick = csv; $('#teilen').onclick = teilen; $('#fotosZip').onclick = alleFotos;
+}
+function neueTuer(){
+  const vorher = daten.tueren.filter(t => !t.geloescht).slice(-1)[0];
+  const nrNeu = vorher && /\d+$/.test(vorher.nr || '') ? vorher.nr.replace(/\d+$/, d => String(+d + 1).padStart(d.length, '0')) : '';
+  const t = {id: neueId(), nr: nrNeu, raum: '', typ: vorher ? vorher.typ : '', einschlag: vorher ? vorher.einschlag : '', anschlag: '',
+    bezug: vorher ? vorher.bezug : 'Fertigboden', meterriss: vorher ? vorher.meterriss : 1000, keinBoden: vorher ? vorher.keinBoden : false,
+    bodenaufbau: vorher ? vorher.bodenaufbau : '', boden_i: vorher && vorher.boden_i != null ? vorher.boden_i : '', boden_a: vorher && vorher.boden_a != null ? vorher.boden_a : '', versatz: '', versatzR: '', seite: '', wand_l: vorher ? vorher.wand_l || '' : '', wand_r: vorher ? vorher.wand_r || '' : '', luft: vorher && vorher.luft != null ? vorher.luft : '', luftH: vorher && vorher.luftH != null ? vorher.luftH : '', insLicht: vorher && vorher.insLicht != null ? vorher.insLicht : '',
+    lauf: '', fuehrung: vorher ? vorher.fuehrung || '' : '', befest: vorher ? vorher.befest || '' : '', untergrund: vorher ? vorher.untergrund || '' : '',
+    kastenStand: vorher ? vorher.kastenStand || '' : '', tdicke: vorher ? vorher.tdicke || '' : '', plusB: vorher && vorher.plusB != null ? vorher.plusB : '', pprofil: vorher ? vorher.pprofil || '' : '', kastenTyp: vorher ? vorher.kastenTyp || '' : '', einbau: vorher ? vorher.einbau || '' : '', schwelleArt: vorher ? vorher.schwelleArt || '' : '',
+    masse: {}, anf: [], rc: '', schloss: '', baender: '', druecker: '', schliesser: false, bodendichtung: false,
+    notiz: '', fotos: [], erstellt: jetzt(), zeit: jetzt(), von: ls.get('kuerzel') || ''};
+  daten.tueren.push(t); S.offen = {}; S.tuerId = t.id; S.ansicht = 'tuer'; S.aktivFeld = 'b_o'; speichern(); zeichne(); scrollTo(0, 0);
+}
+const aktuelleTuer = () => daten.tueren.find(t => t.id === S.tuerId);
+function seg(name, opts, wert, multi, text){
+  return `<div class="seg" role="group" data-seg="${name}">${opts.map(o => `<button type="button" data-v="${esc(o)}" aria-pressed="${multi ? (wert || []).includes(o) : wert === o}">${esc((text && text[o]) || o)}</button>`).join('')}</div>`;
+}
+const mkb = b => b ? `<i class="mk">${b}</i>` : '';
+function massFeld(m, t, titel, b){
+  const v = t.masse[m.k];
+  return `<div class="mass${S.aktivFeld === m.k ? ' aktiv' : ''}"><label for="m_${m.k}">${mkb(b)}${esc(titel || m.t)}</label>
+    <input class="field" id="m_${m.k}" data-mass="${m.k}" enterkeyhint="next" inputmode="decimal" autocomplete="off" value="${v != null && v !== '' ? esc(mm(v)) : ''}" placeholder="–"><span>mm</span></div>`;
+}
+function zusatz(f, titel, t, b){
+  const v = t[f];
+  return `<div class="mass"><label for="z_${f}">${mkb(b)}${esc(titel)}</label>
+    <input class="field" id="z_${f}" data-f="${f}" enterkeyhint="next" inputmode="decimal" autocomplete="off" value="${v != null && v !== '' ? esc(mm(v)) : ''}" placeholder="–"><span>mm</span></div>`;
+}
+const rechnungHtml = r => r.rechnung ? `<div class="rechnung">${r.rechnung.split(' · ').map(x => { const i = x.lastIndexOf('= '); return esc(x.slice(0, i + 2)) + '<b>' + esc(x.slice(i + 2)) + '</b>'; }).join('<br>')}</div>` : '';
+const haken = (f, text, t) => `<label class="check"><input type="checkbox" data-f="${f}" ${t[f] ? 'checked' : ''}> ${esc(text)}</label>`;
+function schiebeBlock(t, r, F){
+  const decke = t.befest === 'Decke';
+  return `<h2>Schiebetüre vor der Wand <span style="text-transform:none;letter-spacing:0">(OPK)</span></h2>
+    <label>Montage der Laufschiene</label>${seg('befest', BEFEST, t.befest || 'Wand', false, {Wand: 'Wandmontage', Decke: 'Deckenmontage'})}
+    <div class="mbild breit">${bildSchiebe(t)}<div>
+    ${decke ? massFeld(F('s_decke'), t, 'Höhe Fertigboden bis Decke (an der Laufschiene)', 'a') : massFeld(F('s_oben'), t, 'Platz über Öffnung (bis Decke/Hindernis)', 'a')}
+    ${decke ? zusatz('plusB', 'Zuschlag Türbreite (Licht + …, leer = 80)', t) : ''}
+    ${massFeld(F('s_frei_l'), t, 'Freie Wand links', 'b')}${massFeld(F('s_frei_r'), t, 'Freie Wand rechts', 'c')}
+    ${massFeld(F('s_vor'), t, 'Vorsprung an der Wand (Sockel, Bekleidung)')}</div></div>
+    <p class="hint">${decke ? 'Gerechnet nach <b>OPK Spaceship 80 W, Deckenmontage</b>: Türhöhe = Höhe bis Decke − 68 (7 Luft unten, Bodenführung), Türbreite = Licht + Zuschlag (einstellbar, Standard 80), Blatt höchstens 40 dick und 80 kg.'
+      : 'Gerechnet nach <b>OPK Spaceship 80 W, Wandmontage</b>: Türbreite = Licht + 80, Oberkante Laufschiene 71 über der Öffnung, Türhöhe = Montagehöhe − 68 (Bodenführung) bzw. − 69 (Wandführung), Blatt höchstens 40 dick und 80 kg.'}
+    Freie Wand = ab Öffnung bis zur nächsten Ecke oder zum nächsten Hindernis (Steckdose, Schalter). Vorsprung = wie weit Sockelleiste, Bekleidung oder Zarge vor der Wand stehen → ${decke ? 'Abstand der Laufschiene' : 'Wandabstandsprofil'}.</p>
+    <label>Führung unten</label>${seg('fuehrung', decke ? FUEHRUNG.slice(0, 1) : FUEHRUNG, t.fuehrung || FUEHRUNG[0])}
+    <label>Untergrund</label>${seg('untergrund', UNTERGRUND, t.untergrund)}
+    ${haken('daempfungZu', 'Dämpfung beim Schliessen', t)}${haken('daempfungAuf', 'Dämpfung beim Öffnen', t)}${rechnungHtml(r)}`;
+}
+function kastenBlock(t, r, F){
+  const roh = t.kastenStand !== KASTEN_STAND[1];
+  return `<h2>Schiebetürkasten <span style="text-transform:none;letter-spacing:0">(OPK Pocket)</span></h2>
+    ${seg('kastenStand', KASTEN_STAND, t.kastenStand, false, {Rohbau: 'Rohbau', 'Kasten eingebaut': 'Tasche fertig'})}
+    <label>Türdicke</label>${seg('tdicke', TUERDICKE, t.tdicke || '40', false, {'35': '35 mm', '40': '40 mm', '45': '45 mm'})}
+    <label>Laufschienen-Profil</label>${seg('pprofil', POCKET_PROFIL, t.pprofil || '55', false, {'55': '55 (Standard)', '38': '38 (schmal)'})}
+    <div class="mbild breit" style="margin-top:10px">${bildKasten(t)}<div>
+    ${massFeld(F('k_wf'), t, 'Wandstärke fertig', 'a')}${roh ? '' : massFeld(F('k_t'), t, 'Schlitzbreite in der Tasche', 'b') + massFeld(F('k_b'), t, 'Taschenlänge (W1)', 'c')}</div></div>
+    <label for="tKasten">Bemerkung Tasche (Ständerwand, Hersteller …)</label><input class="field" id="tKasten" data-f="kastenTyp" value="${esc(t.kastenTyp || '')}" placeholder="z. B. Ständerwand Gipser">
+    <p class="hint">Gerechnet nach <b>OPK Spaceship 80 W Standard Pocket</b>: Türbreite = Licht + 40, Tasche W1 mind. Licht + 60, Laufschiene = Licht + Tasche − 30,
+    Türhöhe = H − 83 (Profil 55) bzw. − 83,5 (Profil 38), 9 Luft unten; Türdicke 35/40/45 → Schlitz 55/55/60. Höhe = Fertigboden bis Montagefläche der Laufschiene.
+    ${roh ? 'Rohbau: Breite oben = ganze Rohbauöffnung (Durchgang + Tasche).' : 'Tasche fertig: Breite oben = Lichtbreite des Durchgangs.'}</p>
+    ${haken('daempfungZu', 'Dämpfung beim Schliessen', t)}${haken('daempfungAuf', 'Dämpfung beim Öffnen', t)}${rechnungHtml(r)}`;
+}
+function aussenBlock(t, F){
+  const an = t.einbau && t.einbau !== EINBAU[0];
+  return `<h2>Haus-/Aussentüre</h2><label>Einbau</label>${seg('einbau', EINBAU, t.einbau)}
+    <div class="mbild" style="margin-top:10px">${bildAussen(t)}<div>${an ? massFeld(F('a_anschlag'), t, 'Maueranschlag Tiefe', 'a') : '<p class="hint">In der Leibung: kein Maueranschlag.</p>'}</div></div>
+    <label>Schwelle</label>${seg('schwelleArt', SCHWELLE, t.schwelleArt)}
+    ${t.schwelleArt === SCHWELLE[1] ? massFeld(F('a_schwelle'), t, 'Schwellenhöhe über Fertigboden innen') : ''}
+    <label>Seitenteil</label>${seg('seitenteil', SEITENTEIL, t.seitenteil)}
+    ${haken('oberlicht', 'Oberlicht', t)}${haken('wetter', 'Wetterschenkel', t)}${haken('motorschloss', 'Motorschloss / Zutritt', t)}${haken('briefkasten', 'Briefeinwurf', t)}`;
+}
+function zeichneTuer(){
+  const t = aktuelleTuer(); if (!t) { S.ansicht = 'auftrag'; return zeichne(); }
+  const r = auswerten(t), M = g => MASSE.filter(m => m.g === g).map(m => massFeld(m, t)).join(''), F = k => MASSE.find(m => m.k === k);
+  const voll = f => t[f] != null && t[f] !== '' && t[f] !== false, auf = (k, gef) => (S.offen[k] != null ? S.offen[k] : gef) ? 'open' : '';
+  const hBez = t.bezug === 'Meterriss' ? 'ab Meterriss gemessen' : (t.keinBoden ? 'ab Rohboden gemessen' : 'ab Fertigboden gemessen');
+  $('#app').innerHTML = `<div class="top"><button class="btn icon" type="button" id="zurueck" aria-label="Zurück zur Türliste">‹</button>
+      <h1>Tür ${esc(t.nr || '')}<small>${esc(daten.auftrag.nr)} · ${esc(daten.auftrag.titel || '')}</small></h1></div>
+    <div class="card">
+      <div class="grid2"><div><label for="tNr">Tür-Nr.</label><input class="field" id="tNr" data-f="nr" value="${esc(t.nr)}" placeholder="T1.04"></div>
+      <div><label for="tRaum">Raum / Geschoss</label><input class="field" id="tRaum" data-f="raum" value="${esc(t.raum)}" placeholder="Büro 2.12"></div></div>
+      <label>Typ (Detail antippen)</label>${kacheln('typ', TYPEN, t.typ, o => detail(o, t.einschlag))}
+      ${schiebeTyp(t.typ) ? '' : `<label>Einschlag</label>${kacheln('einschlag', EINSCHLAG, t.einschlag, o => detail(t.typ || 'Blockrahmen', o))}`}
+    </div>
+    <div class="card"><h2 style="margin-top:0">Masse</h2>
+      <div class="acts" style="margin-top:0"><button class="btn${GLM.status === 'ok' ? ' primary' : ''}" type="button" id="glm" ${GLM.moeglich() ? '' : 'disabled'}>${esc(GLM.moeglich() ? GLM.text() : 'Bosch: nur Chrome auf Android')}</button></div>
+      <div id="glmInfo"></div>
+      <p class="hint">Feld antippen, dann am Bosch messen – der Wert kommt ins angewählte Feld, danach ist das nächste leere Feld angewählt. Ist der Bosch verbunden, öffnet «Tastatur» die Tastatur zum Eintippen (Enter = nächstes Feld).</p>
+      <div class="fortschritt">${[['Breite', 'b'], ['Höhe', 'h'], ['Wandstärke', 'w']].map(([n, g]) => `<span class="chip ${werte(t, g).length ? 'ok' : 'offen'}">${n} ${werte(t, g).length}/${g === 'b' ? 3 : 2}</span>`).join('')}</div>
+      <div class="messbild" role="group" aria-label="Lichtmasse der Öffnung">
+        <div>${massFeld(F('h_l'), t, 'Höhe links')}</div>
+        <div class="oeff">${massFeld(F('b_o'), t, 'Breite oben')}${massFeld(F('b_m'), t, 'Breite Mitte')}${massFeld(F('b_u'), t, 'Breite unten')}</div>
+        <div>${massFeld(F('h_r'), t, 'Höhe rechts')}</div>
+      </div>
+      <p class="hint">${t.typ === KASTEN && t.kastenStand !== KASTEN_STAND[1] ? 'Rohbauöffnung für den Kasten' : 'Lichtmass der Öffnung'}${t.typ === AUSSEN ? ' (ganze Öffnung inkl. Seitenteil/Oberlicht)' : ''}. Ein Mass je Richtung genügt, mit allen wird das kleinste genommen. Höhe: ${hBez}.</p>
+      <h2>Höhe gemessen ab</h2>
+      <div class="mbild">${bildBezug(t)}<div>${seg('bezug', ['Fertigboden', 'Meterriss'], t.bezug)}
+        <div ${t.bezug === 'Meterriss' ? '' : 'hidden'}>${zusatz('meterriss', 'Meterriss über Fertigboden', Object.assign({}, t, {meterriss: t.meterriss || 1000}), 'a')}</div>
+        <label class="check"><input type="checkbox" data-f="keinBoden" ${t.keinBoden ? 'checked' : ''}> Noch kein Fertigboden</label>
+        <div ${t.keinBoden ? '' : 'hidden'}>${zusatz('bodenaufbau', 'Bodenaufbau (leer = Boden innen)', t, 'b')}</div></div></div>
+      <h2>Wand und ${schiebeTyp(t.typ) ? 'Laufrichtung' : 'Anschlag'}</h2>${bildWand(t)}
+      ${schiebeTyp(t.typ) ? `<label>Laufrichtung (von innen gesehen)</label>${seg('lauf', LAUF, t.lauf)}${t.typ === SCHIEBE_VOR ? `<label>Montiert auf Seite</label>${seg('seite', SEITE, t.seite)}` : ''}`
+        : `<label>Anschlag (Punkt = Band)</label>${seg('anschlag', ANSCHLAG, t.anschlag)}<label>Türe geht auf nach</label>${seg('seite', SEITE, t.seite)}`}
+      <div class="grid2"><div>${massFeld(F('w_l'), t, 'Wand links', 'a')}<label>Wand links läuft</label>${seg('wand_l', VERLAUF, t.wand_l)}</div>
+        <div>${massFeld(F('w_r'), t, 'Wand rechts', 'b')}<label>Wand rechts läuft</label>${seg('wand_r', VERLAUF, t.wand_r)}</div></div>
+      <p class="hint">Grundriss von oben: aussen oben, innen unten, links/rechts von innen gesehen. ${schiebeTyp(t.typ) ? 'Laufrichtung = wohin das Blatt beim Öffnen schiebt.' : 'DIN links = Bänder links, von der Seite gesehen, auf die die Türe aufgeht.'} Ecke innen/aussen = Wand knickt nach dieser Seite ab.</p>
+      ${t.typ === SCHIEBE_VOR ? schiebeBlock(t, r, F) : t.typ === KASTEN ? kastenBlock(t, r, F) : t.typ ? `<h2>Rahmen <span style="text-transform:none;letter-spacing:0">(${esc(t.typ)})</span></h2><div class="mbild">${bildRahmen(t)}<div>
+        ${insTyp(t.typ) ? zusatz('insLicht', 'ins Licht pro Seite', t, 'a') + massFeld(F('rb_l'), t, 'Rahmendicke links', 'b') + massFeld(F('rb_r'), t, 'Rahmendicke rechts', 'c') + massFeld(F('rb_o'), t, 'Rahmendicke oben', 'd')
+          : zusatz('luft', 'Luft seitlich gesamt', t, 'a') + zusatz('luftH', 'Luft Höhe gesamt', t, 'b') + massFeld(F('rb_l'), t, 'Rahmendicke links', 'c') + massFeld(F('rb_r'), t, 'Rahmendicke rechts', 'd') + massFeld(F('rb_o'), t, 'Rahmendicke oben', 'e')}</div></div>
+        <p class="hint">${insTyp(t.typ) ? 'Um dieses Mass steht der Rahmen links, rechts und oben ins Lichtmass.' : 'Um diese Masse ist der Rahmen kleiner als das gemessene Lichtmass (beide Seiten bzw. oben und unten zusammen).'}</p>
+        ${rechnungHtml(r)}${t.typ === AUSSEN ? aussenBlock(t, F) : ''}`
+        : '<p class="hint">Typ wählen – dann erscheinen die passenden Rahmen-Masse (Luft bzw. Rahmen ins Licht).</p>'}
+      <h2>Boden innen / aussen</h2>${bildBoden(t)}
+      <div class="grid3">${zusatz('boden_i', 'Boden innen', t, 'a')}${zusatz('versatz', 'Versatz', t, 'b')}${zusatz('boden_a', 'Boden aussen', t, 'c')}</div>
+      <div style="margin-top:8px">${seg('versatzR', VERSATZ, t.versatzR)}</div>
+      <p class="hint">a/c: Bodenaufbau ab Rohboden bis Fertigboden. b: Versatz der Fertigböden innen ↔ aussen (0 = bündig).</p>
+      <div class="ergebnis"><div><small>Lichtmass Breite</small><b>${mm(r.B)}</b></div><div><small>Höhe ab Fertigboden</small><b>${mm(r.H)}</b></div><div><small>Wandstärke max.</small><b>${mm(r.W)}</b></div></div>
+      ${r.hinweise.map(h => `<div class="warnung">${esc(h)}</div>`).join('')}
+      ${r.fehlt.length ? `<p class="hint">Fehlt noch: ${esc(r.fehlt.join(', '))}</p>` : ''}
+      <details data-auf="opt" ${auf('opt', t.masse.d_b || t.masse.d_h)}><summary>Durchgangsmass <small>optional</small></summary><div class="mbild">${bildDurchgang()}<div>${massFeld(F('d_b'), t, 'Breite', 'a')}${massFeld(F('d_h'), t, 'Höhe', 'b')}</div></div></details>
+      <details data-auf="skizze" ${auf('skizze', false)}><summary>Skizze</summary>
+      ${skizze(t)}</details>
+    </div>
+    <div class="card"><h2 style="margin-top:0">Anforderungen</h2>${seg('anf', ANFORD, t.anf, true)}
+      <label>Einbruchschutz (RC)</label>${seg('rc', RC, t.rc)}
+      <details data-auf="besch" ${auf('besch', ['schloss', 'baender', 'druecker', 'schliesser', 'bodendichtung', 'notiz'].some(voll))}><summary>Beschläge und Notiz <small>optional</small></summary>
+      <div class="grid2"><div><label for="tSchloss">Schloss</label><input class="field" id="tSchloss" data-f="schloss" value="${esc(t.schloss)}" placeholder="PZ / BB / WC"></div>
+      <div><label for="tBaender">Bänder</label><input class="field" id="tBaender" data-f="baender" value="${esc(t.baender)}"></div></div>
+      <label for="tDr">Drücker</label><input class="field" id="tDr" data-f="druecker" value="${esc(t.druecker)}">
+      <label class="check"><input type="checkbox" data-f="schliesser" ${t.schliesser ? 'checked' : ''}> Türschliesser</label>
+      <label class="check"><input type="checkbox" data-f="bodendichtung" ${t.bodendichtung ? 'checked' : ''}> Bodendichtung</label>
+      <label for="tNotiz">Notiz</label><textarea class="field" id="tNotiz" data-f="notiz">${esc(t.notiz)}</textarea></details>
+      <h2>Fotos</h2><div class="fotos" id="fotos"></div>
+      <div class="acts"><label class="btn" style="margin:0">Foto aufnehmen<input type="file" accept="image/*" capture="environment" id="foto" hidden></label></div>
+    </div>
+    <div class="leiste"><button class="btn" type="button" id="loeschen">Tür löschen</button><button class="btn primary" type="button" id="weiter">Fertig · nächste Tür</button></div>
+    <p class="status" id="sync">${esc(S.sync)}</p>`;
+  $('#zurueck').onclick = () => { S.ansicht = 'auftrag'; zeichne(); };
+  $('#weiter').onclick = neueTuer;
+  $('#loeschen').onclick = () => { if (confirm('Tür ' + (t.nr || '') + ' löschen?')) { aendern(t, {geloescht: true}); S.ansicht = 'auftrag'; zeichne(); } };
+  $('#glm').onclick = () => GLM.verbinden(); glmInfo();
+  $('#app').querySelectorAll('[data-seg]').forEach(g => g.onclick = ev => {
+    const b = ev.target.closest('button'); if (!b) return; const f = g.dataset.seg, v = b.dataset.v;
+    if (f === 'anf') { const a = new Set(t.anf || []); a.has(v) ? a.delete(v) : a.add(v); aendern(t, {anf: [...a]}); }
+    else aendern(t, {[f]: t[f] === v && !['bezug', 'befest', 'fuehrung', 'tdicke', 'pprofil'].includes(f) ? '' : v});
+    zeichneMitFokus();
+  });
+  $('#app').querySelectorAll('details[data-auf]').forEach(d => d.ontoggle = () => { S.offen[d.dataset.auf] = d.open; });
+  $('#app').querySelectorAll('[data-mass]').forEach(i => {
+    i.onfocus = () => { S.aktivFeld = i.dataset.mass; $('#app').querySelectorAll('.mass.aktiv').forEach(x => x.classList.remove('aktiv')); i.parentNode.classList.add('aktiv'); };
+    i.onkeydown = ev => { if (ev.key !== 'Enter') return; ev.preventDefault();
+      const n = MASSE[MASSE.findIndex(m => m.k === i.dataset.mass) + 1], haupt = m => m && 'bhw'.includes(m.g);
+      const z = haupt(MASSE.find(m => m.k === i.dataset.mass)) && haupt(n) ? {id: 'm_' + n.k} : naechstes(i);
+      S.fokus = z ? z.id : null; if (!z) i.blur(); i.onchange(); };
+    i.onchange = () => { const m = Object.assign({}, t.masse, {[i.dataset.mass]: i.value.trim() === '' ? null : zahl(i.value)}); aendern(t, {masse: m}); zeichneMitFokus(); };
+  });
+  $('#app').querySelectorAll('.mass input[data-f]').forEach(i => i.onkeydown = ev => { if (ev.key !== 'Enter') return; ev.preventDefault();
+    const z = naechstes(i); S.fokus = z ? z.id : null; i.dispatchEvent(new Event('change'));
+    if (S.fokus) { S.fokus = null; z.focus(); z.select(); } else if (!z) document.activeElement.blur(); });
+  $('#app').querySelectorAll('[data-f]').forEach(i => {
+    const ev = i.type === 'checkbox' ? 'change' : 'change';
+    i.addEventListener(ev, () => { const f = i.dataset.f;
+      const v = i.type === 'checkbox' ? i.checked : (ZAHL_F.includes(f) ? (i.value.trim() === '' ? '' : zahl(i.value)) : i.value);
+      aendern(t, {[f]: v}); if (['keinBoden', 'nr'].concat(ZAHL_F).includes(f)) zeichneMitFokus(); });
+  });
+  $('#foto').onchange = async ev => { const f = ev.target.files[0]; if (!f) return; ev.target.value = '';
+    const blob = await verkleinern(f), k = `tueren/${daten.auftrag.nr}/${t.id}-${(t.fotos || []).length + 1}-${Date.now().toString(36)}.jpg`;
+    await fotoSetzen(k, blob); aendern(t, {fotos: (t.fotos || []).concat(k)}); zeigeFotos(t); };
+  zeigeFotos(t);
+}
+async function zeigeFotos(t){
+  const el = $('#fotos'); if (!el) return;
+  el.innerHTML = (t.fotos || []).length ? '' : '<p class="hint">Noch keine Fotos.</p>';
+  for (const k of t.fotos || []) { const u = await fotoUrl(k); el.insertAdjacentHTML('beforeend', u ? `<img src="${u}" data-k="${esc(k)}" alt="Foto Tür ${esc(t.nr)} – antippen für Grossbild" tabindex="0" role="button">` : '<span class="hint">Foto lädt …</span>'); }
+  el.querySelectorAll('img').forEach(i => i.onclick = () => grossbild(t, i.dataset.k));
+}
+function herunterladen(blob, name){ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+async function grossbild(t, k){
+  const blob = await fotoBlob(k); if (!blob) return; const name = fotoName(t, k), datei = new File([blob], name, {type: 'image/jpeg'});
+  const kannTeilen = !!(navigator.canShare && navigator.canShare({files: [datei]})), kannKopieren = !!(navigator.clipboard && window.ClipboardItem);
+  const d = document.createElement('div'); d.className = 'gross'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Foto ' + name);
+  d.innerHTML = `<img src="${fotoUrls[k]}" alt="Foto Tür ${esc(t.nr)}"><div class="acts">
+    ${kannTeilen ? '<button class="btn primary" type="button" data-a="teilen">Teilen</button>' : ''}<button class="btn" type="button" data-a="speichern">Speichern</button>
+    ${kannKopieren ? '<button class="btn" type="button" data-a="kopieren">Kopieren</button>' : ''}<button class="btn" type="button" data-a="zu">Schliessen</button></div>`;
+  document.body.appendChild(d);
+  d.onclick = async ev => { const a = ev.target.dataset && ev.target.dataset.a;
+    if (a === 'teilen') navigator.share({files: [datei], title: 'Tür ' + (t.nr || '')}).catch(() => {});
+    else if (a === 'speichern') herunterladen(blob, name);
+    else if (a === 'kopieren') { try { const img = await createImageBitmap(blob), c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0);
+        const png = await new Promise(ok => c.toBlob(ok, 'image/png')); await navigator.clipboard.write([new ClipboardItem({'image/png': png})]); ev.target.textContent = 'Kopiert'; }
+      catch(e) { ev.target.textContent = 'Kopieren geht hier nicht'; } }
+    else if (a === 'zu' || ev.target === d) d.remove(); };
+}
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = u => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zip(dateien){
+  const teile = [], zentral = []; let pos = 0; const enc = new TextEncoder();
+  for (const f of dateien) { const n = enc.encode(f.name), crc = crc32(f.daten), kopf = new DataView(new ArrayBuffer(30));
+    kopf.setUint32(0, 0x04034b50, true); kopf.setUint16(4, 20, true); kopf.setUint16(6, 0x0800, true); kopf.setUint32(14, crc, true);
+    kopf.setUint32(18, f.daten.length, true); kopf.setUint32(22, f.daten.length, true); kopf.setUint16(26, n.length, true);
+    const z = new DataView(new ArrayBuffer(46)); z.setUint32(0, 0x02014b50, true); z.setUint16(4, 20, true); z.setUint16(6, 20, true); z.setUint16(8, 0x0800, true);
+    z.setUint32(16, crc, true); z.setUint32(20, f.daten.length, true); z.setUint32(24, f.daten.length, true); z.setUint16(28, n.length, true); z.setUint32(42, pos, true);
+    teile.push(kopf, n, f.daten); zentral.push(z, n); pos += 30 + n.length + f.daten.length; }
+  const zg = zentral.reduce((a, x) => a + x.byteLength, 0), ende = new DataView(new ArrayBuffer(22));
+  ende.setUint32(0, 0x06054b50, true); ende.setUint16(8, dateien.length, true); ende.setUint16(10, dateien.length, true); ende.setUint32(12, zg, true); ende.setUint32(16, pos, true);
+  return new Blob([...teile, ...zentral, ende], {type: 'application/zip'});
+}
+async function alleFotos(){
+  const kn = $('#fotosZip'), dateien = []; let fehlt = 0; if (kn) { kn.disabled = true; kn.textContent = 'Fotos werden geholt …'; }
+  for (const t of aktiveTueren()) for (const k of t.fotos || []) { const b = await fotoBlob(k).catch(() => null);
+    if (b) dateien.push({name: fotoName(t, k), daten: new Uint8Array(await b.arrayBuffer())}); else fehlt++; }
+  if (kn) { kn.disabled = false; kn.textContent = 'Alle Fotos'; }
+  if (!dateien.length) return alert(fehlt ? 'Fotos konnten nicht geladen werden (dafür braucht es Internet).' : 'Noch keine Fotos in diesem Auftrag.');
+  herunterladen(zip(dateien), `Tueraufmass-${daten.auftrag.nr}-Fotos.zip`);
+  if (fehlt) alert(fehlt + ' Foto(s) konnten nicht geladen werden.');
+}
+function naechstes(i){ const a = [...$('#app').querySelectorAll('.mass input')].filter(x => x.offsetParent && !x.closest('details:not([open])')); return a[a.indexOf(i) + 1] || null; }
+function zeichneMitFokus(){ const id = S.fokus || (document.activeElement && document.activeElement.id), y = scrollY, sprung = !!S.fokus; S.fokus = null; zeichne(); scrollTo(0, y);
+  const el = id && document.getElementById(id); if (el) { const d = el.closest('details'); if (d) d.open = true; el.focus({preventScroll: !sprung}); if (sprung && el.select) el.select(); } }
+function aendern(t, w){ Object.assign(t, w, {zeit: jetzt()}); merkeIndex(); speichern(); }
+GLM.beiStatus = () => { const b = $('#glm'); if (b) { b.textContent = GLM.text(); b.classList.toggle('primary', GLM.status === 'ok'); } glmInfo(); };
+function glmInfo(){
+  const el = $('#glmInfo'); if (!el) return; const h = GLM.hinweis();
+  el.innerHTML = h ? `<p class="hint" role="status" style="color:var(--ink)">${esc(h)}</p><div class="acts" style="margin-top:6px"><button class="btn" type="button" id="glmAlle">Alle Geräte zeigen</button><button class="btn" type="button" id="glmDiag">Diagnose kopieren</button></div>` : '';
+  if (!h) return;
+  $('#glmAlle').onclick = () => GLM.verbinden(true);
+  $('#glmDiag').onclick = ev => { const t = 'Bosch-Diagnose\n' + GLM.diagnose();
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => { ev.target.textContent = 'Kopiert'; }, () => prompt('Diagnose (markieren und kopieren):', t)); };
+}
+GLM.beiWert = v => {
+  const t = S.ansicht === 'tuer' && aktuelleTuer(); if (!t) return;
+  const k = S.aktivFeld && MASSE.some(m => m.k === S.aktivFeld) ? S.aktivFeld : null;
+  if (!k) { GLM.melde('Zuerst ein Feld antippen – der Laser schreibt nur ins angewählte Feld.'); return; }
+  aendern(t, {masse: Object.assign({}, t.masse, {[k]: v})});
+  const i = MASSE.findIndex(m => m.k === k), da = new Set([...document.querySelectorAll('[data-mass]')].map(x => x.dataset.mass));
+  const naechst = MASSE.slice(i + 1).find(m => (t.masse[m.k] == null || t.masse[m.k] === '') && da.has(m.k));
+  S.aktivFeld = naechst ? naechst.k : null; if (navigator.vibrate) navigator.vibrate(60);
+  const y = scrollY; zeichne(); scrollTo(0, y);
+  if (naechst) GLM.waehle(document.getElementById('m_' + naechst.k));
+};
+const SPALTEN = ['Tür', 'Raum', 'Typ', 'Einschlag', 'Anschlag', 'Lichtmass Breite', 'Höhe ab FB', 'Wandstärke max', 'Breite o/m/u', 'Höhe l/r gemessen',
+  'Höhenbezug', 'Bodenaufbau', 'Bodenversatz', 'Bodenaufbau innen', 'Bodenaufbau aussen', 'Wand l/r', 'Wandverlauf l/r', 'Durchgang B', 'Durchgang H', 'Luft seitlich gesamt', 'Luft Höhe gesamt', 'Rahmen ins Licht pro Seite',
+  'Rahmendicke l/r/o', 'Rahmen aussen B', 'Rahmen aussen H', 'Rahmenlicht B', 'Rahmenlicht H', 'Anforderungen', 'Schloss', 'Bänder', 'Drücker',
+  'Türschliesser', 'Bodendichtung', 'Platz über Öffnung', 'Freie Wand l/r', 'Vorsprung Wand', 'OPK Profil / Wandabstand', 'Türbreite DW', 'Türhöhe DH',
+  'Oberkante Laufschiene / Höhe bis Decke', 'Laufschiene', 'Führung', 'Befestigung', 'Dämpfung', 'Kasten', 'Wandstärke fertig', 'Schlitz / Tasche W1', 'Einbau', 'Maueranschlag', 'Schwelle', 'Seitenteil / Oberlicht', 'Aussentüre Zusätze', 'Hinweise', 'Notiz'];
+const leer = v => v == null || v === '' || isNaN(v) ? '' : mm(v);
+function zeile(t){
+  const r = auswerten(t), M = t.masse, j = ks => ks.map(k => mm(M[k])).join(' / ');
+  const sv = t.typ === SCHIEBE_VOR, ka = t.typ === KASTEN, au = t.typ === AUSSEN, ja = (...a) => a.filter(Boolean).join(', ');
+  return [t.nr, t.raum, t.typ, schiebeTyp(t.typ) ? '' : t.einschlag, schiebeTyp(t.typ) ? ja(t.lauf, sv && t.seite && 'montiert ' + t.seite) : ja(t.anschlag, t.seite), mm(r.B), mm(r.H), mm(r.W), j(['b_o', 'b_m', 'b_u']), j(['h_l', 'h_r']),
+    t.bezug === 'Meterriss' ? `Meterriss (${mm(t.meterriss || 1000)})` : 'Fertigboden', t.keinBoden ? leer(t.bodenaufbau === '' || t.bodenaufbau == null ? t.boden_i : t.bodenaufbau) : '', leer(t.versatz) && leer(t.versatz) + (+t.versatz && t.versatzR ? ' (' + t.versatzR + ')' : ''), leer(t.boden_i), leer(t.boden_a),
+    M.w_l != null || M.w_r != null ? j(['w_l', 'w_r']) : j(['w_o', 'w_m', 'w_u']), t.wand_l || t.wand_r ? (t.wand_l || '–') + ' / ' + (t.wand_r || '–') : '',
+    leer(M.d_b), leer(M.d_h), rahmenTyp(t.typ) && !insTyp(t.typ) ? leer(t.luft) : '', rahmenTyp(t.typ) && !insTyp(t.typ) ? leer(t.luftH) : '', insTyp(t.typ) ? leer(t.insLicht) : '',
+    r.rbl != null || r.rbr != null || r.rbo != null ? mm(r.rbl) + ' / ' + mm(r.rbr) + ' / ' + mm(r.rbo) : '', leer(r.RA), leer(r.RAH), leer(r.RL), leer(r.RLH), (t.anf || []).concat(t.rc ? [t.rc] : []).join(', '), t.schloss, t.baender, t.druecker,
+    t.schliesser ? 'ja' : '', t.bodendichtung ? 'ja' : '',
+    sv ? leer(M.s_oben) : '', sv && (leer(M.s_frei_l) || leer(M.s_frei_r)) ? mm(M.s_frei_l) + ' / ' + mm(M.s_frei_r) : '', sv ? leer(M.s_vor) : '',
+    schiebeTyp(t.typ) ? r.profil || '' : '', leer(r.blattB), leer(r.blattH), leer(r.montH), leer(r.schiene),
+    sv ? t.fuehrung || '' : '', sv ? ja(t.befest, t.untergrund) : '', schiebeTyp(t.typ) ? ja(t.daempfungZu && 'schliessen', t.daempfungAuf && 'öffnen') : '',
+    ka ? ja('OPK Pocket', t.kastenStand === KASTEN_STAND[1] ? 'Tasche fertig' : t.kastenStand, t.kastenTyp) : '', ka ? leer(M.k_wf) : '',
+    ka ? mm(M.k_t) + ' / ' + mm(r.tasche != null ? r.tasche : M.k_b) + (r.gesamt != null ? ' (gesamt ' + mm(r.gesamt) + ')' : '') : '',
+    au ? t.einbau || '' : '', au ? leer(M.a_anschlag) : '', au ? (t.schwelleArt === SCHWELLE[1] ? 'Schwelle ' + mm(M.a_schwelle) : t.schwelleArt || '') : '',
+    au ? ja(t.seitenteil && 'Seitenteil ' + t.seitenteil, t.oberlicht && 'Oberlicht') : '', au ? ja(t.wetter && 'Wetterschenkel', t.motorschloss && 'Motorschloss', t.briefkasten && 'Briefeinwurf') : '',
+    r.hinweise.concat(r.fehlt.length ? ['fehlt: ' + r.fehlt.join(', ')] : []).join('; '), t.notiz];
+}
+const aktiveTueren = () => daten.tueren.filter(t => !t.geloescht);
+function csv(){
+  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const text = '﻿' + [SPALTEN].concat(aktiveTueren().map(zeile)).map(z => z.map(q).join(';')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type: 'text/csv;charset=utf-8'}));
+  a.download = `Tueraufmass_${daten.auftrag.nr}.csv`; document.body.appendChild(a); a.click(); a.remove();
+}
+async function drucken(){
+  const a = daten.auftrag, w = window.open('', '_blank'); if (!w) return;
+  w.document.write('<p style="font:14px system-ui">Türliste wird vorbereitet …</p>');
+  const bilder = {}; for (const t of aktiveTueren()) for (const k of t.fotos || []) { const b = await fotoBlob(k).catch(() => null); if (b) bilder[k] = 'data:image/jpeg;base64,' + await blobB64(b); }
+  w.document.open();
+  const karten = aktiveTueren().map(t => { const z = zeile(t), r = auswerten(t);
+    return `<section><div class="sk">${skizze(t)}${bildWand(t)}${t.typ ? detail(t.typ, t.einschlag) : ''}</div><div><h2>Tür ${esc(t.nr)} ${t.raum ? '· ' + esc(t.raum) : ''}</h2>
+      <p><b>${esc(artText(t))}</b></p>
+      <p>Lichtmass <b>${mm(r.B)} × ${mm(r.H)}</b> (Höhe ab Fertigboden) · Wandstärke <b>${mm(r.W)}</b></p>
+      <table>${SPALTEN.slice(8).map((s, i) => z[i + 8] ? `<tr><th>${esc(s)}</th><td>${esc(z[i + 8])}</td></tr>` : '').join('')}</table>${(t.fotos || []).some(k => bilder[k]) ? '<div class="fo">' + (t.fotos || []).map(k => bilder[k] ? `<img src="${bilder[k]}" alt="">` : '').join('') + '</div>' : ''}</div></section>`; }).join('');
+  w.document.write(`<!doctype html><html lang="de"><meta charset="utf-8"><title>Türaufmass ${esc(a.nr)}</title>
+    <style>body{font:13px system-ui,sans-serif;margin:18px;color:#1A2024}h1{margin:0 0 4px}section{display:grid;grid-template-columns:200px 1fr;gap:16px;
+    border-top:1px solid #bbb;padding:12px 0;page-break-inside:avoid}h2{margin:0 0 4px;font-size:16px}p{margin:2px 0}table{border-collapse:collapse;margin-top:6px}
+    th,td{text-align:left;padding:2px 10px 2px 0;vertical-align:top}th{font-weight:600;color:#555}svg{width:200px;height:auto;display:block;margin:0 0 10px}.pf{stroke:#1d5391;stroke-width:1.6;fill:none}.mkc{fill:#1d5391}.mkt{fill:#fff}.fo{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.fo img{height:150px;border:1px solid #bbb}</style>
+    <h1>Türaufmass ${esc(a.nr)} ${a.titel ? '· ' + esc(a.titel) : ''}</h1><p>${esc([a.kunde, a.objekt].filter(Boolean).join(' · '))} · ${new Date().toLocaleDateString('de-CH')} · ${aktiveTueren().length} Türen · Masse in mm</p>
+    ${karten}<script>setTimeout(()=>print(),700)<\/script></html>`);
+  w.document.close();
+}
+function teilen(){
+  const text = `Türaufmass ${daten.auftrag.nr} ${daten.auftrag.titel || ''}\n` + aktiveTueren().map(t => { const r = auswerten(t);
+    return `${t.nr || '–'} ${t.raum || ''}: ${artText(t)} · ${mm(r.B)} × ${mm(r.H)} · Wand ${mm(r.W)}`; }).join('\n');
+  if (navigator.share) navigator.share({title: 'Türaufmass ' + daten.auftrag.nr, text}).catch(() => {});
+  else if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => alert('In die Zwischenablage kopiert.'));
+}
+async function start(){
+  if (online()) holeJson('tueren/index.json').then(f => { if (f.d) { index = mischeIndex(f.d, index); ls.set('tueren-index', JSON.stringify(index)); if (S.ansicht === 'liste') zeichne(); } }).catch(() => {});
+  const nr = B1.nr, a = B1.auftrag(nr); if (!nr) return B1.zurueck();
+  return oeffneAuftrag(nr, {titel: a.titel || '', kunde: a.kunde || '', objekt: a.objekt || ''});
+  zeichne();
+}
+window.__tuer = {auswerten, mischeDaten, zeile, SPALTEN};
+start();
+})();</script>
+<script src="tastatur.js"></script>
+</body>
+</html>
