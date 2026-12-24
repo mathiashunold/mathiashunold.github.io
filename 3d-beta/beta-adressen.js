@@ -234,7 +234,7 @@ B.erweitern({
   nav:[['adressen', 'Adressen', 'kalkulation']],
   laden:[laden],
   kacheln:[kachelKontakte],
-  daten:{adressen:() => alle().map(a => ({id:a.id, art:a.art, titel:titel(a), ort:a.ort || ''}))},
+  daten:{adressen:() => alle().map(a => ({id:a.id, art:a.art, titel:titel(a), ort:a.ort || '', tel:a.tel || a.mobil || '', such:suchText(a)}))},
   aktionen:{
     'ad-art'(el){ F.art = el.dataset.wert; H.render(); },
     'ad-neu'(el, ev){ if (ev && ev.preventDefault) ev.preventDefault(); fenster(null); },

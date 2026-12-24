@@ -743,7 +743,7 @@ function zeichneDateien(){
     ? `<li><span class="k">${label}</span><span class="n">${esc(F[a].name)}</span><span class="s">${fmtMB(F[a].size)}</span><button class="x" type="button" data-rm="${a}" aria-label="${label} entfernen">×</button></li>`
     : `<li class="miss"><span class="k">${label}</span><span class="n">${opt || 'fehlt noch'}</span></li>`;
   $('#files').innerHTML = F.ifc ? row('ifc', 'IFC') + '<li class="miss"><span class="k"></span><span class="n">Gebäude aus IFC – DWG und STK nicht nötig</span></li>'
-    : row('dwg', F.dwg && F.dwg._art === 'dxf' ? 'DXF' : 'DWG/DXF') + row('stk', 'STK', F.dwg ? 'optional – ohne STK: Positionen aus der Zeichnung (evtl. veraltet), keine CNC-Programme' : '');
+    : row('dwg', F.dwg && F.dwg._art === 'dxf' ? 'DXF' : 'DWG/DXF') + row('stk', 'STK', 'optional – ohne STK: Positionen aus der Zeichnung (evtl. veraltet), keine CNC-Programme');
   pruefeBereit();
 }
 function pruefeBereit(){ $('#upBtn').disabled = !((F.ifc || F.dwg) && $('#fNr').value.trim() && $('#fTitel').value.trim()) || laeuft; }
