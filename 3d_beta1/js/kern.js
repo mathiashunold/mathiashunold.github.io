@@ -61,6 +61,20 @@ export function pfadSetzen(o, p, v){ const t = p.split('.'), l = t.pop(); for (c
 export const kopie = o => JSON.parse(JSON.stringify(o));
 export function laden(blob, name){ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
 export const csv = zeilen => new Blob(['\ufeff' + zeilen.map(z => z.map(f => { f = String(f ?? ''); if (/^[=+@\t]/.test(f)) f = "'" + f; return /[;"\n]/.test(f) ? '"' + f.replace(/"/g, '""') + '"' : f; }).join(';')).join('\r\n')], {type: 'text/csv;charset=utf-8'});
+/** ZIP-Datei aus [[Pfad, Blob oder Text], …], ohne Verdichtung. Gleiche Namen werden nummeriert */
+let crcT; const crc32 = u => { crcT = crcT || Uint32Array.from({length: 256}, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n; }); let c = -1; for (let i = 0; i < u.length; i++) c = crcT[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+export async function zipDatei(l){
+  const te = new TextEncoder(), teile = [], ende = [], da = new Set(), d = new Date(), um = d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1, am = (d.getFullYear() - 1980) << 9 | (d.getMonth() + 1) << 5 | d.getDate(); let pos = 0, gr = 0;
+  const kopf = (z, felder) => { const v = new DataView(new ArrayBuffer(felder.reduce((a, [b]) => a + b, 0))); let p = 0; for (const [b, w] of felder) { b === 4 ? v.setUint32(p, w, true) : v.setUint16(p, w, true); p += b; } z.push(v.buffer); return p; };
+  for (let [name, blob] of l) {
+    if (typeof blob === 'string') blob = new Blob(['\ufeff' + blob], {type: 'text/plain;charset=utf-8'});
+    const [, v, e = ''] = /^(.*?)(\.\w+)?$/.exec(name); for (let n = 2; da.has(name.toLowerCase()); n++) name = `${v} (${n})${e}`; da.add(name.toLowerCase());
+    const u = new Uint8Array(await blob.arrayBuffer()), nb = te.encode(name), c = crc32(u), gleich = [[2, 0x800], [2, 0], [2, um], [2, am], [4, c], [4, u.length], [4, u.length], [2, nb.length], [2, 0]];
+    gr += kopf(ende, [[4, 0x02014b50], [2, 20], [2, 20], ...gleich, [2, 0], [2, 0], [2, 0], [4, 0], [4, pos]]) + nb.length; ende.push(nb);
+    pos += kopf(teile, [[4, 0x04034b50], [2, 20], ...gleich]) + nb.length + u.length; teile.push(nb, blob);
+  }
+  kopf(ende, [[4, 0x06054b50], [2, 0], [2, 0], [2, l.length], [2, l.length], [4, gr], [4, pos], [2, 0]]); return new Blob([...teile, ...ende], {type: 'application/zip'});
+}
 export const skript = (src, da) => da && window[da] ? Promise.resolve(window[da]) : new Promise((ok, err) => { const s = document.createElement('script'); s.src = src; s.onload = () => ok(da && window[da]); s.onerror = () => err(new Error('Datei nicht geladen: ' + src)); document.head.appendChild(s); });
 
 // ---------- Speicher des Geräts (ein Präfix, damit nichts mit anderen Seiten der gleichen Adresse zusammenstösst) ----------

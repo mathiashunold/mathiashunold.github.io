@@ -18,6 +18,14 @@ export const neueNr = {
   artikel: () => naechsteNr('artikel', nrn('artikel')), kontakt: () => naechsteNr('kontakt', nrn('kontakte')), abnahme: () => naechsteNr('abnahme', nrn('abnahmen')),
 };
 
+/** Zwei Geräte ohne Netz können dieselbe Nummer vergeben. Liefert die jeweils später angelegten Einträge samt dem ersten. */
+let doppeltM = null;
+export function doppelteNummern(){
+  if (doppeltM && doppeltM.rev === zustand.rev) return doppeltM.l; const l = [];
+  for (const [s, art] of [['auftraege', a => a.typ === 'service' ? 'service' : 'auftrag'], ['belege', b => b.art], ['bestellungen', () => 'bestellung'], ['abnahmen', () => 'abnahme'], ['artikel', () => 'artikel']]) { const m = new Map(); for (const x of alle(s).filter(x => x.nr).sort((a, b) => (b.fest ? 1 : 0) - (a.fest ? 1 : 0) || String(a.erstellt).localeCompare(String(b.erstellt)) || (a.id < b.id ? -1 : 1))) { const k = art(x) + '|' + x.nr; if (m.has(k)) l.push({s, art: art(x), x, erste: m.get(k)}); else m.set(k, x); } }
+  doppeltM = {rev: zustand.rev, l}; return l;
+}
+
 // ---------- Belege ----------
 export const zNetto = z => z.art === 'pos' ? r2((Number(z.menge) || 0) * (Number(z.preis) || 0) * (1 - (Number(z.rabatt) || 0) / 100)) : 0;
 export const satzVon = (b, id) => { const m = b.mwst || E('mwst'); if (m.pflichtig === false) return 0; const s = m.saetze.find(x => x.id === id) || m.saetze.find(x => x.id === m.standard); return s ? Number(s.satz) || 0 : 0; };
@@ -133,6 +141,8 @@ function nachkalkulieren(aid, von){
 }
 
 // ---------- Spesen ----------
+/** Wie oft die MWST abgerechnet wird. Mit Saldosteuersatz geht nur halbjährlich oder jährlich */
+export const mwstTakt = () => { const m = E('mwst'); return m.methode === 'saldo' ? (m.periode === 'jahr' ? 'jahr' : 'halbjahr') : m.periode === 'halbjahr' ? 'quartal' : m.periode; };
 export const spesenArt = id => E('spesen').arten.find(a => a.id === id) || {id, name: 'Anderes'};
 export const spesenSatz = s => { const m = E('mwst'), x = m.saetze.find(y => y.id === s.mwst); return x && !spesenArt(s.art).km ? x.satz : 0; };
 export const spesenNetto = s => r2((Number(s.betrag) || 0) / (1 + spesenSatz(s) / 100));

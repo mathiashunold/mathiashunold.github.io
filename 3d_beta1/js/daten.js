@@ -27,7 +27,7 @@ export const hole = (s, id) => { const x = id && S[s][id]; return x && !x.weg ? 
 export const E = k => { const x = S.einstellungen[k], st = STANDARD[k]; return Array.isArray(st) ? (x && x.liste) || st : Object.assign({}, st, x || {}); };
 export function eSetzen(k, wert){ speichere('einstellungen', Array.isArray(STANDARD[k]) ? {id: k, liste: wert} : Object.assign({}, S.einstellungen[k], wert, {id: k})); }
 /** So heissen die Einstellungen im Änderungsverlauf */
-export const EINSTNAME = {firma: 'Firma und Logo', app: 'Firma und Logo', mitteilung: 'Mitteilung an alle', kundenseite: 'Kundenseite', konto: 'Bank und QR-Rechnung', ebill: 'eBill', mwst: 'MWST', zahlung: 'Fristen und Teilzahlungen', mahnung: 'Mahnungen', texte: 'Texte auf Belegen', nummern: 'Nummern', arbeit: 'Arbeiten und Ansätze', zuschlag: 'Zuschläge', phasen: 'Schritte eines Auftrags', einheiten: 'Einheiten', kategorien: 'Kategorien im Lager', lagerorte: 'Lagerorte', kostenarten: 'Kostenarten', garantie: 'Abnahme und Garantie', service: 'Service', spesen: 'Spesen', arbeitszeit: 'Arbeitszeit und Ferien', ziele: 'Ziele und Fixkosten', module: 'Bereiche', rollen: 'Gruppen und Rechte'};
+export const EINSTNAME = {firma: 'Firma und Logo', app: 'Firma und Logo', mitteilung: 'Mitteilung an alle', kundenseite: 'Kundenseite', konto: 'Bank und QR-Rechnung', ebill: 'eBill', mwst: 'MWST', mwstperioden: 'MWST-Abrechnungen', konten: 'Buchhaltung', zahlung: 'Fristen und Teilzahlungen', mahnung: 'Mahnungen', texte: 'Texte auf Belegen', nummern: 'Nummern', arbeit: 'Arbeiten und Ansätze', zuschlag: 'Zuschläge', phasen: 'Schritte eines Auftrags', einheiten: 'Einheiten', kategorien: 'Kategorien im Lager', lagerorte: 'Lagerorte', kostenarten: 'Kostenarten', garantie: 'Abnahme und Garantie', service: 'Service', spesen: 'Spesen', arbeitszeit: 'Arbeitszeit und Ferien', ziele: 'Ziele und Fixkosten', module: 'Bereiche', rollen: 'Gruppen und Rechte'};
 
 // ---------- Zusammenführen ----------
 /* Ändern zwei Personen gleichzeitig verschiedene Felder desselben Eintrags, bleibt beides erhalten: «_f» merkt sich je geändertes
@@ -158,6 +158,8 @@ export function abgleich(){
   })().finally(() => { laeuft = null; if (nochmal) { nochmal = false; clearTimeout(spTimer); spTimer = setTimeout(abgleich, 1000); } });
   return laeuft;
 }
+/** Wartet, bis die Änderungen einer Sammlung im Speicher der Firma stehen; false, wenn das gerade nicht geht */
+export async function uebertragen(s){ if (zustand.modus !== 'firma') return true; for (let i = 0; i < 8; i++) { await idbKette; await abgleich(); if (zustand.stand !== 'gut') return false; if (![...offen].some(t => t.split('/')[0] === s)) return true; } return false; }
 export async function dateiInhalt(id){
   let b = await blobLokal(id); if (b) return b; const q = (S.dateien[id] || {}).quelle;
   if (q) { try { const r = await fetch(q); if (r.ok) { b = await r.blob(); await blobSetzen(id, b); return b; } } catch(e) { /* offline: Bild fehlt */ } }

@@ -1,10 +1,11 @@
 /* Beispielbetrieb: eine erfundene Schreinerei mit rund zwei Jahren Geschichte. Namen, Adressen und Zahlen sind frei erfunden.
    Alle Daten liegen relativ zu heute, damit Termine, Fristen und Auswertungen immer aktuell wirken. */
-import {S, SAMMLUNGEN, E} from './daten.js';
+import {S, SAMMLUNGEN, E, zustand} from './daten.js';
 import {heute, plus, montag, vonIso, r2, r5, summe, nach, tageZw, kopie, neueId} from './kern.js';
 import {STANDARD} from './standard.js';
 import * as R from './rechnen.js';
 import {referenz} from './pdf.js';
+import * as B from './buchhaltung.js';
 
 export function beispiel(){
   for (const s of SAMMLUNGEN) S[s] = {};
@@ -85,7 +86,8 @@ export function beispiel(){
 
   // ---------- Belege ----------
   const docs = [], beleg = (artB, a, tag, o, wer) => { const id = PRE.belege + (zn.belege = (zn.belege || 0) + 1), z = zeitAm(tag, '10:20'), x = Object.assign(R.neuerBeleg(artB, a, {nr: 'x'}), {id, datum: tag, erstellt: z, zeit: z, von: wer || a.pl}, o); S.belege[id] = x; docs.push(x); return x; };
-  const zeile = (k, menge, o = {}) => { const v = V[k]; return R.zeileNeu({id: 'y' + (zn.y = (zn.y || 0) + 1), text: v.name, beschrieb: v.beschrieb, menge, einheit: v.einheit, preis: v.preis, mwst: 'n', kalk: kopie(v.kalk), ...o}); };
+  // Pauschalen stehen immer mit Menge 1, der Aufwand steckt im Preis
+  const zeile = (k, menge, o = {}) => { const v = V[k], psch = v.einheit === 'pauschal', kalk = kopie(v.kalk); if (psch) for (const x of kalk.arbeit) x.std = r2(x.std * menge); return R.zeileNeu({id: 'y' + (zn.y = (zn.y || 0) + 1), text: v.name, beschrieb: v.beschrieb, menge: psch ? 1 : menge, einheit: v.einheit, preis: psch ? r5(v.preis * menge) : v.preis, mwst: 'n', kalk, ...o}); };
   const fest = (b, tag) => { b.fest = zeitAm(tag, '10:30'); b.stand = 'fest'; b.datum = tag; b.faellig = plus(tag, b.frist); b.empf = kopie(S.kontakte[b.kunde]); const eb = (b.empf.ebill || {}).an; b.versand = [{zeit: b.fest, weg: eb ? 'ebill' : 'mail', an: eb ? 'ebill@netzwerkpartner.example' : b.empf.mail, von: b.von}]; if (eb) b.ebill = {stand: tageZw(tag, H) > 6 ? 'angenommen' : 'uebergeben', zeit: b.fest}; return b; };
   const zahle = (b, tag) => { if (tag >= H) return false; b.zahlungen = [{id: 'c' + (zn.c = (zn.c || 0) + 1), datum: werktag(tag), betrag: R.belegSummen(b).total, art: 'bank', text: ''}]; return true; };
   const verspaetung = {}; const zahltag = b => { const v = verspaetung[b.kunde] ??= aus([-6, -3, 0, 1, 2, 4, 6, 9, 16]); return plus(b.faellig, v + ri(-2, 3)); };
@@ -234,5 +236,7 @@ export function beispiel(){
   neu('dateien', {id: 'g4d', name: 'Grundriss Küche Typ 1.pdf', typ: 'application/pdf', groesse: 7747, art: 'plan', auftrag: 'a4', quelle: 'beispiel/plan-kueche.pdf', oben: true}, wv(7), 'p2', '09:05');
   const cb = (schwere, regel, titel, teil, befund) => ({schwere, regel, titel, teil, befund}), cz = ['FEHLER', 'HOEHE', 'Topfbohrung sitzt auf unterschiedlicher Höhe'], cr = ['PRUEFEN', 'RAND', 'Bohrung nahe an der Kante'];
   neu('modelle', {id: 'g5', typ: 'cnc', auftrag: 'a2', stand: 'bereit', dateien: 43, fertigAm: zeitAm(wv(3), '10:12'), bericht: '', befunde: [cb(...cz, '04_003_Drehtüre_3', 'Topfbohrung oben auf 98 mm, bei den anderen fünf Türen auf 100 mm.'), cb('FEHLER', 'NUT', 'Nut für die Rückwand zu schmal', '03_002_Seite_links', 'Nutbreite 7.5 mm, die Rückwand ist 8 mm dick.'), ...['02_013', '02_017', '02_021'].map((n, i) => cb(...cr, `${n}_Innenschublade_${i + 1}_Seite_rechts`, 'Abstand zur Kante 6 mm, üblich sind mindestens 8 mm.')), cb('PRUEFEN', 'KANTE', 'Sichtbare Kante ohne Belag', '05_002_Sockelblende', 'Unterkante ohne Kantenbelag. Liegt sie auf dem Boden auf, ist das in Ordnung.'), cb('HINWEIS', 'NAME', 'Teil ohne Programm', 'Kleiderstange', 'Drei Teile der Stückliste haben kein Programm (Zukaufteil).')]}, wv(3), 'p3', '10:10');
+  // ---------- MWST: was fällig war, ist eingereicht ----------
+  zustand.rev++; const ab = {}; for (let k = B.periodeVon(H), i = 0; i < 6; i++) { k = B.periodeVon(plus(B.periode(k).von, -1)); const p = B.periode(k); if (p.faellig > H) continue; const r = B.abrechnung(k); if (r.vorgaenge.length) ab[k] = {am: zeitAm(werktag(plus(p.bis, 41)), '10:20'), von: 'p4', werte: B.werteVon(r)}; } einst('mwstperioden', ab); zustand.rev++;
   return Object.fromEntries(SAMMLUNGEN.map(s => [s, S[s]]));
 }

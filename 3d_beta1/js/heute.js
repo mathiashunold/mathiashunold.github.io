@@ -1,8 +1,8 @@
 /* Startseite: was jetzt zu tun ist und was heute läuft. Für die Werkstatt zuerst die Uhr und der eigene Tag. */
 import {$, esc, heute, plus, vonIso, WT, MON, datKurz, std, nach, mz, ls, relativ, montag, summe} from './kern.js';
-import {S, E, alle, zustand, altBekannt, altSuchen} from './daten.js';
-import {zeichen, knopf, verweis, stand, leer, kopf, abschnitt, seite, aktionen, recht, ICH, ZUTUN, AKTE, zeichne, kname} from './ui.js';
-import {einsaetze, abwesenheit, personen, kapazitaet} from './rechnen.js';
+import {S, E, alle, zustand, speichere, altBekannt, altSuchen} from './daten.js';
+import {zeichen, knopf, verweis, stand, leer, kopf, abschnitt, seite, aktionen, recht, ICH, ZUTUN, AKTE, zeichne, kname, frage, meldung} from './ui.js';
+import {einsaetze, abwesenheit, personen, kapazitaet, doppelteNummern, neueNr, BELEGART} from './rechnen.js';
 import {pname, link, auftragZiel, adresse, kartenLink} from './teile.js';
 import {zeile as aufgabenZeile} from './aufgaben.js';
 import {uhrHtml} from './zeit.js';
@@ -33,7 +33,11 @@ function ersteSchritte(){
   if (zustand.modus !== 'firma' || recht('einstellungen') < 2 || ls.get('schritte') === 'weg') return ''; if (altBekannt() == null) altSuchen().then(x => x && zeichne({still: true})); const f = E('firma'), k = E('konto'), l = [altBekannt() && ['Daten aus dem bisherigen System übernehmen', alle('auftraege').some(a => /^alt-/.test(a.id)), '#/einstellungen/daten'], ['Adresse und Logo', !!(f.strasse && f.plz && f.ort), '#/einstellungen/firma'], ['Bankverbindung für Rechnungen', !!(k.iban || k.qriban), '#/einstellungen/konto'], ['Team erfassen', alle('team').length > 1, '#/einstellungen/team'], ['Stundenansätze prüfen', !!S.einstellungen.arbeit, '#/einstellungen/arbeit'], ['Ziele und Fixkosten', !!E('ziele').umsatz, '#/einstellungen/ziele'], ['Ersten Auftrag anlegen', alle('auftraege').length > 0, '#/auftraege']].filter(Boolean), n = l.filter(x => x[1]).length; if (n === l.length) return '';
   return abschnitt(`Einrichten, ${n} von ${l.length} erledigt`, `<ul class="liste">${l.map(([t, ok, z]) => `<li><span class="hak${ok ? ' an' : ''}">${ok ? zeichen('haken') : ''}</span><a class="t" href="${z}">${t}</a></li>`).join('')}</ul>`, knopf('Ausblenden', 'schritte-weg', {art: 'leise'}));
 }
-aktionen({'schritte-weg'(){ ls.set('schritte', 'weg'); zeichne(); }});
+// Dieselbe Nummer zweimal: Zwei Geräte waren ohne Netz oder haben im selben Augenblick angelegt
+const DOPPELT = {auftraege: ['auftraege', a => a.titel, auftragZiel], belege: ['verkauf', b => `${BELEGART[b.art]} ${b.betreff || ''}`.trim(), b => '#/beleg/' + b.id], bestellungen: ['einkauf', b => `Bestellung ${kname(S.kontakte[b.lieferant])}`, b => '#/bestellung/' + b.id], abnahmen: ['auftraege', x => `Abnahme ${(S.auftraege[x.auftrag] || {}).titel || ''}`.trim(), x => '#/abnahme/' + x.id], artikel: ['einkauf', a => a.name, a => '#/artikel/' + a.id]};
+ZUTUN.push(() => doppelteNummern().filter(({s, x}) => recht(x.typ === 'service' ? 'service' : DOPPELT[s][0]) > 1).map(({s, x, erste}) => { const [, t, ziel] = DOPPELT[s], fest = x.fest || (x.versand || []).length; return Object.assign({prio: 1, z: 'achtung', titel: `Nummer ${x.nr} ist doppelt vergeben`, unter: `${t(erste)}, ${t(x)}`, ziel: ziel(x)}, fest ? {} : {knopf: 'Neue Nummer', tu: 'nummer-neu', d: {s, id: x.id}}); }));
+aktionen({'schritte-weg'(){ ls.set('schritte', 'weg'); zeichne(); },
+  async 'nummer-neu'(el, d){ const x = S[d.s][d.id], e = doppelteNummern().find(y => y.x === x); if (!e) return; const nr = d.s === 'belege' ? neueNr.beleg(x.art) : neueNr[e.art](); if (await frage('Neue Nummer vergeben', `«${DOPPELT[d.s][1](x)}» bekommt statt ${x.nr} die Nummer ${nr}.`, 'Übernehmen')) { speichere(d.s, Object.assign({}, x, {nr}), `Nummer ${x.nr} war doppelt, neu ${nr}`); meldung(`Neue Nummer: ${nr}`); } }});
 seite('heute', {zahl: () => zuTun().filter(x => x.prio === 1).length, zeige(){
   const d = vonIso(heute()), p = ICH(), titel = `${WTAG[d.getDay()]}, ${d.getDate()}. ${MON[d.getMonth()]}`, arbeitet = p.planbar && recht('zeit') > 0, leitend = recht('planung') > 1 || recht('zeit') > 1;
   if (!leitend) return kopf(titel) + mitteilung() + (arbeitet ? uhrHtml(p.id) : '') + `<div class="zwei"><div>${meinTag()}</div><div>${abschnitt('Zu tun', zuTunHtml(), verweis('Alle Aufgaben', '#/aufgaben'))}</div></div>`;

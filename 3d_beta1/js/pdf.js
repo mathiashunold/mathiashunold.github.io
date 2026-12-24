@@ -168,6 +168,20 @@ export async function spesenPdf(p, monat, l, o = {}){
   return b.fertig(`Spesen ${monat} ${p.name}`);
 }
 
+/** MWST-Abrechnung einer Periode: Ziffern wie im Formular, danach die Belege dahinter. ein = Vermerk «Eingereicht» */
+export async function mwstPdf(p, r, ein){
+  const m = E('mwst'), saldo = m.methode === 'saldo', t = `MWST-Abrechnung ${p.name}`, b = await Blatt.neu({titel: t}), f = b.firma, hell = farbe('#d6dada'), z0 = ein && ein.werte.zeilen || r.zeilen; b.t(L, 22, f.name || '', {g: 10, farbe: b.grau}); b.y = 34; b.t(L, b.y, t, {g: 17, fett: true}); b.y += 5;
+  b.angaben([['Zeitraum', `${dat(p.von)} bis ${dat(p.bis)}`], ['MWST-Nummer', f.uid], ['Zahlbar bis', dat(p.faellig)], ['Methode', saldo ? `Saldosteuersatz ${zahl(m.saldo) || 0} %` : 'Effektiv, mit Vorsteuer'], ['Nach', m.basis === 'vereinnahmt' ? 'Zahlungseingang' : 'Rechnungsdatum'], ['Eingereicht', ein ? dat(ein.am) : 'noch nicht']]);
+  const kopf = sp => { b.y += 6; for (const [x, y, re] of sp) b.t(y, b.y, x, {g: 8.500, farbe: b.grau, r: re}); b.y += 2; b.linie(L, b.y, R, b.y, .8); };
+  kopf([['Ziffer', L], ['Umsatz CHF', 160, 1], ['Steuer CHF', R, 1]]);
+  for (const z of z0) { const fett = !!z.k, zl = b.umbruch(z.t, 90, 10, fett), h = zl.length * 4.800 + 2.400; b.platz(h); if (z.k === 'ztotal') { b.linie(L, b.y, R, b.y, .8); } b.t(L, b.y + 5, z.nr, {fett}); zl.forEach((x, i) => b.t(L + 16, b.y + 5 + i * 4.800, x, {fett})); if (z.u != null) b.t(160, b.y + 5, geld(z.u), {r: true, fett}); if (z.s != null) b.t(R, b.y + 5, geld(z.s), {r: true, fett}); b.y += h; b.linie(L, b.y, R, b.y, .3, hell); }
+  b.y += 5; b.absatz('Zusammengestellt aus den verbuchten Belegen. Eingereicht wird die Abrechnung online im ESTV-Portal. Bezugsteuer, Privatanteile und Subventionen sind nicht enthalten.', {g: 9, farbe: b.grau});
+  const l = r.zeilen.filter(z => z.l.length && z.nr !== '200' || (saldo && z.nr === '200' && z.l.length)); if (!l.length) return b.fertig(t);
+  b.neueSeite(); b.absatz('Belege', {g: 13, fett: true, nach: 0}); const sp = [['Datum', L], ['Beleg', L + 20], ['Name', L + 52], ['Satz', 138, 1], ['Ohne MWST', 166, 1], ['MWST', R, 1]];
+  for (const z of l) { b.platz(26); b.y += 4; b.absatz(`${z.nr ? z.nr + '  ' : ''}${z.t}`, {fett: true, nach: -3}); kopf(sp); for (const e of [...z.l].sort((x, y) => (x.tag + x.nr).localeCompare(y.tag + y.nr))) { const alt = b.s; b.platz(5); if (alt !== b.s) kopf(sp); b.y += 4.600; b.t(L, b.y, dat(e.tag), {g: 9}); b.t(L + 20, b.y, b.umbruch(e.nr, 30, 9)[0], {g: 9}); b.t(L + 52, b.y, b.umbruch([e.wer, e.zusatz].filter(Boolean).join(', '), 58, 9)[0], {g: 9}); b.t(138, b.y, `${zahl(e.satz) || 0} %`, {g: 9, r: true}); b.t(166, b.y, geld(e.netto), {g: 9, r: true}); b.t(R, b.y, geld(e.mwst), {g: 9, r: true}); } b.y += 2; b.linie(L, b.y, R, b.y, .3, hell); b.y += 4.600; b.t(L, b.y, 'Total', {g: 9, fett: true}); b.t(166, b.y, geld(summe(z.l, e => e.netto)), {g: 9, r: true, fett: true}); b.t(R, b.y, geld(summe(z.l, e => e.mwst)), {g: 9, r: true, fett: true}); b.y += 3; }
+  return b.fertig(t);
+}
+
 /** QR-Code als zusammenhängende Balken je Zeile, so entstehen keine feinen Lücken */
 function qrBalken(text, g, balken){ const q = C.qrMatrix(text), z = g / q.n; for (let r = 0; r < q.n; r++) for (let c = 0; c < q.n; c++) if (q.an(c, r)) { let e = c; while (e < q.n && q.an(e, r)) e++; balken(c * z, r * z, (e - c) * z, z + .02); c = e; } }
 

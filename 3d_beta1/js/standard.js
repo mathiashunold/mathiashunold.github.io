@@ -1,6 +1,6 @@
 /* Grundeinstellungen für einen neuen Betrieb. Alles hier ist in «Einstellungen» änderbar. */
 /** Setzt tools/app_schreiben.py beim Veröffentlichen */
-export const FASSUNG = '094d1bb';
+export const FASSUNG = '649e7a2';
 export const STANDARD = {
   app: {name: 'Werkstattbuch', rueckmeldung: '', betreuung: '', ordner: ''},
   mitteilung: {text: '', bis: ''},
@@ -9,7 +9,9 @@ export const STANDARD = {
   konto: {iban: '', qriban: '', bank: '', bic: '', kundennr: ''},
   ebill: {an: false, partner: '', weg: 'mail', ziel: '', teilnehmer: ''},
   nummern: {auftrag: '{JJ}{###}', service: 'SV-{JJ}-{###}', abnahme: 'AP-{JJ}-{###}', offerte: 'OF-{JJ}-{###}', ab: 'AB-{JJ}-{###}', lieferschein: 'LS-{JJ}-{###}', rechnung: 'RE-{JJ}-{###}', gutschrift: 'GU-{JJ}-{###}', bestellung: 'BE-{JJ}-{###}', artikel: 'A-{####}', kontakt: '{####}', start: {}},
-  mwst: {pflichtig: true, standard: 'n', saetze: [{id: 'n', name: 'Normalsatz', satz: 8.1}, {id: 'r', name: 'Reduzierter Satz', satz: 2.6}, {id: 's', name: 'Beherbergung', satz: 3.8}, {id: '0', name: 'Ohne MWST', satz: 0}]},
+  mwst: {pflichtig: true, standard: 'n', methode: 'effektiv', basis: 'vereinbart', periode: 'quartal', saldo: null, saetze: [{id: 'n', name: 'Normalsatz', satz: 8.1}, {id: 'r', name: 'Reduzierter Satz', satz: 2.6}, {id: 's', name: 'Beherbergung', satz: 3.8}, {id: '0', name: 'Ohne MWST', satz: 0}]},
+  mwstperioden: {},
+  konten: {bank: '1020', kasse: '1000', karte: '1025', debitoren: '1100', vorsteuer: '1170', vorsteuer2: '1171', kreditoren: '2000', mwst: '2200', personal: '2210', ertrag: '3000', service: '3400', minderung: '3800'},
   zahlung: {frist: 30, gueltig: 60, skontoProz: 0, skontoTage: 10, runden: true, plan: 'drittel',
     plaene: [{id: 'eine', name: 'Eine Rechnung am Schluss', teile: [{text: 'Rechnung nach Abschluss', proz: 100, wann: 'abschluss'}]},
       {id: 'haelfte', name: 'Hälfte bei Bestellung, Rest am Schluss', teile: [{text: 'Anzahlung bei Auftragserteilung', proz: 50, wann: 'auftrag'}, {text: 'Schlussrechnung', proz: 50, wann: 'abschluss'}]},
