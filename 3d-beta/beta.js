@@ -505,7 +505,7 @@ function karte3d(d){
       <div class="kfuss"><a class="knopf klein" href="${enr}/">3D öffnen</a><button class="knopf klein leer" type="button" data-a="kopieren" data-wert="${esc(link)}">Link kopieren</button>
       ${BETA_SEITE ? `<button class="knopf klein leer" type="button" data-a="csv" data-nr="${esc(d.nr)}">Positionsliste (CSV)</button>
       ${s.token ? `<a class="knopf klein leer" href="${enr}/#kontrolle">Aufmass-Hilfe</a>` : ''}<a class="knopf klein leer" href="${enr}/#ar">AR</a>` : ''}${zuKnopf('3d', d.nr)}</div>`
-    : '<p class="matt">Noch keine 3D-Ansicht. Unten DWG und STK hochladen.</p>'}
+    : '<p class="matt">Noch keine 3D-Ansicht. Unten DWG oder DXF (+ STK) hochladen.</p>'}
     ${ZU_LAEUFT[d.nr] ? `<div class="hilfebox" style="margin:10px 0 0"><span class="cnc-dreh" aria-hidden="true"></span> ${esc(ZU_LAEUFT[d.nr])}</div>` : ''}
     ${d.run ? `<p class="klein" style="margin-top:12px">${d.run.status === 'completed' ? `<span class="bchip fehler">Fehler beim Erzeugen</span> <a href="${esc(d.run.url)}" target="_blank" rel="noopener">Details auf GitHub</a>` : '<span class="bchip pruefen">Wird erzeugt …</span> gestartet ' + esc(W.fmtDate(d.run.start))}</p>` : ''}</div>`;
 }
@@ -540,7 +540,7 @@ function kachelnAufmass(d){
 }
 const kachelRaster = d => `<div class="b-kacheln">${kachel3d(d)}${kachelPlaene(d)}${kachelnAufmass(d)}${ERW.kacheln.map(fn => fn(d)).filter(Boolean).sort((x, y) => (x.reihe || 0) - (y.reihe || 0)).map(kachel).join('')}</div>`;
 // Upload zugeklappt (offen, solange es noch keine 3D-Ansicht gibt)
-const uploadKlapp = d => `<details class="karte abschnitt b-upklapp" data-modul-schreib="3d"${d.job ? '' : ' open'}><summary><h3 style="display:inline">${d.job ? 'Neuen Planstand hochladen' : 'DWG + STK hochladen'}</h3></summary>
+const uploadKlapp = d => `<details class="karte abschnitt b-upklapp" data-modul-schreib="3d"${d.job ? '' : ' open'}><summary><h3 style="display:inline">${d.job ? 'Neuen Planstand hochladen' : 'DWG/DXF + STK hochladen'}</h3></summary>
   <p class="klein matt">Die neue 3D-Ansicht ersetzt die bisherige. Link und QR-Codes bleiben gleich.</p><div id="b-upplatz"></div></details>`;
 function karteAufmass(d){
   const k = t => (d.keys && d.keys[t]) || d.nr, etu = esc(encodeURIComponent(k('tu'))), epa = esc(encodeURIComponent(k('pa')));
@@ -554,7 +554,7 @@ function karteAufmass(d){
     </ul></div>`;
 }
 function karteUpload(d){
-  return `<div class="karte abschnitt" data-modul-schreib="3d"><h3>${d.job ? 'Neuen Planstand hochladen' : 'DWG + STK hochladen'}</h3><p class="klein matt">Die neue 3D-Ansicht ersetzt die bisherige. Link und QR-Codes bleiben gleich.</p><div id="b-upplatz"></div></div>`;
+  return `<div class="karte abschnitt" data-modul-schreib="3d"><h3>${d.job ? 'Neuen Planstand hochladen' : 'DWG/DXF + STK hochladen'}</h3><p class="klein matt">Die neue 3D-Ansicht ersetzt die bisherige. Link und QR-Codes bleiben gleich.</p><div id="b-upplatz"></div></div>`;
 }
 const stepper = (p, aktion, daten) => `<div class="stepper" role="group" aria-label="Phase">${PHASEN.map((x, i) => `<button type="button" class="${i < p ? 'fertig' : i === p ? 'jetzt' : ''}" data-a="${aktion}" ${daten} data-wert="${i}" aria-pressed="${i === p}">
   <span class="n">0${i + 1}</span><span class="t">${x}</span><span class="u">${i < p ? 'erledigt' : i === p ? 'jetzt' : 'offen'}</span></button>`).join('')}</div>`;
@@ -1049,7 +1049,7 @@ const MODULE = [
   {k:'uebersicht', t:'Übersicht', d:'aktuelle Aufträge', stufen:[0,1]},
   {k:'auftraege', t:'Aufträge', d:'Liste, Auftragsseite, Archiv · Bearbeiten: anlegen, archivieren', stufen:[0,1,2]},
   {k:'aufmass', t:'Aufmass', d:'Türe, Raum, Plan · Bearbeiten: erfassen, abschliessen', stufen:[0,1,2]},
-  {k:'3d', t:'3D-Ansicht', d:'Werkstattansicht, Etikett scannen · Bearbeiten: DWG + STK hochladen', stufen:[0,1,2]},
+  {k:'3d', t:'3D-Ansicht', d:'Werkstattansicht, Etikett scannen · Bearbeiten: DWG/DXF + STK hochladen', stufen:[0,1,2]},
   {k:'bearbeitungen', t:'3D: Bearbeitungen', d:'Bohrungen und Nuten beim Antippen eines Teils', stufen:[0,1]},
   {k:'cnc', t:'CNC-Check', d:'Befunde der CNC-Vorabkontrolle · Bearbeiten: prüfen lassen, quittieren', stufen:[0,1,2]},
   {k:'kunde', t:'Kundenlink', d:'3D-Link mit eigenem Passwort (Etappe 2)', stufen:[0,1,2]},
