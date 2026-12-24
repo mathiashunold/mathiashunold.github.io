@@ -126,7 +126,7 @@ function seiteErfassen(){
   const mas = mitarbeiter();
   if (!F.tag) F.tag = heute();
   if (!mas.some(m => m.id === F.ma)) F.ma = mas.length ? mas[0].id : '';
-  $('#b-app').innerHTML = `<div class="bw zt">${kopf()}
+  $('#b-app').innerHTML = `<div class="bw zt">${H.planungReiter('zeit')}${kopf()}
   ${!mas.length ? '<div class="leerhinweis">Noch keine Mitarbeiter. Die Liste kommt aus der Planung (Planung → Mitarbeiter).</div>' : `
   <div class="zwischen" style="gap:10px;flex-wrap:wrap;margin-bottom:14px">
     <label class="feld" style="margin:0;min-width:220px"><span>Person</span><select class="eingabe" data-zt="ma">${mas.map(m => `<option value="${esc(m.id)}" ${m.id === F.ma ? 'selected' : ''}>${esc(m.name)}${laeuftVon(m.id) ? ' ⏱' : ''}</option>`).join('')}</select></label>
@@ -151,7 +151,7 @@ function seiteUebersicht(){
   const mas = mitarbeiter(), alle7 = [0, 1, 2, 3, 4, 5, 6].map(i => plusTage(F.woche, i));
   const tage = alle7.filter(t => ![0, 6].includes(ddate(t).getDay()) || eintraege().some(e => e.tag === t));   // Sa/So nur mit Einträgen
   const proAuftrag = {}; for (const e of eintraege().filter(e => e.tag >= F.woche && e.tag <= alle7[6])) { const k = e.nr || ''; (proAuftrag[k] = proAuftrag[k] || {avor:0, prod:0, mont:0, intern:0})[e.art in ARTEN ? e.art : 'prod'] += zahl(e.std); }
-  $('#b-app').innerHTML = `<div class="bw zt">${kopf()}
+  $('#b-app').innerHTML = `<div class="bw zt">${H.planungReiter('zeit')}${kopf()}
   <div class="zeile" style="margin-bottom:14px"><button class="knopf klein leer" type="button" data-a="zt-woche" data-n="-7">‹</button><button class="knopf klein leer" type="button" data-a="zt-woche" data-n="0">Diese Woche</button><button class="knopf klein leer" type="button" data-a="zt-woche" data-n="7">›</button>
     <b style="margin-left:6px">Woche ab ${esc(tagText(F.woche))}</b></div>
   <div class="karte"><h3 style="margin-top:0">Stunden je Person</h3><div class="tw"><table class="tabelle"><thead><tr><th>Person</th>${tage.map(t => `<th class="re">${esc(tagText(t).slice(0, 9))}</th>`).join('')}<th class="re">Woche</th><th class="re">Pensum</th></tr></thead><tbody>

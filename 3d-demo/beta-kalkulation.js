@@ -490,6 +490,7 @@ B.erweitern({
   nav:[['kalkulation', 'Kalkulation', 'zeit']],
   laden:[laden],
   kacheln:[kachelKalk],
+  daten:{kalkulationen:() => kalks().map(({id, nr, titel, kunde, auftrag, status}) => ({id, nr, titel, kunde, auftrag, status}))},   // für die Suche
   aktionen:{
     async 'kk-neu'(el){
       if (!darf()) return;

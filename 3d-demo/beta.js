@@ -32,7 +32,7 @@ const DEMO = /\/3d-demo\//.test(location.pathname);       // Demo …/3d-demo/ (
 const DBRANCH = DEMO ? 'demo-kontrolle' : 'kontrolle', ZW = p => (DEMO ? 'demo-' : '') + p;
 const BETA_SEITE = DEMO || /\/3d-beta\//.test(location.pathname);   // separate Testumgebung …/3d-beta/ (Branch «beta»)
 // Erweiterungsmodule (beta-raum.js, beta-cnc.js) melden Seiten, Aktionen, Formulare, Navigation und Karten der Auftragsseite an
-const MODULDATEIEN = ['beta-raum.js', 'beta-cnc.js', 'beta-aufgaben.js', 'beta-planung.js', 'beta-kunde.js', 'beta-kalkulation.js', 'beta-zeit.js', 'beta-adressen.js'];
+const MODULDATEIEN = ['beta-raum.js', 'beta-cnc.js', 'beta-aufgaben.js', 'beta-planung.js', 'beta-kunde.js', 'beta-kalkulation.js', 'beta-zeit.js', 'beta-adressen.js', 'beta-suche.js'];
 const ERW = {seiten:{}, aktionen:{}, formulare:{}, eingaben:[], aenderungen:[], nav:[], auftragKarten:[], kacheln:[], auftragSeite:[], aufmassZeilen:[], chips:[], laden:[], inhalt:[], hat:{}, daten:{}};
 function toast(t){ const el = $('#b-toast'); if (!el) return; el.textContent = t; el.classList.add('an'); clearTimeout(toast.z); toast.z = setTimeout(() => el.classList.remove('an'), 3500); }
 function modal(html){ const m = $('#b-modal'); m.innerHTML = '<div class="modal-box">' + html + '</div>'; m.classList.add('offen'); const f = $('input:not([type=radio]):not([type=checkbox]):not([type=file]),textarea,select', m); if (f) f.focus(); }
@@ -239,6 +239,7 @@ function aufbauen(){
     <a class="logo" href="#/" aria-label="Zur Übersicht"><img id="b-logo" alt="Firmenlogo">${BETA_SEITE ? `<span class="marke">${DEMO ? 'DEMO' : 'BETA'}</span>` : ''}</a>
     <nav id="b-nav" aria-label="Hauptnavigation"></nav>
     <div class="rechts">
+      <button class="such-knopf" id="b-suche" type="button" data-a="suche-auf" aria-label="Alles durchsuchen" title="Alles durchsuchen (Ctrl+K)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg><span>Suchen</span></button>
       <button class="icon-knopf" id="b-thema" type="button" data-a="thema" aria-label="Helle oder dunkle Ansicht">☾</button>
       <span class="klein matt" id="b-wer"></span><button class="textknopf" id="b-abmelden" type="button" data-a="abmelden">Abmelden</button>
       <button class="icon-knopf" id="b-burger" type="button" data-a="menu" aria-label="Menü">☰</button>
@@ -254,7 +255,8 @@ function aufbauen(){
   root.addEventListener('submit', absenden);
   root.addEventListener('input', eingabe);
   root.addEventListener('change', aenderung);
-  root.addEventListener('keydown', ev => { if (ev.key === 'Escape' && modalOffen()) modalZu(); });
+  root.addEventListener('keydown', ev => { if (ev.key !== 'Escape') return; if (modalOffen()) modalZu(); else navMehrZu(); });
+  document.addEventListener('click', ev => { if (!ev.target.closest || !ev.target.closest('.nav-mehr')) navMehrZu(); });
 }
 function navListe(){
   // Modul-Einträge nach ihrem Vorgänger einfügen; Reihenfolge des Ladens egal (z. B. Planung nach Aufgaben)
@@ -268,7 +270,24 @@ function navListe(){
 function navZeichnen(name){
   const offen = alleTickets().filter(t => AKTIV.includes(t.status)).length;
   const zahl = (r, f) => { const z = r === 'tickets' ? offen : f ? (() => { try { return f(); } catch(e){ return 0; } })() : 0; return z ? `<span class="zahl">${z}</span>` : ''; };
-  $('#b-nav').innerHTML = navListe().map(([r, t, f]) => `<a href="#/${r}" class="${r === name || r.split('/')[0] === name || (name === 'auftrag' && r === 'auftraege') ? 'an' : ''}">${typeof t === 'function' ? t() : t}${zahl(r, f)}</a>`).join('') + '<a href="#/" class="nur-menue" data-a="abmelden">Abmelden</a>';
+  const l = navListe(), bund = gebuendelt(), istAn = r => r === name || r.split('/')[0] === name || (name === 'auftrag' && r === 'auftraege') || (zeitReiter() && r === 'planung' && name === 'zeit');
+  const a = ([r, t, f], kl) => `<a href="#/${r}" class="${istAn(r) ? 'an' : ''}${kl || ''}">${typeof t === 'function' ? t() : t}${zahl(r, f)}</a>`;
+  const rest = bund ? l.filter(([r]) => NAV_MEHR.includes(r)) : [], haupt = l.filter(e => !rest.includes(e));
+  const offenZahl = rest.some(([r]) => r === 'tickets') ? zahl('tickets') : '';
+  $('#b-nav').innerHTML = haupt.map(e => a(e, zeitReiter() && e[0] === 'zeit' ? ' nur-schmal' : '')).join('')
+    + (rest.length ? `<div class="nav-mehr"><button type="button" data-a="nav-mehr" aria-expanded="false" aria-controls="b-nav-mehr" class="${rest.some(([r]) => istAn(r)) ? 'an' : ''}">Mehr${offenZahl} <span aria-hidden="true">▾</span></button><div id="b-nav-mehr">${rest.map(e => a(e)).join('')}</div></div>` : '')
+    + '<a href="#/" class="nur-menue" data-a="abmelden">Abmelden</a>';
+}
+// Menü bündeln (24.12., Wunsch Mathias): ab 7 Einträgen Übersicht · Aufträge · Aufgaben · Planung (mit Reiter Zeit) · Mehr; Werkstatt mit wenigen Einträgen bleibt flach.
+const NAV_MEHR = ['kalkulation', 'adressen', 'tickets', 'verwaltung', 'verwaltung/geraet'];
+const gebuendelt = () => navListe().length > 6;
+const zeitReiter = () => gebuendelt() && recht('planung') >= 2;   // Werkstatt stempelt täglich → «Zeit» bleibt direkt im Menü
+const navMehrZu = () => { const b = $('#b-nav .nav-mehr button'); if (b) { b.setAttribute('aria-expanded', 'false'); b.parentNode.classList.remove('offen'); } };
+// Reiter Planung | Zeit oben auf beiden Seiten, solange «Zeit» nicht selbst im Menü steht
+function planungReiter(name){
+  const l = navListe(), z = l.find(e => e[0] === 'zeit'), p = l.find(e => e[0] === 'planung'); if (!zeitReiter() || !z || !p) return '';
+  let n = 0; try { n = z[2] ? z[2]() : 0; } catch(e){}
+  return `<nav class="b-reiter" aria-label="Planung und Zeit"><a href="#/planung" class="${name === 'planung' ? 'an' : ''}">Einplanen</a><a href="#/zeit" class="${name === 'zeit' ? 'an' : ''}">Zeiterfassung${n ? ` <span class="sehrklein">(${n} läuft)</span>` : ''}</a></nav>`;
 }
 function aktuell(){
   const h = location.hash;
@@ -518,29 +537,36 @@ function kachel(k){
 }
 function kachel3d(d){
   const j = d.job, enr = esc(encodeURIComponent(d.nr));
-  return kachel({titel:'3D-Ansicht', modul:'3d', mehr:() => karte3d(d),
+  return ({titel:'3D-Ansicht', modul:'3d', mehr:() => karte3d(d),
     status: d.run && d.run.status !== 'completed' ? '<span class="bchip pruefen">Wird erzeugt …</span>' : d.run ? '<span class="bchip fehler">Fehler beim Erzeugen</span>'
       : j ? `Planstand ${esc(j.stand || '–')}<br><span class="matt">${esc(j.teile ?? '?')} Teile</span>` : '<span class="matt">Noch keine 3D-Ansicht</span>',
     knopf: j ? `<a class="knopf klein" href="${enr}/">3D öffnen</a>` : `<button class="knopf klein leer" type="button" data-a="zum-upload">Hochladen</button>`});
 }
 function kachelPlaene(d){
   const key = d.nr, pl = PLAENE[key], n = pl && pl.liste ? pl.liste.length : null;
-  return kachel({titel:'Pläne', modul:'3d', attr:` data-kachel-plaene="${esc(key)}"`, mehr: n ? () => kartePlaene({nr:key}) : null,
+  return ({titel:'Pläne', modul:'3d', attr:` data-kachel-plaene="${esc(key)}"`, mehr: n ? () => kartePlaene({nr:key}) : null,
     status: !pl || pl.laedt ? '<span class="matt">wird geladen …</span>' : pl.fehler ? '<span class="t-fehler">nicht geladen</span>' : n ? esc(mz(n, 'Plan', 'Pläne')) : '<span class="matt">Noch keine Pläne</span>',
     knopf:`<label class="knopf klein leer">+ PDF<input type="file" accept="application/pdf,.pdf" multiple hidden data-plan-datei="${esc(key)}"></label>`});
 }
 function kachelnAufmass(d){
   const k = t => (d.keys && d.keys[t]) || d.nr, etu = esc(encodeURIComponent(k('tu'))), epa = esc(encodeURIComponent(k('pa')));
-  return kachel({titel:'Türaufmass', modul:'aufmass', mehr: d.tu && zuKnopf('tu', k('tu')) ? () => `<h3>Türaufmass</h3><div class="kfuss">${zuKnopf('tu', k('tu'))}</div>` : null,
+  return [{titel:'Türaufmass', modul:'aufmass', mehr: d.tu && zuKnopf('tu', k('tu')) ? () => `<h3>Türaufmass</h3><div class="kfuss">${zuKnopf('tu', k('tu'))}</div>` : null,
       status: d.tu ? esc(mz(d.tu.anzahl, 'Türe', 'Türen')) + ' erfasst' : '<span class="matt">noch nicht begonnen</span>',
-      knopf:`<a class="knopf klein ${d.tu ? '' : 'leer'}" href="tueren.html?nr=${etu}&amp;titel=${esc(encodeURIComponent(d.titel || ''))}&amp;kunde=${esc(encodeURIComponent(d.kunde || ''))}">${d.tu ? 'Öffnen' : 'Beginnen'}</a>`})
-    + kachel({titel:'Planaufmass', modul:'aufmass', mehr: d.pa && zuKnopf('pa', k('pa')) ? () => `<h3>Planaufmass</h3><div class="kfuss">${zuKnopf('pa', k('pa'))}</div>` : null,
+      knopf:`<a class="knopf klein ${d.tu ? '' : 'leer'}" href="tueren.html?nr=${etu}&amp;titel=${esc(encodeURIComponent(d.titel || ''))}&amp;kunde=${esc(encodeURIComponent(d.kunde || ''))}">${d.tu ? 'Öffnen' : 'Beginnen'}</a>`},
+    {titel:'Planaufmass', modul:'aufmass', mehr: d.pa && zuKnopf('pa', k('pa')) ? () => `<h3>Planaufmass</h3><div class="kfuss">${zuKnopf('pa', k('pa'))}</div>` : null,
       status: d.pa ? (d.pa.fertig != null ? `${esc(d.pa.fertig)} von ${esc(mz(d.pa.blaetter, 'Blatt', 'Blättern'))} abgeschlossen` : esc(mz(d.pa.blaetter, 'Blatt', 'Blätter'))) : '<span class="matt">noch nicht begonnen</span>',
-      knopf:`<a class="knopf klein ${d.pa ? '' : 'leer'}" href="planaufmass.html?nr=${epa}&amp;titel=${esc(encodeURIComponent(d.titel || ''))}">${d.pa ? 'Öffnen' : 'Beginnen'}</a>`});
+      knopf:`<a class="knopf klein ${d.pa ? '' : 'leer'}" href="planaufmass.html?nr=${epa}&amp;titel=${esc(encodeURIComponent(d.titel || ''))}">${d.pa ? 'Öffnen' : 'Beginnen'}</a>`}];
 }
-const kachelRaster = d => `<div class="b-kacheln">${kachel3d(d)}${kachelPlaene(d)}${kachelnAufmass(d)}${ERW.kacheln.map(fn => fn(d)).filter(Boolean).sort((x, y) => (x.reihe || 0) - (y.reihe || 0)).map(kachel).join('')}</div>`;
+// Nach Phase (24.12., Wunsch Mathias «weniger auf einmal»): oben als Kachel, was in der Phase zählt, der Rest einzeilig unter «Weitere». 3D immer oben, sobald es eine gibt.
+const PHASE_KACHELN = [['Pläne', 'Planaufmass', 'Türaufmass', 'Raumaufmass', 'Kalkulation'], ['3D-Ansicht', 'CNC-Check', 'Zeit'], ['3D-Ansicht', 'Planung', 'Kontakte'], ['Kalkulation', 'Zeit', 'Kontakte'], ['3D-Ansicht', 'Pläne']];
+function kachelRaster(d, ph){
+  const l = [kachel3d(d), kachelPlaene(d), ...kachelnAufmass(d), ...ERW.kacheln.map(fn => fn(d)).filter(Boolean).sort((x, y) => (x.reihe || 0) - (y.reihe || 0))];
+  const zuerst = ((d.job || d.run) && !PHASE_KACHELN[ph].includes('3D-Ansicht') ? ['3D-Ansicht'] : []).concat(PHASE_KACHELN[ph]);
+  const oben = zuerst.map(t => l.find(k => k.titel === t)).filter(Boolean), rest = l.filter(k => !oben.includes(k));
+  return `<div class="b-kacheln">${oben.map(kachel).join('')}</div>${rest.length ? `<section class="b-weitere" aria-label="Weitere Bereiche"><h4>Weitere</h4><div class="b-weitere-liste">${rest.map(kachel).join('')}</div></section>` : ''}`;
+}
 // Upload zugeklappt (offen, solange es noch keine 3D-Ansicht gibt)
-const uploadKlapp = d => `<details class="karte abschnitt b-upklapp" data-modul-schreib="3d"${d.job ? '' : ' open'}><summary><h3 style="display:inline">${d.job ? 'Neuen Planstand hochladen' : 'DWG/DXF + STK hochladen'}</h3></summary>
+const uploadKlapp = (d, ph) => `<details class="karte abschnitt b-upklapp" data-modul-schreib="3d"${d.job || ph > PRODUKTION ? '' : ' open'}><summary><h3 style="display:inline">${d.job ? 'Neuen Planstand hochladen' : 'DWG/DXF + STK hochladen'}</h3></summary>
   <p class="klein matt">Die neue 3D-Ansicht ersetzt die bisherige. Link und QR-Codes bleiben gleich.</p><div id="b-upplatz"></div></details>`;
 function karteAufmass(d){
   const k = t => (d.keys && d.keys[t]) || d.nr, etu = esc(encodeURIComponent(k('tu'))), epa = esc(encodeURIComponent(k('pa')));
@@ -583,15 +609,16 @@ function seiteAuftrag(args){
   ${stepper(p, 'phase', `data-nr="${esc(nr)}"`)}
   ${mitPos ? '<p class="klein matt" style="margin:-8px 0 16px">Phase des Auftrags = die am wenigsten weite Position. Antippen setzt alle Positionen; «Abgeschlossen» archiviert den Auftrag.</p>' : ''}
   <div class="raster r2 b-oben">${ERW.auftragSeite.map(fn => fn(a)).join('')}${karteFotos(nr)}</div>
-  <div class="karte abschnitt" style="margin-top:0"><div class="zwischen"><h3 style="margin:0">Positionen</h3><button class="knopf klein" type="button" data-a="pos-neu" data-nr="${esc(nr)}">+ Position</button></div>
-    ${mitPos || eigen ? `<div class="tw" style="margin-top:12px"><table class="tabelle mkarten"><thead><tr><th>Pos.</th><th>Bezeichnung</th><th>Phase</th><th>Inhalt</th><th></th></tr></thead><tbody>
+  ${mitPos ? '' : kachelRaster(a, p)}
+  ${mitPos || eigen ? `<div class="karte abschnitt" style="margin-top:0"><div class="zwischen"><h3 style="margin:0">Positionen</h3><button class="knopf klein" type="button" data-a="pos-neu" data-nr="${esc(nr)}">+ Position</button></div>
+    <div class="tw" style="margin-top:12px"><table class="tabelle mkarten"><thead><tr><th>Pos.</th><th>Bezeichnung</th><th>Phase</th><th>Inhalt</th><th></th></tr></thead><tbody>
       ${pos.map(q => `<tr class="klickbar" data-href="#/auftrag/${enr}/${esc(encodeURIComponent(q.id))}"><td class="tnr">${esc(q.nr)}</td>
         <td class="m-haupt"><span style="color:var(--b-stark)">${esc(q.titel || 'Position ' + q.nr)}</span>${q.verwaist ? '<div class="sehrklein t-pruefen">noch ohne Angaben – antippen und speichern</div>' : ''}</td>
         <td>${phasenHtml(posPhase(q))}<div class="sehrklein matt">${PHASEN[posPhase(q)]}</div></td><td><div class="zeile">${posChips(q)}</div></td><td class="re matt">→</td></tr>`).join('')}
       ${eigen ? `<tr class="klickbar" data-href="#/auftrag/${enr}/_"><td class="tnr">–</td><td class="m-haupt"><span style="color:var(--b-stark)">Ohne Position</span><div class="sehrklein matt">${(a.frei || []).length ? `<span class="t-pruefen">${esc(mz(a.frei.length, 'Inhalt', 'Inhalte'))} noch keiner Position zugeordnet</span>` : 'direkt beim Auftrag abgelegt – antippen zum Zuordnen'}</div></td><td></td><td><div class="zeile">${hatInhalt(a.ohne) ? posChips({daten:a.ohne}) : ''}</div></td><td class="re matt">→</td></tr>` : ''}
-    </tbody></table></div>`
-    : '<p class="klein matt" style="margin-top:10px">Mehrere Möbel oder Räume in diesem Auftrag? Je Position eigene 3D-Ansicht, Pläne, CNC-Check, Aufmass und Phase. Ohne Positionen gilt alles unten für den ganzen Auftrag.</p>'}</div>
-  ${mitPos ? '' : kachelRaster(a) + ERW.auftragKarten.map(fn => fn(a)).join('')}
+    </tbody></table></div></div>`
+    : `<div class="b-poszeile"><span class="klein matt">Mehrere Möbel oder Räume? Jede Position hat eigene 3D-Ansicht, Pläne, Aufmass und Phase.</span><button class="knopf klein leer" type="button" data-a="pos-neu" data-nr="${esc(nr)}">+ Position</button></div>`}
+  ${mitPos ? '' : ERW.auftragKarten.map(fn => fn(a)).join('')}
   <details class="karte abschnitt b-angaben"><summary><h3 style="display:inline">Angaben</h3> <span class="klein matt">Objekt, Kunde, Projektleitung, Montagetermin</span></summary>
       <form data-form="angaben" data-nr="${esc(nr)}" style="margin-top:12px"><div class="raster r2">
         <label class="feld"><span>Objekt</span><input name="titel" value="${esc(a.titel)}"></label>
@@ -600,7 +627,7 @@ function seiteAuftrag(args){
         <label class="feld"><span>Montage-Start</span><input type="date" name="mt" value="${esc(montage(a))}"></label></div>
         <div class="kfuss"><button class="knopf klein" type="submit">Speichern</button></div>
       </form>${personenListe()}</details>
-  ${mitPos ? '' : uploadKlapp(a)}
+  ${mitPos ? '' : uploadKlapp(a, p)}
   </div>`;
   fotosZeichnen(nr); fotosLaden(nr);
   if (!mitPos) { W.uploadEinbetten($('#b-upplatz'), nr, a.titel, a.kunde); plaeneLaden(nr); }
@@ -665,13 +692,13 @@ function seitePosition(a, pid){
     `<a href="#/auftraege">Aufträge</a> / <a href="#/auftrag/${enr}">${esc(nr)}</a> / ${ohne ? 'ohne Position' : 'Pos. ' + esc(q.nr)}`,
     `<span>${esc(a.titel || '')}</span>${a.kunde ? `<span>${esc(a.kunde)}</span>` : ''}${ohne ? '' : `<span class="matt">Schlüssel ${esc(q.key)}</span>`}`)}
   ${ohne ? '' : stepper(pp, 'pos-phase', `data-nr="${esc(nr)}" data-id="${esc(q.id)}"`)}
-  ${kachelRaster(d)}
+  ${kachelRaster(d, pp)}
   ${ERW.auftragKarten.map(fn => fn(d)).join('') ? `<div class="raster r2">${ERW.auftragKarten.map(fn => fn(d)).join('')}</div>` : ''}
   ${ohne && (a.frei || []).length ? `<div class="karte abschnitt"><h3>Noch keiner Position zugeordnet</h3>
     <p class="klein matt">Inhalte von gelöschten Positionen oder von Uploads unter einer anderen Nummer. «Zuordnen…» hängt sie einer Position an.</p>
     <ul class="liste-einfach">${a.frei.map(f => `<li><span style="flex:1"><b>${esc(ARTEN[f.typ])}</b><br><span class="klein matt">Schlüssel ${esc(f.key)}</span></span>
       ${f.typ === '3d' ? `<a class="knopf klein leer" href="${esc(encodeURIComponent(f.key))}/">Ansehen</a>` : ''}${zuKnopf(f.typ, f.key, '', true)}</li>`).join('')}</ul></div>` : ''}
-  ${uploadKlapp(d)}
+  ${uploadKlapp(d, pp)}
   ${ohne ? '' : `<p class="klein" style="margin-top:18px"><button class="textknopf" type="button" data-a="pos-weg" data-nr="${esc(nr)}" data-id="${esc(q.id)}">Position löschen</button></p>`}
   </div>`;
   W.uploadEinbetten($('#b-upplatz'), q.key, ohne ? a.titel : posTitel(a, q), a.kunde);
@@ -758,7 +785,7 @@ async function plaeneLaden(key, neu){
     else PLAENE[key] = {liste:JSON.parse(new TextDecoder().decode(await entschluesselnBytes(await r.json(), W.S().ansichtPw)))};
   } catch(e){ PLAENE[key] = {liste:[], fehler:e.message}; }
   const el = document.querySelector(`[data-plaene="${CSS.escape(key)}"]`); if (el) el.outerHTML = kartePlaene({nr:key});
-  const kp = document.querySelector(`[data-kachel-plaene="${CSS.escape(key)}"]`); if (kp) kp.outerHTML = kachelPlaene({nr:key});
+  const kp = document.querySelector(`[data-kachel-plaene="${CSS.escape(key)}"]`); if (kp) kp.outerHTML = kachel(kachelPlaene({nr:key}));
   return PLAENE[key];
 }
 const groesse = n => n > 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
@@ -1880,6 +1907,7 @@ const AKTION = {
   thema(){ THEMA = THEMA === 'hell' ? 'dunkel' : 'hell'; ls.set('beta-thema', THEMA); firmaAnwenden(); },
   async abmelden(){ if (syncTimer || ls.get('beta-sync-offen')) { toast('Änderungen werden veröffentlicht …'); await syncJetzt(); } W.abmelden(); },
   menu(){ $('#b-nav').classList.toggle('offen'); },
+  'nav-mehr'(el){ const an = el.getAttribute('aria-expanded') !== 'true'; el.setAttribute('aria-expanded', String(an)); el.parentNode.classList.toggle('offen', an); },
   zu(){ modalZu(); },
   scannen(){ W.scannen(); },
   'benutzer-neu'(){ benutzerFenster(''); },
@@ -2168,7 +2196,9 @@ window.BETA = {
   erweitern(e){ for (const k of Object.keys(e)) { if (Array.isArray(ERW[k])) ERW[k].push(...[].concat(e[k])); else Object.assign(ERW[k], e[k]); } },
   h: {$, $$, esc, ls, mz, zuKnopf:(t, k) => zuKnopf(t, k), toast, modal, modalZu, modalOffen, plFeld:w => plFeld(w), nachFenster:() => { nachModal = true; }, kurz, jetztIso, neueId, PFEIL, W:() => W, repoBereit, render:() => render(false), aktuell, auftrag, auftraege, seitenkopf,
     kontrolleSchreiben, dateiSchreiben, fotoUrl, bildVerkleinern, keinRepoHinweis, personenListe, firma:() => FIRMA, logoVon, BETA_SEITE, DEMO, ticketFormular,
-    recht, ich:ICH, personen, plName, istAdmin, posTitel, phase, pl, PHASEN, montage, betaSync:() => betaSync(), ausloesen:(b, p, t) => ausloesen(b, p, t), daten:k => ERW.daten[k]},
+    recht, ich:ICH, personen, plName, istAdmin, posTitel, phase, pl, PHASEN, montage, sichtbar:l => sichtbar(l), tickets:() => ticketsSehen() ? alleTickets() : [], aktion:k => AKTION[k] || ERW.aktionen[k], planungReiter:n => planungReiter(n),
+    seitenliste:() => navListe().map(([r, t]) => [r, typeof t === 'function' ? t() : t]).concat(recht('verwaltung') >= 1 ? V_REITER.map(([k, t]) => ['verwaltung/' + k, t]) : []),
+    betaSync:() => betaSync(), ausloesen:(b, p, t) => ausloesen(b, p, t), daten:k => ERW.daten[k]},
   stop(){
     uploadParken();
     removeEventListener('hashchange', route);

@@ -333,7 +333,7 @@ function seitePlanung(args, q){
   if (werk) return seiteWerkstatt();
   const info = auftragInfo(), offen = einzuplanen(info);
   const sx = ($('#beta .pz-scroll') || {}).scrollLeft || 0, sy = ($('#beta .pz-offen') || {}).scrollTop || 0, fq = ($('#beta [data-pz-filter]') || {}).value || '';
-  $('#b-app').innerHTML = `<div class="bw bw-breit">
+  $('#b-app').innerHTML = `<div class="bw bw-breit">${H.planungReiter('planung')}
   ${H.seitenkopf('Produktion und Montage', 'Planung', `<button class="knopf leer" type="button" data-a="pz-abw-neu">+ Abwesenheit</button><button class="knopf leer" type="button" data-a="pz-ma">Mitarbeiter</button><button class="knopf leer" type="button" data-a="pz-fz">Fahrzeuge</button><button class="knopf leer" type="button" data-a="pz-ansicht" data-wert="werkstatt">Werkstatt-Anzeige</button>`)}
   ${H.keinRepoHinweis()}
   <div class="zwischen" style="flex-wrap:wrap;gap:10px;margin-bottom:10px"><div class="filter pz-umsch"><button type="button" class="${F.grob ? '' : 'an'}" data-a="pz-grob" data-wert="0">Woche</button><button type="button" class="${F.grob ? 'an' : ''}" data-a="pz-grob" data-wert="1">8 Wochen</button></div>${wochenNav()}${F.grob ? '' : legende(info)}</div>
@@ -373,7 +373,7 @@ function seiteWerkstatt(){
   if (!F.tag || montag(F.tag) !== F.woche) F.tag = wocheTage().includes(heute()) ? heute() : F.woche;
   const info = auftragInfo(), ma = mitarbeiter(), jetzt = new Date(), jh = jetzt.getHours() + jetzt.getMinutes() / 60, istHeute = F.tag === heute();
   const zurueck = darfPlanen() ? '<button class="knopf leer" type="button" data-a="pz-ansicht" data-wert="">Zur Planung</button>' : '';
-  $('#b-app').innerHTML = `<div class="bw bw-breit pz-werk">
+  $('#b-app').innerHTML = `<div class="bw bw-breit pz-werk">${H.planungReiter('planung')}
   ${H.seitenkopf('Programm', 'Werkstatt', `<span class="pz-uhr" data-pz-uhr>${h2s(jh)}</span>${zurueck}`)}
   ${H.keinRepoHinweis()}
   <div class="zwischen" style="flex-wrap:wrap;gap:10px;margin-bottom:12px">${wochenNav()}
