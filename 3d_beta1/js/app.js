@@ -1,5 +1,5 @@
 /* Einstieg: Anmeldung, Rahmen mit Navigation, Seitenwechsel, Suche über alles, «Neu», Scannen. */
-import {$, $$, esc, heute, vonIso, MON, uhr, ls, aufFarbe, farbsatz, trifft, neueId, jetzt, geld, pwHash, pwSetzen} from './kern.js';
+import {$, $$, esc, heute, vonIso, MON, uhr, ls, aufFarbe, farbsatz, trifft, neueId, jetzt, geld, atem, pwHash, pwSetzen} from './kern.js';
 import {S, E, alle, hole, zustand, beiAenderung, starte, abgleich, speichere, eSetzen, Fern, beispielNeu, fertigGespeichert} from './daten.js';
 import {zeichen, knopf, verweis, leer, fenster, felder, feld, meldung, frage, aktionen, AKTION, SEITEN, SUCHE, NEU, CODES, LIVE, setzeZeichner, zeichne, ort, gehe, recht, ICH, kname, fensterZu, menue, SUCH} from './ui.js';
 import {scanne, handscanner} from './scannen.js';
@@ -51,7 +51,7 @@ async function ohnePasswort(p){
 }
 function anmelden(id){ zustand.ich = id; ls.set('ich', id); document.body.className = ''; werkzeugAngaben(); rahmen(); if (!location.hash || location.hash === '#') history.replaceState(null, '', '#/heute'); zeichne(); nachStart(); kundenStart(); }
 aktionen({
-  async 'start-beispiel'(){ await starte('beispiel'); farben(); personenWahl(); },
+  async 'start-beispiel'(el){ const k = $('small', el); if (k) k.textContent = 'Wird vorbereitet …'; await atem(); await starte('beispiel'); farben(); personenWahl(); },
   async 'start-firma'(){
     const r = ls.roh('planung-repo') || '', k = ls.roh('upload-schluessel') || '';
     await fenster({titel: 'Eigenen Betrieb verbinden', ja: 'Verbinden', inhalt: `<p class="leise-t">Die Daten liegen in einem privaten Speicher, den nur dein Betrieb öffnen kann.</p>${felder({n: 'repo', l: 'Speicher', pflicht: true, k: 'ganz', w: ls.get('repo') || r, platz: 'konto/speicher'}, {n: 'schluessel', l: 'Zugangsschlüssel', t: 'pw', pflicht: true, k: 'ganz', w: ls.get('schluessel') || k, hilfe: k ? 'Vom bisherigen System auf diesem Gerät übernommen.' : 'Bleibt nur auf diesem Gerät.'})}`, fertig: async d => {
@@ -62,7 +62,7 @@ aktionen({
   async 'passwort'(){ const p = ICH(), d = await fenster({titel: 'Passwort ändern', k: 'klein', ja: 'Ändern', inhalt: felder({n: 'alt', l: 'Bisheriges Passwort', t: 'pw', pflicht: true, k: 'ganz'}, {n: 'neu', l: 'Neues Passwort', t: 'pw', pflicht: true, k: 'ganz', hilfe: 'Mindestens 8 Zeichen'}), fertig: async x => { if (p.pw && await pwHash(x.alt, p.pw.salt) !== p.pw.hash) { meldung('Das bisherige Passwort stimmt nicht.', 'warn'); return false; } if (x.neu.length < 8) { meldung('Das neue Passwort braucht mindestens 8 Zeichen.', 'warn'); return false; } speichere('team', Object.assign({}, S.team[p.id], {pw: await pwSetzen(x.neu)}), 'Passwort geändert: ' + p.name); }}); if (d) meldung('Das neue Passwort gilt ab sofort auf allen Geräten.'); },
   abmelden(){ zustand.ich = null; ls.set('ich', null); location.hash = ''; personenWahl(); },
   async 'geraet-trennen'(){ if (zustand.modus === 'firma' && !await frage('Gerät abmelden?', 'Der Zugangsschlüssel wird von diesem Gerät entfernt. Noch nicht übertragene Änderungen gehen verloren.', 'Abmelden', true)) return; if (zustand.modus === 'firma') { ls.set('schluessel', null); indexedDB.deleteDatabase('b1-firma'); werkzeugeLeeren('b1f'); } for (const k of ['modus', 'ich']) ls.set(k, null); location.hash = ''; location.reload(); },
-  async 'beispiel-neu'(){ if (await frage('Beispielbetrieb zurücksetzen?', 'Alle Änderungen im Beispielbetrieb gehen verloren. Die Daten werden frisch auf das heutige Datum angelegt.', 'Zurücksetzen')) { const ich = zustand.ich; werkzeugeLeeren('b1e'); await beispielNeu(); if (hole('team', ich)) { gehe('#/heute'); meldung('Der Beispielbetrieb ist wieder wie am Anfang.'); } else personenWahl(); } },
+  async 'beispiel-neu'(){ if (await frage('Beispielbetrieb zurücksetzen?', 'Alle Änderungen im Beispielbetrieb gehen verloren. Die Daten werden frisch auf das heutige Datum angelegt.', 'Zurücksetzen')) { const ich = zustand.ich; meldung('Der Beispielbetrieb wird neu angelegt …'); await atem(); werkzeugeLeeren('b1e'); await beispielNeu(); if (hole('team', ich)) { gehe('#/heute'); meldung('Der Beispielbetrieb ist wieder wie am Anfang.'); } else personenWahl(); } },
   thema(){ ls.set('thema', document.documentElement.dataset.thema === 'dunkel' ? 'hell' : 'dunkel'); farben(); },
 });
 

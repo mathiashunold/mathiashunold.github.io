@@ -1,7 +1,7 @@
 /* Einmalige Übernahme aus dem bisherigen System (Branch «kontrolle», nur lesend geholt).
    Feste Kennungen «alt-…» sorgen dafür, dass ein zweites Übernehmen nichts doppelt anlegt und Änderungen hier nicht überschreibt. */
 import {S, E, alle, speichere, eSetzen, Fern, abgleich, fertigGespeichert, dateiAblegen} from './daten.js';
-import {heute, montag, jetzt, ls} from './kern.js';
+import {heute, montag, jetzt, ls, tagVon} from './kern.js';
 import {auswerten} from './modell.js';
 import {ohnePasswort, text} from '../lib/krypto.js';
 
@@ -28,7 +28,7 @@ export function uebernehmen({auf = [], ad, pl, au, be, fi}){
   for (const a of auf) { if (!a || !a.nr || a.weg || auftrag[a.nr]) continue;
     let k = ''; if (a.kunde) { k = kont[schluessel(a.kunde)]; if (!k) { k = neu('kontakte', 'alt-n-' + schluessel(a.kunde).replace(/[^a-z0-9]+/g, '-'), {nr: '', typ: ['kunde'], firma: a.kunde, land: 'CH', personen: []}, 'kontakte').id; kont[schluessel(a.kunde)] = k; } }
     const pos = Object.values(a.pos || {}).filter(p => !p.weg).sort((x, y) => (x.nr || 0) - (y.nr || 0)), ph = a.archiv ? 'fertig' : phaseVon(a), bet = zu.filter(z => String(z.nr) === String(a.nr) && S.kontakte['alt-k-' + z.adr]).map(z => ({kontakt: 'alt-k-' + z.adr, rolle: z.rolle || ''}));
-    auftrag[a.nr] = neu('auftraege', 'alt-a-' + a.nr, {nr: String(a.nr), titel: a.titel || 'Auftrag ' + a.nr, kunde: k, objekt: '', pl: person[schluessel(a.pl)] || '', phase: ph, phaseSeit: heute(), montage: a.mt || '', text: pos.length ? 'Positionen: ' + pos.map(p => `${p.nr} ${p.titel || ''}`.trim()).join(', ') : '', archiv: !!a.archiv, fertigAm: a.archiv ? (a.zeit || '').slice(0, 10) : '', stern: {}, beteiligte: bet, ...stundenVon((pl || {}).soll, a.nr)}, 'auftraege').id; }
+    auftrag[a.nr] = neu('auftraege', 'alt-a-' + a.nr, {nr: String(a.nr), titel: a.titel || 'Auftrag ' + a.nr, kunde: k, objekt: '', pl: person[schluessel(a.pl)] || '', phase: ph, phaseSeit: heute(), montage: a.mt || '', text: pos.length ? 'Positionen: ' + pos.map(p => `${p.nr} ${p.titel || ''}`.trim()).join(', ') : '', archiv: !!a.archiv, fertigAm: a.archiv ? tagVon(a.zeit) : '', stern: {}, beteiligte: bet, ...stundenVon((pl || {}).soll, a.nr)}, 'auftraege').id; }
   for (const t of Object.values((au || {}).aufgaben || {})) { if (t.weg || t.erledigt || !t.titel) continue; neu('aufgaben', 'alt-t-' + t.id, {titel: t.titel, text: t.notiz || '', zust: person[schluessel(t.zust)] || '', faellig: t.faellig || '', auftrag: auftrag[t.nr] || '', fertig: null}, 'aufgaben'); }
   // Planung ab dieser Woche und alle noch laufenden Abwesenheiten
   const ab = montag(heute()), wer = {}; for (const m of Object.values((pl || {}).mitarbeiter || {})) wer[m.id] = person[schluessel(m.name)]; for (const f of Object.values((pl || {}).fahrzeuge || {})) wer[f.id] = S.team['alt-f-' + f.id] ? 'alt-f-' + f.id : person[schluessel(f.name)];

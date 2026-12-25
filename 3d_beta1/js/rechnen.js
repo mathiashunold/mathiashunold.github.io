@@ -1,6 +1,6 @@
 /* Fachregeln: Belegsummen, Teilzahlungen, Nummern, offene Posten, Lagerbestand, Nachkalkulation, Garantie, Auslastung.
    Nur Rechnen und Lesen, keine Oberfläche. */
-import {S, alle, hole, E, zustand} from './daten.js';
+import {S, alle, hole, E, zustand, merke, ordne} from './daten.js';
 import {r2, r5, summe, heute, plus, tageZw, geld, vonIso, iso, neueId, kopie, nach} from './kern.js';
 
 // ---------- Nummern ----------
@@ -46,7 +46,8 @@ export function belegSummen(b){
   const vor = r2(brutto - summe(frueher, f => f.total)), total = b.runden === false ? vor : r2(r5(vor));
   return {zwischen, abz, gruppen, netto, mwst, brutto, frueher, rg, nettoRest, mwstRest, total, rundung: r2(total - nettoRest - mwstRest)};
 }
-export const bezahlt = b => r2(summe(b.zahlungen || [], z => z.betrag) + summe(alle('belege').filter(g => g.art === 'gutschrift' && g.fest && g.zu === b.id), g => belegSummen(g).total));
+const gutschriften = id => merke('gutschriften', () => ordne(alle('belege').filter(g => g.art === 'gutschrift' && g.fest), g => g.zu))[id] || [];
+export const bezahlt = b => r2(summe(b.zahlungen || [], z => z.betrag) + summe(gutschriften(b.id), g => belegSummen(g).total));
 export const offenerBetrag = b => b.art !== 'rechnung' || !b.fest || b.storno ? 0 : r2(belegSummen(b).total - bezahlt(b));
 export function belegStand(b){   // [Text, Art]
   const h = heute();
@@ -59,7 +60,7 @@ export function belegStand(b){   // [Text, Art]
   return bezahlt(b) > 0 ? ['Teilweise bezahlt', 'warn'] : ['Offen', 'neu'];
 }
 export const BELEGART = {offerte: 'Offerte', ab: 'Auftragsbestätigung', rechnung: 'Rechnung', gutschrift: 'Gutschrift', lieferschein: 'Lieferschein'};
-export const belegeVon = (aid, art) => alle('belege').filter(b => b.auftrag === aid && (!art || b.art === art)).sort(nach(b => b.datum + b.erstellt));
+export const belegeVon = (aid, art) => !aid ? alle('belege').filter(b => b.auftrag === aid && (!art || b.art === art)).sort(nach(b => b.datum + b.erstellt)) : (merke('belege:auftrag', () => ordne(alle('belege').sort(nach(b => b.datum + b.erstellt)), b => b.auftrag))[aid] || []).filter(b => !art || b.art === art);
 /** Grundlage für Soll und Zahlungsplan: gültige AB, sonst angenommene, sonst neueste Offerte */
 export function massgebend(aid){ const l = belegeVon(aid), ab = l.filter(b => b.art === 'ab' && b.stand !== 'ersetzt').pop(); if (ab) return ab; const o = l.filter(b => b.art === 'offerte' && !['ersetzt', 'abgelehnt'].includes(b.stand)); return o.filter(b => b.stand === 'angenommen').pop() || o.pop() || null; }
 export const fakturiert = aid => r2(summe(belegeVon(aid).filter(b => b.fest && !b.storno && (b.art === 'rechnung' || b.art === 'gutschrift')), b => belegSummen(b).nettoRest * (b.art === 'gutschrift' ? -1 : 1)));
@@ -172,10 +173,10 @@ export const personen = (nurPlan = true) => alle('team').filter(p => p.aktiv !==
 export const pensum = (p, tag) => { const i = (vonIso(tag).getDay() + 6) % 7; return Number(((p.tage || E('arbeitszeit').tage)[i]) || 0); };
 export const abwesenheit = (p, tag) => alle('abwesend').find(x => !['beantragt', 'abgelehnt'].includes(x.stand) && (x.person === p.id || x.person === 'alle' && !p.mittel) && x.von <= tag && x.bis >= tag);
 export const kapazitaet = (p, tag) => { const x = abwesenheit(p, tag), k = pensum(p, tag); return !x ? k : x.teil === 'halb' ? k / 2 : 0; };
-export const einsaetze = (pid, tag) => alle('plan').filter(b => b.person === pid && b.tag === tag).sort(nach(b => (b.um || '99') + b.erstellt));
+export const einsaetze = (pid, tag) => (merke('plan:tag', () => ordne(alle('plan').sort(nach(b => (b.um || '99') + b.erstellt)), b => b.person + '|' + b.tag))[pid + '|' + tag] || []).slice();
 export const verplant = (pid, tag) => summe(einsaetze(pid, tag), b => b.std);
 export const sollStd = aid => summe(Object.values(nachkalkulation(aid).soll.std));
-export const eingeplant = aid => summe(alle('plan').filter(b => b.auftrag === aid && !(S.team[b.person] || {}).mittel), b => b.std);
+export const eingeplant = aid => summe((merke('plan:auftrag', () => ordne(alle('plan'), b => b.auftrag))[aid] || []).filter(b => !(S.team[b.person] || {}).mittel), b => b.std);
 export function auslastung(mo){ let k = 0, v = 0; const ps = personen().filter(p => !p.mittel); for (let i = 0; i < 7; i++) { const t = plus(mo, i); for (const p of ps) { k += kapazitaet(p, t); v += verplant(p.id, t); } } return {kap: k, plan: v, anteil: k ? v / k : 0}; }
 
 /** Schweizer Feiertage eines Jahres: [Datum, Name, in den meisten Kantonen] */

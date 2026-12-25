@@ -7,7 +7,7 @@ import {STANDARD} from './standard.js';
 
 export const SAMMLUNGEN = ['einstellungen', 'team', 'kontakte', 'auftraege', 'belege', 'eingang', 'bestellungen', 'artikel', 'bewegungen', 'zeiten', 'plan', 'abwesend', 'aufgaben', 'notizen', 'dateien', 'abnahmen', 'maengel', 'spesen', 'modelle', 'vorlagen', 'kundenlinks', 'rueckmeldungen', 'protokoll'];
 export const S = Object.fromEntries(SAMMLUNGEN.map(s => [s, {}]));
-export const zustand = {modus: null, ich: null, stand: 'lokal', fehler: '', letzte: null, rev: 0};
+export const zustand = {modus: null, ich: null, stand: 'lokal', fehler: '', letzte: null, rev: 0, direkt: false};   // direkt: ohne Zwischenspeicher (beim Anlegen der Beispieldaten)
 const hoerer = new Set(); export const beiAenderung = f => { hoerer.add(f); return () => hoerer.delete(f); };
 const melde = was => { zustand.rev++; for (const f of hoerer) f(was); };
 
@@ -21,7 +21,13 @@ export const blobLokal = id => idb('blob', 'readonly', s => s.get(id));
 const metaSetzen = (k, v) => idb('meta', 'readwrite', s => s.put(v, k)), metaLesen = k => idb('meta', 'readonly', s => s.get(k));
 
 // ---------- Lesen ----------
-export const alle = s => Object.values(S[s]).filter(x => !x.weg);
+/** Zwischenspeicher für Auswertungen: gilt, bis sich irgendwo Daten ändern (zustand.rev). Was herauskommt, nicht verändern. */
+const MERK = new Map(); let merkRev = -1;
+export function merke(k, f){ if (zustand.direkt) return f(); if (merkRev !== zustand.rev) { MERK.clear(); merkRev = zustand.rev; } if (!MERK.has(k)) MERK.set(k, f()); return MERK.get(k); }
+/** Nach einem oder mehreren Schlüsseln geordnet: {schlüssel: [Einträge]} */
+export const ordne = (l, f) => { const m = Object.create(null); for (const x of l) for (const k of [f(x)].flat()) if (k) (m[k] = m[k] || []).push(x); return m; };
+/** Alle Einträge einer Sammlung ohne die gelöschten, jedes Mal eine eigene Liste */
+export const alle = s => merke(s, () => Object.values(S[s]).filter(x => !x.weg)).slice();
 export const hole = (s, id) => { const x = id && S[s][id]; return x && !x.weg ? x : null; };
 /** Einstellungen eines Abschnitts; was die Firma nicht gesetzt hat, kommt aus dem Standard */
 export const E = k => { const x = S.einstellungen[k], st = STANDARD[k]; return Array.isArray(st) ? (x && x.liste) || st : Object.assign({}, st, x || {}); };
@@ -53,12 +59,14 @@ const offen = new Set(), TAB = neueId(); let spTimer;   // offen: Dateien, die n
 const kanal = 'BroadcastChannel' in self ? new BroadcastChannel('b1') : null;   // mehrere offene Fenster auf demselben Gerät
 const sende = m => { try { kanal && kanal.postMessage(Object.assign({modus: zustand.modus}, m)); } catch(e) { /* das andere Fenster liest beim nächsten Laden */ } };
 if (kanal) kanal.onmessage = ({data: m}) => { if (!zustand.modus || m.modus !== zustand.modus) return; if (m.neu) { location.reload(); return; } if (m.eingang) { eingangHolen(); return; } for (const [s, x] of m.l) if (S[s]) S[s][x.id] = S[s][x.id] ? einsAus(S[s][x.id], x) : x; melde('fern'); };
+/** Jetzt, aber sicher nach der Fassung, die schon da ist: Auch wenn die Uhr dieses Geräts nachgeht, gilt die neue Änderung. */
+const nachher = z => { const j = jetzt(); return z && z >= j ? new Date(Date.parse(z) + 1).toISOString() : j; };
 export function speichere(s, x, text){
-  x.id = x.id || neueId(); x.zeit = jetzt(); if (!x.erstellt) { x.erstellt = x.zeit; x.von = x.von || zustand.ich || ''; }
-  const alt = S[s][x.id]; if (!alt) delete x._f; else { const f = Object.assign({}, alt._f); for (const p of alt === x ? Object.keys(x).filter(k => !FEST.includes(k)) : unterschied(alt, x, '', [])) { for (const q of Object.keys(f)) if (q.startsWith(p + '.')) delete f[q]; f[p] = x.zeit; } x._f = f; }
+  x.id = x.id || neueId(); const alt = S[s][x.id]; x.zeit = nachher(alt && alt.zeit); if (!x.erstellt) { x.erstellt = x.zeit; x.von = x.von || zustand.ich || ''; }
+  if (!alt) delete x._f; else { const f = Object.assign({}, alt._f); for (const p of alt === x ? Object.keys(x).filter(k => !FEST.includes(k)) : unterschied(alt, x, '', [])) { for (const q of Object.keys(f)) if (q.startsWith(p + '.')) delete f[q]; f[p] = x.zeit; } x._f = f; }
   S[s][x.id] = x; const l = [[s, x]];
   if (s === 'einstellungen') { text = text || 'Einstellungen geändert: ' + (EINSTNAME[x.id] || x.id); const ab = new Date(Date.now() - 9e5).toISOString(); if (Object.values(S.protokoll).some(p => p.zeit > ab && p.text === text && p.wer === (zustand.ich || ''))) text = ''; }
-  if (text) { const id = neueId(), p = S.protokoll[id] = {id, zeit: x.zeit, erstellt: x.zeit, wer: zustand.ich || '', text, s, ref: x.id}; l.push(['protokoll', p]); ablegen('protokoll', [p]); }
+  if (text) { const id = neueId(), z = jetzt(), p = S.protokoll[id] = {id, zeit: z, erstellt: z, wer: zustand.ich || '', text, s, ref: x.id}; l.push(['protokoll', p]); ablegen('protokoll', [p]); }
   ablegen(s, [x]); sende({l}); melde(s); return x;
 }
 export const loesche = (s, id, text) => { const x = S[s][id]; if (x) speichere(s, Object.assign({}, x, {weg: true}), text); };
@@ -128,7 +136,7 @@ let laeuft = null, nochmal = false;
 /** Neuere Dateien lesen und zusammenführen; antwortet, ob etwas dazukam */
 async function holen(){
   const l = (await Fern.liste()) || (await Fern.anlegen()) || {}, an = Object.keys(l).filter(p => shas[p] !== l[p] && S[samml(p)] && !zuAlt(p)), b = new Set();
-  for (let i = 0; i < an.length; i += 6) for (const [p, f] of await Promise.all(an.slice(i, i + 6).map(async p => [p, await Fern.lies(l[p])]))) { const s = samml(p); S[s] = mische(S[s], f); shas[p] = l[p]; b.add(s); }
+  for (let i = 0; i < an.length; i += 6) for (const [p, f] of await Promise.all(an.slice(i, i + 6).map(async p => [p, await Fern.lies(l[p])]))) { const s = samml(p); S[s] = mische(S[s], f); shas[p] = l[p]; b.add(s); zustand.rev++; }
   for (const s of b) await ablage(s); return b.size > 0;
 }
 export function abgleich(){
@@ -194,10 +202,10 @@ export async function starte(modus){
 }
 export async function beispielNeu(){
   const {beispiel} = await import('./beispiel.js'), d = beispiel(); await idbKette;
-  for (const s of SAMMLUNGEN) { S[s] = d[s] || {}; await ablage(s); }
+  for (const s of SAMMLUNGEN) S[s] = d[s] || {}; zustand.rev++; for (const s of SAMMLUNGEN) await ablage(s);
   await idb('blob', 'readwrite', s => s.clear()); melde('alles'); sende({neu: true});
 }
-export async function allesErsetzen(d){ for (const s of SAMMLUNGEN) if (d[s]) { S[s] = mische(S[s], d[s]); ablegen(s, Object.values(d[s])); } await idbKette; melde('alles'); sende({neu: true}); }
+export async function allesErsetzen(d){ for (const s of SAMMLUNGEN) if (d[s]) { S[s] = mische(S[s], d[s]); ablegen(s, Object.values(d[s])); } zustand.rev++; await idbKette; melde('alles'); sende({neu: true}); }
 addEventListener('online', abgleich);
 addEventListener('visibilitychange', () => { if (!document.hidden) abgleich(); });
 setInterval(() => { if (!document.hidden) abgleich(); }, 60000);

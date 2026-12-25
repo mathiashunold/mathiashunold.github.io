@@ -9,7 +9,7 @@ export const r2 = x => Math.round((x + Number.EPSILON * Math.sign(x)) * 100) / 1
 export const r5 = x => Math.round((x + 1e-9 * Math.sign(x)) * 20) / 20;
 export const geld = (x, st = 2) => { const n = Number(x) || 0, s = Math.abs(n).toFixed(st).split('.'); return (n < 0 && Number(Math.abs(n).toFixed(st)) ? '−' : '') + s[0].replace(/\B(?=(\d{3})+(?!\d))/g, '’') + (s[1] ? '.' + s[1] : ''); };
 export const chf = (x, st) => 'CHF ' + geld(x, st);
-export const zahl = (x, st = 2) => x == null || x === '' || isNaN(x) ? '' : String(Math.round(Number(x) * 10 ** st) / 10 ** st);
+export const zahl = (x, st = 2) => x == null || x === '' || isNaN(x) ? '' : String(Math.round(Number(x) * 10 ** st) / 10 ** st).replace('-', '−');
 export const proz = (x, st = 0) => (isFinite(x) ? geld(x * 100, st) : '–') + ' %';
 export const std = h => { const m = Math.round((Number(h) || 0) * 60), v = m < 0 ? '−' : ''; return v + Math.floor(Math.abs(m) / 60) + ':' + String(Math.abs(m) % 60).padStart(2, '0'); };
 /** Liest «1'250.50», «1250,5», «12*3.5» oder «2400+35». Ungültig → null */
@@ -29,7 +29,9 @@ export function liesStd(s){ s = String(s ?? '').trim(); let m = /^(\d{1,2})(?:[:
 // ---------- Datum ----------
 export const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 export const heute = () => iso(new Date());
-export const vonIso = s => new Date(s.slice(0, 10) + 'T12:00:00');
+/** Datum oder Zeitstempel → der Tag in Ortszeit. Zeitstempel sind in Weltzeit abgelegt, kurz nach Mitternacht steht dort noch das Datum von gestern. */
+export const tagVon = z => !z ? '' : /T.*Z$/.test(z) ? iso(new Date(z)) : String(z).slice(0, 10);
+export const vonIso = s => new Date(tagVon(s) + 'T12:00:00');
 export const plus = (s, n) => { const d = vonIso(s); d.setDate(d.getDate() + Number(n || 0)); return iso(d); };
 export const tageZw = (a, b) => Math.round((vonIso(b) - vonIso(a)) / 864e5);
 export const dat = s => { if (!s) return ''; const d = vonIso(s); return d.getDate() + '.' + (d.getMonth() + 1) + '.' + d.getFullYear(); };
@@ -52,7 +54,10 @@ export const relativ = s => { const n = tageZw(heute(), s); return n === 0 ? 'he
 
 // ---------- Allgemein ----------
 export const summe = (l, f = x => x) => l.reduce((a, x) => a + (Number(f(x)) || 0), 0);
-export const nach = f => (a, b) => { const x = f(a), y = f(b); return typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), 'de', {numeric: true}); };
+const reihung = new Intl.Collator('de', {numeric: true});
+/** Dem Bildschirm Zeit geben, sich zu zeigen, bevor viel gerechnet wird */
+export const atem = () => new Promise(ok => setTimeout(ok, 40));
+export const nach = f => (a, b) => { const x = f(a), y = f(b); return typeof x === 'number' && typeof y === 'number' ? x - y : reihung.compare(String(x ?? ''), String(y ?? '')); };
 export const mz = (n, e, m) => n + ' ' + (n === 1 ? e : m);
 export const flach = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
 export const trifft = (text, q) => { const t = flach(text); return flach(q).split(/\s+/).filter(Boolean).every(w => t.includes(w)); };
