@@ -9,7 +9,7 @@ import {SERVER, Server, ruf as serverRuf} from './server.js';
 
 export const SAMMLUNGEN = ['einstellungen', 'team', 'kontakte', 'auftraege', 'belege', 'eingang', 'bestellungen', 'artikel', 'bewegungen', 'zeiten', 'plan', 'abwesend', 'aufgaben', 'notizen', 'dateien', 'abnahmen', 'maengel', 'spesen', 'modelle', 'vorlagen', 'kundenlinks', 'rueckmeldungen', 'protokoll'];
 export const S = Object.fromEntries(SAMMLUNGEN.map(s => [s, {}]));
-export const zustand = {modus: null, ich: null, stand: 'lokal', fehler: '', letzte: null, rev: 0, direkt: false};   // direkt: ohne Zwischenspeicher (beim Anlegen der Beispieldaten)
+export const zustand = {modus: null, ich: null, stand: 'lokal', fehler: '', letzte: null, rev: 0, direkt: false, gesperrt: []};   // direkt: ohne Zwischenspeicher (beim Anlegen der Beispieldaten)
 const hoerer = new Set(); export const beiAenderung = f => { hoerer.add(f); return () => hoerer.delete(f); };
 const melde = was => { zustand.rev++; for (const f of hoerer) f(was); };
 
@@ -32,7 +32,9 @@ export const ordne = (l, f) => { const m = Object.create(null); for (const x of 
 export const alle = s => merke(s, () => Object.values(S[s]).filter(x => !x.weg)).slice();
 export const hole = (s, id) => { const x = id && S[s][id]; return x && !x.weg ? x : null; };
 /** Einstellungen eines Abschnitts; was die Firma nicht gesetzt hat, kommt aus dem Standard */
-export const E = k => { const x = S.einstellungen[k], st = STANDARD[k]; return Array.isArray(st) ? (x && x.liste) || st : Object.assign({}, st, x || {}); };
+export const eigeneE = k => { const x = S.einstellungen[k], st = STANDARD[k]; return Array.isArray(st) ? (x && x.liste) || st : Object.assign({}, st, x || {}); };
+/** Wie eigeneE. Module, die die Verwaltung des Servers nicht freigibt, sind hier immer aus (zustand.gesperrt). */
+export const E = k => k === 'module' && zustand.gesperrt.length ? Object.assign(eigeneE(k), Object.fromEntries(zustand.gesperrt.map(m => [m, false]))) : eigeneE(k);
 export function eSetzen(k, wert){ speichere('einstellungen', Array.isArray(STANDARD[k]) ? {id: k, liste: wert} : Object.assign({}, S.einstellungen[k], wert, {id: k})); }
 /** So heissen die Einstellungen im Änderungsverlauf */
 export const EINSTNAME = {firma: 'Firma und Logo', app: 'Firma und Logo', mitteilung: 'Mitteilung an alle', kundenseite: 'Kundenseite', konto: 'Bank und QR-Rechnung', ebill: 'eBill', mwst: 'MWST', mwstperioden: 'MWST-Abrechnungen', konten: 'Buchhaltung', zahlung: 'Fristen und Teilzahlungen', mahnung: 'Mahnungen', texte: 'Texte auf Belegen', nummern: 'Nummern', arbeit: 'Arbeiten und Ansätze', zuschlag: 'Zuschläge', phasen: 'Schritte eines Auftrags', einheiten: 'Einheiten', kategorien: 'Kategorien im Lager', lagerorte: 'Lagerorte', kostenarten: 'Kostenarten', garantie: 'Abnahme und Garantie', service: 'Service', spesen: 'Spesen', arbeitszeit: 'Arbeitszeit und Ferien', ziele: 'Ziele und Fixkosten', module: 'Bereiche', rollen: 'Gruppen und Rechte'};
@@ -132,7 +134,7 @@ async function tauschen(){
     if (r.voll) { for (const s of SAMMLUNGEN) { const alt = S[s]; S[s] = Object.fromEntries((r.eintraege[s] || []).map(x => [x.id, x])); for (const t of offen) { const [o, id] = t.split('/'); if (o === s && alt[id]) S[s][id] = S[s][id] ? einsAus(alt[id], S[s][id]) : alt[id]; } b.add(s); } neu = true; }
     else for (const [s, n] of Object.entries(r.eintraege)) if (S[s]) { for (const x of n) { const alt = S[s][x.id]; if (!alt || alt.zeit !== x.zeit || !alt.pw !== !x.pw) neu = true; S[s][x.id] = alt && offen.has(s + '/' + x.id) ? einsAus(alt, x) : x; } b.add(s); }
     for (const {s, id, statt} of r.nein || []) { if (statt) S[s][id] = statt; else delete S[s][id]; b.add(s); neu = true; } for (const [s, id] of r.weg || []) if (S[s] && S[s][id]) { delete S[s][id]; b.add(s); neu = true; }
-    zustand.rev++; await idbKette; for (const s of b) await ablage(s); m = {rev: r.rev, sicht: r.sicht}; await metaSetzen('server', m); await metaSetzen('offen:' + TAB, [...offen]); if ((r.nein || []).length) melde('abgelehnt');
+    zustand.rev++; await idbKette; for (const s of b) await ablage(s); m = {rev: r.rev, sicht: r.sicht, gesperrt: r.gesperrt || []}; if (String(m.gesperrt) !== String(zustand.gesperrt)) { zustand.gesperrt = m.gesperrt; zustand.rev++; neu = true; } await metaSetzen('server', m); await metaSetzen('offen:' + TAB, [...offen]); if ((r.nein || []).length) melde('abgelehnt');
   }
   return neu;
 }
@@ -194,7 +196,7 @@ export async function starte(modus){
   await idbKette; zustand.modus = modus; ls.set('modus', modus);
   zustand.geraet = ls.get('geraet') || neueId(); ls.set('geraet', zustand.geraet);
   if (db) db.close();
-  db = await oeffne('b1-' + modus); for (const p of Object.keys(shas)) delete shas[p]; Fern.zuletzt = null; offen.clear();
+  db = await oeffne('b1-' + modus); for (const p of Object.keys(shas)) delete shas[p]; Fern.zuletzt = null; offen.clear(); zustand.gesperrt = SERVER && modus === 'firma' && ((await metaLesen('server')) || {}).gesperrt || [];
   for (const s of SAMMLUNGEN) { S[s] = (await idb('d', 'readonly', st => st.get(s))) || {}; Object.assign(shas, (await idb('d', 'readonly', st => st.get(s + ':sha'))) || {}); }
   S.protokoll = Object.fromEntries(Object.entries(S.protokoll).filter(([, x]) => (x.zeit || '').slice(0, 7) >= altAb()));
   // noch nicht übertragene Änderungen aus früheren (auch geschlossenen) Fenstern übernehmen
@@ -210,7 +212,7 @@ export async function beispielNeu(){
   await idb('blob', 'readwrite', s => s.clear()); melde('alles'); sende({neu: true});
 }
 /** Alle Daten des Betriebs von diesem Gerät entfernen (sie liegen auf dem Server) */
-export async function geraetLeeren(){ await idbKette; clearTimeout(spTimer); zustand.modus = null; offen.clear(); for (const s of SAMMLUNGEN) S[s] = {}; if (db) { db.close(); db = null; } await new Promise(ok => { const r = indexedDB.deleteDatabase('b1-firma'); r.onsuccess = r.onerror = r.onblocked = ok; }); zustand.rev++; }
+export async function geraetLeeren(){ await idbKette; clearTimeout(spTimer); zustand.modus = null; zustand.gesperrt = []; offen.clear(); for (const s of SAMMLUNGEN) S[s] = {}; if (db) { db.close(); db = null; } await new Promise(ok => { const r = indexedDB.deleteDatabase('b1-firma'); r.onsuccess = r.onerror = r.onblocked = ok; }); zustand.rev++; }
 export const andereNeuLaden = () => { try { kanal && kanal.postMessage({modus: 'firma', neu: true}); } catch(e) { /* nur dieses Fenster */ } };
 export async function allesErsetzen(d){ for (const s of SAMMLUNGEN) if (d[s]) { S[s] = mische(S[s], d[s]); ablegen(s, Object.values(d[s])); } zustand.rev++; await idbKette; melde('alles'); sende({neu: true}); }
 addEventListener('online', abgleich);

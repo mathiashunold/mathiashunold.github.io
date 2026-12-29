@@ -1,10 +1,10 @@
 /* Oberfläche: Bausteine, Fenster, Felder mit direkter Bindung an die Daten, Aktionen, Seitenwechsel. */
 import {$, $$, esc, lies, liesStd, liesDatum, dat, zahl, geld, pfadLesen, pfadSetzen, trifft, neueId, std, kopie} from './kern.js';
-import {S, alle, hole, speichere, E, zustand, EINSTNAME} from './daten.js';
+import {S, alle, hole, speichere, E, eigeneE, zustand, EINSTNAME} from './daten.js';
 import {zeichen} from './zeichen.js';
 export {zeichen};
 /** Einstellungsabschnitt als bearbeitbare Kopie; Listen liegen unter «liste» */
-export const einstBasis = id => { const e = E(id); return Array.isArray(e) ? {id, liste: kopie(e)} : Object.assign(kopie(e), {id}); };
+export const einstBasis = id => { const e = eigeneE(id); return Array.isArray(e) ? {id, liste: kopie(e)} : Object.assign(kopie(e), {id}); };
 
 
 // ---------- Rechte ----------

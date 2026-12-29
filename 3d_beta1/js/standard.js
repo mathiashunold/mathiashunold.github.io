@@ -1,6 +1,6 @@
 /* Grundeinstellungen für einen neuen Betrieb. Alles hier ist in «Einstellungen» änderbar. */
 /** Setzt tools/app_schreiben.py beim Veröffentlichen */
-export const FASSUNG = '84b9f19';
+export const FASSUNG = '45e7ae0';
 export const STANDARD = {
   app: {name: 'Werkstattbuch', rueckmeldung: '', betreuung: '', ordner: ''},
   mitteilung: {text: '', bis: ''},
@@ -50,4 +50,6 @@ export const STANDARD = {
     {id: 'buero', name: 'Büro und Buchhaltung', rechte: {auftraege: 2, service: 2, verkauf: 2, einkauf: 2, lager: 2, planung: 1, zeit: 2, spesen: 2, kontakte: 2, zahlen: 1, einstellungen: 0}, freigabe: {gruppen: [], bis: null, eigene: false, zahlen: true}},
     {id: 'werkstatt', name: 'Werkstatt und Montage', rechte: {auftraege: 1, service: 1, verkauf: 0, einkauf: 0, lager: 2, planung: 1, zeit: 1, spesen: 1, kontakte: 1, zahlen: 0, einstellungen: 0}, freigabe: {gruppen: [], bis: null, eigene: false, zahlen: false}}],
 };
+/** Module: Der Betrieb kann sie ausblenden, am eigenen Server gibt sie die Verwaltungsseite frei oder sperrt sie (server/verwalter.mjs) */
+export const MODULE = [['service', 'Service und Reparaturen'], ['spesen', 'Spesen'], ['verkauf', 'Offerten und Rechnungen'], ['einkauf', 'Einkauf'], ['lager', 'Lager'], ['planung', 'Planung'], ['zeit', 'Zeiterfassung'], ['zahlen', 'Zahlen für die Leitung'], ['kundenseite', 'Kundenseite mit Offerte, 3D und Fragen'], ['modell', '3D-Ansicht und Pläne im Auftrag'], ['aufmass', 'Aufmass für Türen, Räume und Pläne'], ['cnc', 'CNC-Kontrolle']];
 export const BEREICHE = [['auftraege', 'Aufträge, Abnahmen und Mängel'], ['service', 'Service und Reparaturen'], ['verkauf', 'Offerten und Rechnungen (mit Preisen)'], ['einkauf', 'Einkauf und Lieferantenrechnungen'], ['lager', 'Lager'], ['planung', 'Planung'], ['zeit', 'Zeiterfassung'], ['spesen', 'Spesen'], ['kontakte', 'Kontakte'], ['zahlen', 'Zahlen für die Leitung'], ['einstellungen', 'Einstellungen']];
