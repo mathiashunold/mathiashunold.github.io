@@ -1,10 +1,11 @@
 /* Druckstücke als echtes PDF: Offerte, Auftragsbestätigung, Rechnung mit QR-Zahlteil, Mahnung, Bestellung, Abnahmeprotokoll,
    Arbeitsrapport, Spesenabrechnung, Etiketten. Gerechnet wird in Millimetern ab der oberen linken Blattecke. */
-import {skript, geld, dat, zahl, std, r2, summe, plus, heute, MON} from './kern.js';
+import {skript, geld, dat as datKurz, zahl, std, r2, summe, plus, heute, MON} from './kern.js';
 import {S, E, hole, dateiInhalt} from './daten.js';
 import {belegSummen, zNetto, planBrutto, offenerBetrag, spesenArt, spesenNetto, spesenSatz, MSTAND} from './rechnen.js';
 import * as C from '../lib/codes.js';
 
+const dat = s => datKurz(s).replace(/\b\d\b/g, z => '0' + z);   // auf Druckstücken immer 01.01.2027
 const MM = 72 / 25.4, L = 22, R = 192, UNTEN = 272;
 const kn = k => !k ? '' : k.firma || [k.vorname, k.nachname].filter(Boolean).join(' ');
 // Standardschrift kann nur den westeuropäischen Zeichensatz
@@ -111,7 +112,7 @@ function summenBlock(b, x, s){
 export async function belegPdf(x){
   const a = hole('auftraege', x.auftrag), p = hole('team', x.zust), s = belegSummen(x), re = x.art === 'rechnung', ohnePreis = x.art === 'lieferschein', titel = `${x.titel}${x.nr ? ' ' + x.nr : ' (Entwurf)'}`, b = await Blatt.neu({titel}), wo = a ? a.objektAdresse || a.objekt : '';
   b.briefkopf(adrZeilen(empfaenger(x)), {titel});
-  b.angaben([['Datum', dat(x.datum)], ['Auftrag', a ? a.nr + ' ' + a.titel : ''], ['Objekt', x.objekt || wo], ['Kontaktperson', p ? p.name : ''], [x.art === 'offerte' ? 'Gültig bis' : re ? 'Zahlbar bis' : '', x.art === 'offerte' ? dat(x.gueltig) : re ? dat(x.faellig || plus(x.datum, x.frist)) : ''], ['Ihre Referenz', x.ihreRef]]);
+  b.angaben([['Datum', dat(x.datum)], ['Auftrag', a ? a.nr + ' ' + a.titel : ''], ['Objekt', x.objekt || wo], ['Kontaktperson', p ? p.name : ''], ['Telefon', p && x.kontaktZeilen ? p.tel : ''], ['E-Mail', p && x.kontaktZeilen ? p.mail : ''], [x.art === 'offerte' ? 'Gültig bis' : re ? 'Zahlbar bis' : '', x.art === 'offerte' ? dat(x.gueltig) : re ? dat(x.faellig || plus(x.datum, x.frist)) : ''], ['Ihre Referenz', x.ihreRef]]);
   if (x.betreff) b.absatz(x.betreff, {g: 12, fett: true, nach: 2.500}); b.absatz(x.kopf, {nach: 1}); positionen(b, x, {ohnePreis}); if (!ohnePreis) summenBlock(b, x, s);
   if (re && x.fest) { const t = [`Zahlbar bis ${dat(x.faellig)} ohne Abzug.`]; if (x.skonto && x.skonto.proz) t.push(`Bei Zahlung bis ${dat(plus(x.datum, x.skonto.tage))} gewähren wir ${zahl(x.skonto.proz)} % Skonto: CHF ${geld(s.total * (1 - x.skonto.proz / 100))}.`); b.absatz(t.join(' ')); }
   if ((x.art === 'offerte' || x.art === 'ab') && (x.plan || []).length) { b.platz(12 + x.plan.length * 5); b.absatz('Zahlungsplan', {fett: true, nach: .5}); x.plan.forEach((t, i) => { b.platz(6); b.y += 4.800; b.t(L, b.y, t.text, {g: 9.500}); b.t(150, b.y, zahl(t.proz) + ' %', {g: 9.500, r: true}); b.t(R, b.y, 'CHF ' + geld(planBrutto(x, i)), {g: 9.500, r: true}); }); b.y += 5; b.absatz(`Beträge inkl. MWST. Zahlbar innert ${x.frist} Tagen${x.skonto && x.skonto.proz ? `, ${zahl(x.skonto.proz)} % Skonto innert ${x.skonto.tage} Tagen` : ''}.`, {g: 9, farbe: b.grau}); }
