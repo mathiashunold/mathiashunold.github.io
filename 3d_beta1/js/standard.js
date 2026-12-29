@@ -1,6 +1,6 @@
 /* Grundeinstellungen für einen neuen Betrieb. Alles hier ist in «Einstellungen» änderbar. */
 /** Setzt tools/app_schreiben.py beim Veröffentlichen */
-export const FASSUNG = '9eae543';
+export const FASSUNG = '2662601';
 export const STANDARD = {
   app: {name: 'Werkstattbuch', rueckmeldung: '', betreuung: '', ordner: ''},
   mitteilung: {text: '', bis: ''},

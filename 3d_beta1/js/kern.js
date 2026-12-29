@@ -61,8 +61,10 @@ export const nach = f => (a, b) => { const x = f(a), y = f(b); return typeof x =
 export const mz = (n, e, m) => n + ' ' + (n === 1 ? e : m);
 export const flach = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
 export const trifft = (text, q) => { const t = flach(text); return flach(q).split(/\s+/).filter(Boolean).every(w => t.includes(w)); };
-export const pfadLesen = (o, p) => p.split('.').reduce((x, k) => x == null ? x : x[k], o);
-export function pfadSetzen(o, p, v){ const t = p.split('.'), l = t.pop(); for (const k of t) o = o[k] == null ? (o[k] = {}) : o[k]; o[l] = v; }
+/** Diese Namen führen aus einem Eintrag hinaus in das Programm selbst und sind als Feld nie erlaubt */
+export const FELD_VERBOTEN = ['__proto__', 'constructor', 'prototype'];
+export const pfadLesen = (o, p) => p.split('.').reduce((x, k) => x == null || FELD_VERBOTEN.includes(k) ? undefined : x[k], o);
+export function pfadSetzen(o, p, v){ const t = p.split('.'); if (t.some(k => FELD_VERBOTEN.includes(k))) return; const l = t.pop(); for (const k of t) o = o[k] == null ? (o[k] = {}) : o[k]; o[l] = v; }
 export const kopie = o => JSON.parse(JSON.stringify(o));
 export function laden(blob, name){ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
 export const csv = zeilen => new Blob(['\ufeff' + zeilen.map(z => z.map(f => { f = String(f ?? ''); if (/^[=+@\t]/.test(f)) f = "'" + f; return /[;"\n]/.test(f) ? '"' + f.replace(/"/g, '""') + '"' : f; }).join(';')).join('\r\n')], {type: 'text/csv;charset=utf-8'});

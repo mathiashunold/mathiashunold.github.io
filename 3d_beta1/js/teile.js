@@ -35,7 +35,7 @@ export async function dateiUrl(id){ if (URLS.has(id)) return URLS.get(id); const
 /** Bilder mit data-datei werden gefüllt, sobald sie auf der Seite stehen */
 const fuellen = async w => { for (const i of $$('img[data-datei]:not([data-da])', w)) { i.dataset.da = 1; const u = await dateiUrl(i.dataset.datei).catch(() => ''); if (u) i.src = u; else i.closest('button')?.classList.add('fehlt'); } };
 new MutationObserver(l => { if (l.some(m => m.addedNodes.length)) fuellen(document); }).observe(document.documentElement, {childList: true, subtree: true});
-export const bilder = (ids, o = {}) => { const l = ids.filter(id => S.dateien[id] && !S.dateien[id].weg); return `<div class="bilder ${o.k || ''}">${l.map(id => `<button type="button" data-tu="bild" data-id="${id}" data-liste="${l.join(' ')}"${o.weg ? ` data-weg="${esc(o.weg)}"` : ''} aria-label="Bild ansehen"><img data-datei="${id}" alt="${esc(S.dateien[id].name || 'Foto')}"></button>`).join('')}${o.neu || ''}</div>`; };
+export const bilder = (ids, o = {}) => { const l = ids.filter(id => S.dateien[id] && !S.dateien[id].weg); return `<div class="bilder ${o.k || ''}">${l.map(id => `<button type="button" data-tu="bild" data-id="${esc(id)}" data-liste="${esc(l.join(' '))}"${o.weg ? ` data-weg="${esc(o.weg)}"` : ''} aria-label="Bild ansehen"><img data-datei="${esc(id)}" alt="${esc(S.dateien[id].name || 'Foto')}"></button>`).join('')}${o.neu || ''}</div>`; };
 aktionen({
   async bild(el, d){ const l = d.liste.split(' ').filter(x => S.dateien[x] && !S.dateien[x].weg); let i = Math.max(0, l.indexOf(d.id));
     const zeig = async f => { const u = await dateiUrl(l[i]), x = S.dateien[l[i]]; $('.grossbild', f).innerHTML = u ? `<img src="${u}" alt="">` : '<p>Das Bild ist auf diesem Gerät noch nicht vorhanden.</p>'; $('.bildtext', f).textContent = [x.name, dat(x.erstellt), pname(x.von)].filter(Boolean).join(' · ') + (l.length > 1 ? ` · ${i + 1} von ${l.length}` : ''); };
@@ -44,7 +44,7 @@ aktionen({
   async datei(el, d){ const b = await dateiInhalt(d.id), x = S.dateien[d.id]; if (!b) { meldung('Die Datei ist auf diesem Gerät noch nicht vorhanden. Bitte kurz mit dem Netz verbinden.', 'warn'); return; } const f = new File([b], x.name || 'Datei', {type: x.typ || b.type}); if (/pdf$/.test(f.type)) await pdfZeigen(f); else if (/^image/.test(f.type)) await aktionBild(d.id); else laden(b, x.name); },
   async 'datei-weg'(el, d){ if (await frage('Datei löschen?', `«${S.dateien[d.id].name}» wird für alle entfernt.`, 'Löschen', true)) loesche('dateien', d.id, 'Datei gelöscht: ' + S.dateien[d.id].name); },
 });
-const aktionBild = id => fenster({titel: S.dateien[id].name || 'Bild', k: 'breit', ja: null, nein: 'Schliessen', inhalt: `<div class="grossbild"><img data-datei="${id}" alt=""></div>`});
+const aktionBild = id => fenster({titel: S.dateien[id].name || 'Bild', k: 'breit', ja: null, nein: 'Schliessen', inhalt: `<div class="grossbild"><img data-datei="${esc(id)}" alt=""></div>`});
 
 // ---------- PDF anzeigen, speichern, drucken, teilen ----------
 export async function pdfSeiten(datei, box, breite){
