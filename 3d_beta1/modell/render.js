@@ -140,6 +140,7 @@
       <select data-rd="format" aria-label="Bildformat">${Object.entries(FORMATE).map(([k, t])=>`<option value="${k}">${t}</option>`).join('')}</select>
       <button data-rd="neu" type="button">Neu rechnen</button>
       <button data-rd="speichern" class="haupt" type="button" disabled>Bild speichern</button>
+      <button data-rd="server" type="button" hidden>Fotoqualität</button>
       <button data-rd="licht" type="button" hidden title="LEDs: Lichtfarbe und Helligkeit">LEDs</button>
       <button data-rd="beilegen" type="button" disabled>Beim Auftrag ablegen</button>
       <button data-rd="zu" type="button" aria-label="Bildfenster schliessen">Schliessen</button></div>
@@ -237,7 +238,7 @@
     const h = el('hinweis'); h.hidden = false; el('speichern').disabled = el('beilegen').disabled = true;
     if (STUFE < 2){ h.textContent = 'Die Grafikkarte hat das Rechnen abgebrochen (zu viel Last). Neustart mit weniger Last …';
       setTimeout(() => { if (ov) starten(V, STUFE + 1, L.erzwingen).catch(e => { h.textContent = 'Fehler: ' + e.message; }); }, 1200); return; }
-    h.textContent = 'Dieses Gerät schafft das Bild nicht. Bitte an einem Computer mit stärkerer Grafikkarte versuchen.';
+    h.textContent = 'Dieses Gerät schafft das Bild nicht. ' + (window.SERVERBILD.an() ? 'Unter «Fotoqualität» rechnet es der Server.' : 'Bitte an einem Computer mit stärkerer Grafikkarte versuchen.');
   }
   function grafikInfo(rd){
     try { const gl = rd.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info');
@@ -263,7 +264,7 @@
     lauf.rd.domElement.toBlob(b => { if (!b) { k.disabled = false; return; }
       B1.ablegen(b, {name: 'Bild ' + (window.B1_MODELL.titel || '3D') + '.jpg', auftrag: window.B1_MODELL.auftrag, art: 'foto'}).then(() => { k.textContent = 'Beim Auftrag abgelegt'; setTimeout(() => { if (ov) { k.textContent = 'Beim Auftrag ablegen'; k.disabled = false; } }, 3000); }, () => { k.disabled = false; k.textContent = 'Ging nicht, nochmals'; }); }, 'image/jpeg', .9);
   }
-  function schliessen(V){ stoppen(); if (ov){ ov.remove(); ov = null; } V.setPause(false); }
+  function schliessen(V){ window.SERVERBILD.aus(); stoppen(); if (ov){ ov.remove(); ov = null; } V.setPause(false); }
   async function oeffnen(V){
     if (ov) return;
     aufbauen(); V.setPause(true);
@@ -272,6 +273,7 @@
     el('format').onchange = () => starten(V).catch(fehler);
     el('speichern').onclick = () => speichern(V);
     el('beilegen').onclick = () => beilegen();
+    el('server').hidden = !window.SERVERBILD.an(); el('server').onclick = () => window.SERVERBILD.zeige({panel, gzip, szene: (w, h) => szeneJson(V, w, h), groesse: () => groesse(V, el('format').value)});
     const leds = V.renderTeile().filter(t => t.licht).length;
     el('licht').hidden = !leds || !V.licht; el('licht').textContent = 'LEDs (' + leds + ')'; el('licht').onclick = () => lichtPanel(V, leds);
     const fehler = e => { console.error(e); if (ov){ el('hinweis').hidden = false; el('hinweis').textContent = 'Das Bild ist auf diesem Gerät nicht möglich (' + (e && e.message || e) + ').'; } };
@@ -294,6 +296,31 @@
     };
     p.querySelector('[data-rd="pzu"]').onclick = () => panel('');
   }
+  function szeneJson(V, w, h, profil){
+    const T = V.THREE, v = new T.Vector3(), teile = [];
+    for (const t of V.renderTeile()){
+      const V3 = [], I = [], indizes = new Map();
+      for (const g of [t.g, t.gm]){
+        if (!g || !g.index) continue;
+        const pos = g.attributes.position;
+        for (let k = 0; k < g.index.count; k++){
+          const j = g.index.getX(k);
+          v.set(pos.getX(j), pos.getY(j), pos.getZ(j)).applyMatrix4(t.M);
+          const P = [Math.round(v.x * 10000), Math.round(v.y * 10000), Math.round(v.z * 10000)];
+          const key = P.join(',');
+          let index = indizes.get(key);
+          if (index === undefined){ index = V3.length / 3; indizes.set(key, index); V3.push(...P); }
+          I.push(index);
+        }
+      }
+      if (!I.length) continue;
+      const L = t.lauf && t.lauf.ax ? {ax:t.lauf.ax.toArray(), u:t.lauf.u.toArray(), v:t.lauf.v.toArray()} : null;
+      teile.push({i:t.i, k:t.k, farbe:t.farbe, holz:!!t.holz, hart:t.hart || '', beize:t.beize || '', stein:t.stein || '', glas:!!t.glas, glasArt:t.glas ? (t.glasArt || 'klar') : '', licht:t.licht || null, glanz:t.glanz || '', textur:t.textur || '', lauf:L, V:V3, I});
+    }
+    const c = V.camera, vw = c.view && c.view.enabled ? c.view : null;
+    return JSON.stringify({v:2, w, h, profil:profil || 'bild', cam:{pos:c.position.toArray(), q:c.quaternion.toArray(), fov:c.fov, offY: vw ? vw.offsetY / vw.fullHeight : 0}, teile});
+  }
+  async function gzip(text){ return new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); }
   function panel(html, art){ const p = el('panel'); p.innerHTML = html; p.hidden = !html; p.dataset.art = art || ''; return p; }
   window.Rendering = { oeffnen, schliessen, offen: () => !!ov };
 })();

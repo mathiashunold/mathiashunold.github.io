@@ -17,7 +17,7 @@ export function farben(){
 function werkzeugAngaben(){
   const f = E('firma'), a = /^#[0-9a-f]{6}$/i.test(f.akzent) ? f.akzent : '#0F5A66', p = ICH(), mit = d => { const s = farbsatz(a, d); s['--auf-f-text'] = aufFarbe(s['--f-text']); return s; };
   let alt = {}; try { alt = JSON.parse(ls.get('werkzeug') || '{}'); } catch(e) {}
-  const neu = {name: p.name, kuerzel: p.kuerzel || '', aendern: recht('auftraege') > 1, firma: {name: f.name, adresse: [[f.strasse, f.hausnr].filter(Boolean).join(' '), [f.plz, f.ort].filter(Boolean).join(' ')].filter(Boolean).join(', '), akzent: a, logo: f.logo || ''}, hell: mit(false), dunkel: mit(true), auftrag: alt.auftrag || null};
+  const neu = {name: p.name, kuerzel: p.kuerzel || '', aendern: recht('auftraege') > 1, bilder: SERVER && recht('auftraege') > 1 && E('module').bilder !== false, firma: {name: f.name, adresse: [[f.strasse, f.hausnr].filter(Boolean).join(' '), [f.plz, f.ort].filter(Boolean).join(' ')].filter(Boolean).join(', '), akzent: a, logo: f.logo || ''}, hell: mit(false), dunkel: mit(true), auftrag: alt.auftrag || null};
   const t = JSON.stringify(neu); if (t !== ls.get('werkzeug')) ls.set('werkzeug', t);
 }
 // Aufmass-Daten eines Betriebs auf diesem Gerät entfernen (Beispielbetrieb zurücksetzen, Gerät abmelden)
