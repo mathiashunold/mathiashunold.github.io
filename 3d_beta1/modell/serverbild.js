@@ -16,13 +16,13 @@ const lage = b => b.stand === 'fertig' ? 'Liegt beim Auftrag unter «Fotos»' : 
 function zeige(h){
   clearTimeout(uhr); const modell = window.B1_MODELL.id, [b0, h0] = h.groesse(), mass = g => { const f = GUETE[g][1] / Math.max(b0, h0); return [Math.round(b0 * f), Math.round(h0 * f)]; };
   const p = h.panel(`<h3>Bild in Fotoqualität</h3><p>Der Server rechnet die jetzige Ansicht. Du kannst das Fenster schliessen, das Bild liegt danach beim Auftrag unter «Fotos».</p>
-    <div class="rd-zeile"><label>Qualität <select data-sb="guete">${Object.entries(GUETE).map(([k, g]) => `<option value="${k}">${g[0]}, ${mass(k).join(' × ')}</option>`).join('')}</select></label></div><p data-sb="was"></p>
+    <div class="rd-zeile"><label>Qualität <select data-sb="guete">${Object.entries(GUETE).map(([k, g]) => `<option value="${k}">${g[0]}, ${mass(k).join(' × ')}</option>`).join('')}</select></label></div><p data-sb="was"></p><p data-sb="rest" hidden></p>
     <div class="rd-zeile"><button type="button" class="haupt" data-sb="los">Rechnen lassen</button><button type="button" data-sb="zu">Zurück</button></div><p data-sb="meldung" role="status"></p><div class="rd-bilder" data-sb="liste"></div>`, 'server');
   const q = n => p.querySelector(`[data-sb="${n}"]`), offen = () => p.isConnected && !p.hidden && p.dataset.art === 'server' && q('liste'), was = () => { q('was').textContent = GUETE[q('guete').value][2] + '.'; };
   was(); q('guete').onchange = was; q('zu').onclick = () => { clearTimeout(uhr); h.panel(''); };
   async function holen(){
-    clearTimeout(uhr); let l; try { l = (await ruf('GET', '?modell=' + encodeURIComponent(modell))).liste; } catch(e) { if (offen()) { q('meldung').textContent = e.message; uhr = setTimeout(holen, 10000); } return; }
-    if (!offen()) return; const ziel = q('liste');
+    clearTimeout(uhr); let l, a; try { a = await ruf('GET', '?modell=' + encodeURIComponent(modell)); l = a.liste; } catch(e) { if (offen()) { q('meldung').textContent = e.message; uhr = setTimeout(holen, 10000); } return; }
+    if (!offen()) return; const ziel = q('liste'), mit = Number.isInteger(a.tag); q('rest').hidden = !mit; if (mit) q('rest').textContent = `Heute ${a.heute} von ${a.tag} Bildern gebraucht.`;
     ziel.innerHTML = l.map(b => `<div class="rd-bild" data-stand="${esc(b.stand)}" data-id="${esc(b.id)}">${b.stand === 'fertig' ? '<img alt="Fertiges Bild">' : ''}<span>${esc((GUETE[b.guete] || [''])[0])}, ${zeit(b.zeit)}<br>${esc(lage(b))}</span></div>`).join('');
     for (const b of l) if (b.stand === 'fertig') { if (!bilder[b.id]) bilder[b.id] = fetch('../api/datei/' + b.id).then(r => r.ok ? r.blob() : Promise.reject(new Error(r.status))).then(x => URL.createObjectURL(new Blob([x], {type: 'image/jpeg'})));
       bilder[b.id].then(u => { const d = ziel.querySelector(`[data-id="${b.id}"]`); if (!d) return; d.querySelector('img').src = u; if (!d.querySelector('a')) { const a = document.createElement('a'); a.href = u; a.download = 'Bild-' + String(window.B1_MODELL.nr || 'Modell').replace(/[^\w-]+/g, '_') + '.jpg'; a.textContent = 'Herunterladen'; a.style.cssText = 'display:inline-block;padding:4px 6px 8px;color:inherit;font-size:13px'; d.append(a); } }, () => { delete bilder[b.id]; const i = ziel.querySelector(`[data-id="${b.id}"] img`); if (i) i.remove(); }); }

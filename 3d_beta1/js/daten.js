@@ -9,7 +9,7 @@ import {SERVER, Server, ruf as serverRuf} from './server.js';
 
 export const SAMMLUNGEN = ['einstellungen', 'team', 'kontakte', 'auftraege', 'belege', 'eingang', 'bestellungen', 'artikel', 'bewegungen', 'zeiten', 'plan', 'abwesend', 'aufgaben', 'notizen', 'dateien', 'abnahmen', 'maengel', 'spesen', 'modelle', 'vorlagen', 'kundenlinks', 'rueckmeldungen', 'protokoll'];
 export const S = Object.fromEntries(SAMMLUNGEN.map(s => [s, {}]));
-export const zustand = {modus: null, ich: null, stand: 'lokal', fehler: '', letzte: null, rev: 0, direkt: false, gesperrt: [], tickets: {wartet: [], liste: [], stand: ''}};   // direkt: ohne Zwischenspeicher (beim Anlegen der Beispieldaten)
+export const zustand = {modus: null, ich: null, stand: 'lokal', fehler: '', letzte: null, rev: 0, direkt: false, gesperrt: [], beta: [], tickets: {wartet: [], liste: [], stand: ''}};   // direkt: ohne Zwischenspeicher (beim Anlegen der Beispieldaten)
 const hoerer = new Set(); export const beiAenderung = f => { hoerer.add(f); return () => hoerer.delete(f); };
 const melde = was => { zustand.rev++; for (const f of hoerer) f(was); };
 
@@ -143,7 +143,7 @@ async function tauschen(){
     if (r.voll) { for (const s of SAMMLUNGEN) { const alt = S[s]; S[s] = Object.fromEntries((r.eintraege[s] || []).map(x => [x.id, x])); for (const t of offen) { const [o, id] = t.split('/'); if (o === s && alt[id]) S[s][id] = S[s][id] ? einsAus(alt[id], S[s][id]) : alt[id]; } b.add(s); } neu = true; }
     else for (const [s, n] of Object.entries(r.eintraege)) if (S[s]) { for (const x of n) { const alt = S[s][x.id]; if (!alt || alt.zeit !== x.zeit || !alt.pw !== !x.pw) neu = true; S[s][x.id] = alt && offen.has(s + '/' + x.id) ? einsAus(alt, x) : x; } b.add(s); }
     for (const {s, id, statt} of r.nein || []) { if (statt) S[s][id] = statt; else delete S[s][id]; b.add(s); neu = true; } for (const [s, id] of r.weg || []) if (S[s] && S[s][id]) { delete S[s][id]; b.add(s); neu = true; }
-    zustand.rev++; await idbKette; for (const s of b) await ablage(s); zustand.tickets.fern = r.tickets || ''; m = {rev: r.rev, sicht: r.sicht, gesperrt: r.gesperrt || []}; if (String(m.gesperrt) !== String(zustand.gesperrt)) { zustand.gesperrt = m.gesperrt; zustand.rev++; neu = true; } await metaSetzen('server', m); await metaSetzen('offen:' + TAB, [...offen]); if ((r.nein || []).length) melde('abgelehnt');
+    zustand.rev++; await idbKette; for (const s of b) await ablage(s); zustand.tickets.fern = r.tickets || ''; m = {rev: r.rev, sicht: r.sicht, gesperrt: r.gesperrt || [], beta: r.beta || []}; if (String([m.gesperrt, '|', m.beta]) !== String([zustand.gesperrt, '|', zustand.beta])) { zustand.gesperrt = m.gesperrt; zustand.beta = m.beta; zustand.rev++; neu = true; } await metaSetzen('server', m); await metaSetzen('offen:' + TAB, [...offen]); if ((r.nein || []).length) melde('abgelehnt');
   }
   return neu;
 }
@@ -206,7 +206,7 @@ export async function starte(modus){
   await idbKette; zustand.modus = modus; ls.set('modus', modus);
   zustand.geraet = ls.get('geraet') || neueId(); ls.set('geraet', zustand.geraet);
   if (db) db.close();
-  db = await oeffne('b1-' + modus); for (const p of Object.keys(shas)) delete shas[p]; Fern.zuletzt = null; offen.clear(); zustand.gesperrt = SERVER && modus === 'firma' && ((await metaLesen('server')) || {}).gesperrt || [];
+  db = await oeffne('b1-' + modus); for (const p of Object.keys(shas)) delete shas[p]; Fern.zuletzt = null; offen.clear(); { const m = SERVER && modus === 'firma' && await metaLesen('server') || {}; zustand.gesperrt = m.gesperrt || []; zustand.beta = m.beta || []; }
   zustand.tickets = Object.assign({liste: [], stand: ''}, SERVER && modus === 'firma' ? await metaLesen('tickets') : null, {wartet: []}); if (SERVER && modus === 'firma') for (const x of ((await idb('meta', 'readonly', st => st.getAllKeys())) || []).filter(x => /^ticket:/.test(x))) zustand.tickets.wartet.push(await metaLesen(x));
   for (const s of SAMMLUNGEN) { S[s] = (await idb('d', 'readonly', st => st.get(s))) || {}; Object.assign(shas, (await idb('d', 'readonly', st => st.get(s + ':sha'))) || {}); }
   S.protokoll = Object.fromEntries(Object.entries(S.protokoll).filter(([, x]) => (x.zeit || '').slice(0, 7) >= altAb()));
@@ -223,7 +223,7 @@ export async function beispielNeu(){
   await idb('blob', 'readwrite', s => s.clear()); melde('alles'); sende({neu: true});
 }
 /** Alle Daten des Betriebs von diesem Gerät entfernen (sie liegen auf dem Server) */
-export async function geraetLeeren(){ await idbKette; clearTimeout(spTimer); zustand.modus = null; zustand.gesperrt = []; zustand.tickets = {wartet: [], liste: [], stand: ''}; offen.clear(); for (const s of SAMMLUNGEN) S[s] = {}; if (db) { db.close(); db = null; } await new Promise(ok => { const r = indexedDB.deleteDatabase('b1-firma'); r.onsuccess = r.onerror = r.onblocked = ok; }); zustand.rev++; }
+export async function geraetLeeren(){ await idbKette; clearTimeout(spTimer); zustand.modus = null; zustand.gesperrt = []; zustand.beta = []; zustand.tickets = {wartet: [], liste: [], stand: ''}; offen.clear(); for (const s of SAMMLUNGEN) S[s] = {}; if (db) { db.close(); db = null; } await new Promise(ok => { const r = indexedDB.deleteDatabase('b1-firma'); r.onsuccess = r.onerror = r.onblocked = ok; }); zustand.rev++; }
 export const andereNeuLaden = () => { try { kanal && kanal.postMessage({modus: 'firma', neu: true}); } catch(e) { /* nur dieses Fenster */ } };
 export async function allesErsetzen(d){ for (const s of SAMMLUNGEN) if (d[s]) { S[s] = mische(S[s], d[s]); ablegen(s, Object.values(d[s])); } zustand.rev++; await idbKette; melde('alles'); sende({neu: true}); }
 addEventListener('online', abgleich);
