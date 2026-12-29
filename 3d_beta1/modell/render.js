@@ -61,7 +61,8 @@
     const P = new Float32Array(idx.length*3), v = new T.Vector3();
     idx.forEach((j, k)=>{ v.set(pos.getX(j), pos.getY(j), pos.getZ(j)).applyMatrix4(M); P[k*3] = v.x; P[k*3+1] = v.y; P[k*3+2] = v.z; });
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3)); g.computeVertexNormals();
-    if (t.holz && t.lauf && t.lauf.ax){
+    const bild = !t.glas && !t.licht && t.textur && window.V3D.dekorBild(t.textur);
+    if ((t.holz || bild) && t.lauf && t.lauf.ax){
       const ax = new T.Vector3(t.lauf.ax.x, t.lauf.ax.y, t.lauf.ax.z), u = new T.Vector3(t.lauf.u.x, t.lauf.u.y, t.lauf.u.z), n = new T.Vector3(t.lauf.v.x, t.lauf.v.y, t.lauf.v.z);
       const UV = new Float32Array(idx.length*2), a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), nn = new T.Vector3();
       const ver = (t.i * 0.6180339) % 1;
@@ -70,7 +71,7 @@
         nn.subVectors(b, a).cross(c.clone().sub(a)).normalize();
         const dn = Math.abs(nn.dot(n)), du = Math.abs(nn.dot(u)), da = Math.abs(nn.dot(ax));
         const [e1, e2] = dn >= du && dn >= da ? [ax, u] : du >= da ? [ax, n] : [u, n];
-        for (let q = 0; q < 3; q++){ const p = [a, b, c][q]; UV[(k+q)*2] = p.dot(e1) / HOLZ_M[0] + ver; UV[(k+q)*2+1] = p.dot(e2) / HOLZ_M[1] + ver * 3; }
+        for (let q = 0; q < 3; q++){ const p = [a, b, c][q]; if (bild) { const stirn = e1 === u; UV[(k+q)*2] = p.dot(stirn ? e1 : e2) / bild.breite; UV[(k+q)*2+1] = p.dot(stirn ? e2 : e1); } else { UV[(k+q)*2] = p.dot(e1) / HOLZ_M[0] + ver; UV[(k+q)*2+1] = p.dot(e2) / HOLZ_M[1] + ver * 3; } }
       }
       g.setAttribute('uv', new T.BufferAttribute(UV, 2));
     }
@@ -79,7 +80,7 @@
   const RAUH = {naturmatt:0.85, stumpfmatt:0.72, matt:0.58, seidenmatt:0.4, seidenglanz:0.26, glanz:0.14, hochglanz:0.05};
   const matCache = {};
   function material(T, t){
-    const k = (t.licht ? 'l' + t.licht.k + t.licht.h : t.glas ? 'g' + (t.glasArt || '') : t.k === 'hw' ? 'm' : t.holz ? 'h' : t.stein ? 's' : 'u') + t.farbe + (t.glanz || '');
+    const k = (t.licht ? 'l' + t.licht.k + t.licht.h : t.glas ? 'g' + (t.glasArt || '') : t.k === 'hw' ? 'm' : t.holz ? 'h' : t.stein ? 's' : 'u') + t.farbe + (t.glanz || '') + (t.textur && window.V3D.dekorBild(t.textur) && t.lauf && t.lauf.ax ? t.textur : '');
     if (!matCache[k]){ matCache[k] = materialNeu(T, t); matCache[k].side = T.DoubleSide; if (t.glanz && RAUH[t.glanz] != null && !t.glas && t.k !== 'hw') matCache[k].roughness = RAUH[t.glanz]; }
     return matCache[k];
   }
@@ -98,6 +99,8 @@
     }
     if (t.k === 'hw') return new T.MeshStandardMaterial({color:t.farbe, metalness:0.75, roughness:0.32});
     if (t.k === 'bst') return new T.MeshStandardMaterial({color:t.farbe, roughness:0.9, metalness:0});
+    const bild = t.textur && t.lauf && t.lauf.ax && window.V3D.dekorBild(t.textur);
+    if (bild) { const m = new T.Texture(bild.tex.image); m.wrapS = m.wrapT = T.RepeatWrapping; m.colorSpace = T.SRGBColorSpace; m.needsUpdate = true; return new T.MeshStandardMaterial({color:0xffffff, map:m, roughness:0.55, metalness:0}); }
     if (t.holz) return new T.MeshStandardMaterial({color:0xffffff, map:holzBild(T, t.farbe), roughness:0.62, metalness:0});
     if (t.stein) return new T.MeshStandardMaterial({color:t.farbe, roughness:0.55, metalness:0});
     return new T.MeshStandardMaterial({color:t.farbe, roughness:0.48, metalness:0});

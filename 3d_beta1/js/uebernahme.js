@@ -4,6 +4,7 @@ import {S, E, alle, speichere, eSetzen, Fern, abgleich, fertigGespeichert, datei
 import {heute, montag, jetzt, ls, tagVon} from './kern.js';
 import {auswerten} from './modell.js';
 import {ohnePasswort, text} from '../lib/krypto.js';
+import {SERVER} from './server.js';
 
 const PH = ['planung', 'produktion', 'montage', 'abrechnen', 'fertig'], ALT = [0, 0, 0, 1, 4], schluessel = t => String(t || '').trim().toLowerCase();
 const GRUPPE = {admin: 'leitung', projektleitung: 'projekt', werkstatt: 'werkstatt'}, ARBEIT = {avor: 'avor', prod: 'bank', mont: 'montage'};
@@ -74,5 +75,5 @@ async function modelleHolen(farben, zeig){
     await Fern.beilegen([[p, null, Fern.b64(JSON.stringify({v: 2, bibliothek: alt.bibliothek || {}, mat: {...mat, ...alt.mat}, auftrag: {...auf, ...alt.auftrag}}, null, 1))]], 'Farben aus dem bisherigen System'); }
   return {modelle: n};
 }
-/** Farbe und Art bleiben, Bilder aus Herstellersammlungen gehören nicht in dieses Programm */
-const nurFarbe = ({textur, materialId, ...x}) => x;
+/** Farbe und Art bleiben. Dekore behalten ihr Bild nur am eigenen Server, dort gehört die Standardbibliothek dazu. */
+const nurFarbe = ({textur, materialId, ...x}) => SERVER && /^(egger|swisskrono)\//.test(textur || '') ? {...x, textur, materialId} : x;

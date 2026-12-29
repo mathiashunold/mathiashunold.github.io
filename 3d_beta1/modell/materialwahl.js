@@ -3,6 +3,7 @@
 window.B1_MATERIAL = function(k){
 'use strict';
 const A = window.AUSSEHEN, {D, P, esc} = k, NEBEN = ['hw', 'mach', 'el', 'bst'];
+A.dekore('../lib/');
 const liste = () => { try { return JSON.parse(localStorage.getItem('w-materialien') || 'null'); } catch(e) { return null; } };
 const zaehle = {}; D.mats.forEach(m => { zaehle[m.name0] = (zaehle[m.name0] || 0) + 1; });
 /** Materialien, die im Modell sichtbar etwas ausmachen. Teile ohne Stückliste bringen ihr Material selber mit (p.x.mat). */
