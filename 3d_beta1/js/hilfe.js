@@ -1,7 +1,8 @@
 /* Hilfe: kurze Anleitungen, nur zu Bereichen, die man auch sieht. */
-import {esc, trifft} from './kern.js';
-import {kopf, seite, recht, SUCHE, knopf, fenster, felder, aktionen, meldung, ICH, ort} from './ui.js';
-import {E, S, alle, speichere, zustand} from './daten.js';
+import {esc, trifft, dat, jetzt, ls, neueId} from './kern.js';
+import {kopf, seite, recht, SUCHE, ZUTUN, knopf, fenster, felder, aktionen, meldung, abschnitt, stand, ICH, ort} from './ui.js';
+import {SERVER} from './server.js';
+import {E, S, alle, speichere, zustand, ticketMelden} from './daten.js';
 import {FASSUNG} from './standard.js';
 import {pname} from './teile.js';
 const H = [
@@ -30,7 +31,22 @@ const H = [
 ];
 /** Wer Meldungen zum Programm bekommt: laut Einstellungen, sonst die erste Person, die Einstellungen ändern darf */
 const betreuer = () => { const b = S.team[E('app').betreuung]; if (b && !b.weg && b.aktiv !== false) return b.id; const p = alle('team').filter(p => p.aktiv !== false && ((E('rollen').find(r => r.id === p.rolle) || {}).rechte || {}).einstellungen > 1).sort((a, b) => (a.reihe ?? 50) - (b.reihe ?? 50))[0]; return p ? p.id : ICH().id; };
+// ---------- Meldungen am eigenen Server: Tickets für die Betreuung ----------
+const amServer = () => SERVER && zustand.modus === 'firma', TSTAND = {offen: ['Offen', 'warn'], arbeit: ['In Arbeit', 'neu'], erledigt: ['Erledigt', 'gut']}, MAXTEXT = 4000;
+const gesehen = () => { try { return JSON.parse(ls.get('ticketsgesehen') || '{}'); } catch(e) { return {}; } }, neueAntworten = () => { const g = gesehen(); return amServer() ? zustand.tickets.liste.filter(t => t.antwort && g[t.nr] !== t.antwortZeit) : []; };
+const ticketHtml = t => `<li class="ticket"><span class="t"><b>${esc(t.text)}</b><small>${t.nr ? `Ticket ${t.nr}, ` : ''}${esc(t.art)}, ${dat(t.zeit)}</small>${t.antwort ? `<span class="antwort"><small>Antwort vom ${dat(t.antwortZeit)}</small>${esc(t.antwort)}</span>` : ''}${t.fehler ? `<small>${esc(t.fehler)}</small>` : ''}</span>${t.nr ? stand(...TSTAND[t.stand]) : stand('Wird noch gesendet', 'warn')}</li>`;
+function ticketsHtml(){ const {wartet, liste} = zustand.tickets, l = [...wartet, ...liste.filter(t => !wartet.some(w => w.id === t.id))]; return amServer() && l.length ? `<div id="hmeldungen">${abschnitt('Deine Meldungen', `<ul class="liste">${l.map(ticketHtml).join('')}</ul>`)}</div>` : ''; }
+let vorher = ''; addEventListener('hashchange', ev => { const h = new URL(ev.oldURL).hash; if (h && !/^#\/hilfe/.test(h)) vorher = h; });   // gemeldet wird in der Hilfe, gemeint ist die Seite davor
+async function ticketFenster(){
+  const hier = '#/' + ort().teile.join('/'), seite_ = (/^#\/hilfe/.test(hier) && vorher || hier).split('?')[0].replace(/[^\w\/#-]/g, ''); let d = null;
+  if (!await fenster({titel: 'Problem oder Wunsch melden', ja: 'Senden', inhalt: felder({n: 'art', l: 'Worum geht es?', t: 'wahl', opt: [['Fehler', 'Etwas funktioniert nicht'], ['Wunsch', 'Ich habe einen Wunsch'], ['Frage', 'Ich habe eine Frage']], k: 'ganz'}, {n: 'text', l: 'Beschreibung', t: 'lang', pflicht: true, k: 'ganz', zeilen: 5, platz: 'Was wolltest du machen, und was ist stattdessen passiert?'}) + '<p class="leise-t">Geht an die Betreuung des Programms, nicht an deinen Betrieb. Bitte keine Kundendaten hineinschreiben. Dein Name, Seite, Gerät und Programmfassung werden mitgeschickt.</p>',
+    fertig: x => { if (x.text.length > MAXTEXT) { meldung(`Bitte kürzen: höchstens ${MAXTEXT} Zeichen, jetzt sind es ${x.text.length}.`, 'warn'); return false; } d = x; }})) return;
+  const t = await ticketMelden({id: neueId() + neueId(), person: ICH().id, art: d.art, text: d.text, seite: seite_, geraet: `${innerWidth} × ${innerHeight} Pixel, ${navigator.userAgent}`, fassung: FASSUNG, zeit: jetzt()});
+  meldung(t ? `Danke, die Meldung ist angekommen (Ticket ${t.nr}). Die Antwort findest du unter «Hilfe».` : 'Die Meldung ist auf dem Gerät gesichert und wird gesendet, sobald der Server erreichbar ist.');
+}
+ZUTUN.push(() => neueAntworten().map(t => ({prio: 2, z: 'mail', titel: 'Antwort auf deine Meldung', unter: t.text.split('\n')[0].slice(0, 80), ziel: '#/hilfe/meldungen'})));
 aktionen({async melden(){
+  if (amServer()) return ticketFenster();
   const seite_ = '#/' + ort().teile.map(t => String(t).replace(/[^\w-]/g, '')).filter(Boolean).join('/'), technik = `Seite ${seite_}, Fassung ${FASSUNG}, ${innerWidth} × ${innerHeight} Pixel, ${navigator.userAgent}`, mail = E('app').rueckmeldung, an = betreuer(); let d = null;
   if (!await fenster({titel: 'Problem oder Wunsch melden', ja: 'Senden', inhalt: felder({n: 'art', l: 'Worum geht es?', t: 'wahl', opt: [['Fehler', 'Etwas funktioniert nicht'], ['Wunsch', 'Ich habe einen Wunsch'], ['Frage', 'Ich habe eine Frage']], k: 'ganz'}, {n: 'text', l: 'Beschreibung', t: 'lang', pflicht: true, k: 'ganz', zeilen: 5, platz: 'Was wolltest du machen, und was ist stattdessen passiert?'}) + `<p class="leise-t">Geht als Aufgabe an ${esc(pname(an))}. Seite, Gerät und Programmfassung werden mitgeschickt.</p>`,
     fertig: x => { d = x; speichere('aufgaben', {titel: `${x.art}: ${x.text.split('\n')[0].slice(0, 70)}`, text: `${x.text}\n\n${technik}`, zust: an, faellig: '', auftrag: '', meldung: true}, 'Problem gemeldet: ' + x.art); }})) return;
@@ -38,5 +54,5 @@ aktionen({async melden(){
 }});
 const da = () => H.filter(x => (!x[1] || recht(x[1]) > 0) && (!x[3] || (E('module') || {})[x[3]] !== false));
 const art = ([t, , l], i, auf) => `<details class="hilfe" id="h${H.findIndex(x => x[0] === t)}"${auf ? ' open' : ''}><summary>${esc(t)}</summary><ol>${l.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>`;
-seite('hilfe', {zeige([, n]){ const r = E('app').rueckmeldung; return kopf('Hilfe', {rechts: knopf('Problem oder Wunsch melden', 'melden', {z: 'mail'})}) + `<div class="schmal">${da().map((x, i) => art(x, i, n !== undefined && H.indexOf(x) === +n)).join('')}<p class="leise-t" style="margin-top:22px">${r ? `Fragen oder Wünsche? <a href="mailto:${esc(r)}">${esc(r)}</a>` : `Fragen? Wende dich an ${esc(pname(betreuer()))}.`} Fassung ${FASSUNG}</p></div>`; }, nach(s, [, n]){ if (n !== undefined) document.getElementById('h' + n)?.scrollIntoView({block: 'start'}); }});
+seite('hilfe', {zeige([, n]){ const r = E('app').rueckmeldung; return kopf('Hilfe', {rechts: knopf('Problem oder Wunsch melden', 'melden', {z: 'mail'})}) + `<div class="schmal">${ticketsHtml()}${da().map((x, i) => art(x, i, n !== undefined && H.indexOf(x) === +n)).join('')}<p class="leise-t" style="margin-top:22px">${r ? `Fragen oder Wünsche? <a href="mailto:${esc(r)}">${esc(r)}</a>` : amServer() ? 'Fragen, Fehler und Wünsche kannst du oben melden.' : `Fragen? Wende dich an ${esc(pname(betreuer()))}.`} Fassung ${FASSUNG}</p></div>`; }, nach(s, [, n]){ const a = neueAntworten(); if (a.length) ls.set('ticketsgesehen', JSON.stringify(Object.assign(gesehen(), Object.fromEntries(a.map(t => [t.nr, t.antwortZeit]))))); if (n !== undefined) document.getElementById('h' + n)?.scrollIntoView({block: 'start'}); }});
 SUCHE.push({titel: 'Hilfe', suche: t => t ? da().filter(x => trifft(x[0] + ' ' + x[2].join(' '), t)).map(x => ({text: x[0], unter: 'Anleitung', ziel: '#/hilfe/' + H.indexOf(x)})) : []});

@@ -9,7 +9,7 @@ import {SERVER, Server, ruf as serverRuf} from './server.js';
 
 export const SAMMLUNGEN = ['einstellungen', 'team', 'kontakte', 'auftraege', 'belege', 'eingang', 'bestellungen', 'artikel', 'bewegungen', 'zeiten', 'plan', 'abwesend', 'aufgaben', 'notizen', 'dateien', 'abnahmen', 'maengel', 'spesen', 'modelle', 'vorlagen', 'kundenlinks', 'rueckmeldungen', 'protokoll'];
 export const S = Object.fromEntries(SAMMLUNGEN.map(s => [s, {}]));
-export const zustand = {modus: null, ich: null, stand: 'lokal', fehler: '', letzte: null, rev: 0, direkt: false, gesperrt: []};   // direkt: ohne Zwischenspeicher (beim Anlegen der Beispieldaten)
+export const zustand = {modus: null, ich: null, stand: 'lokal', fehler: '', letzte: null, rev: 0, direkt: false, gesperrt: [], tickets: {wartet: [], liste: [], stand: ''}};   // direkt: ohne Zwischenspeicher (beim Anlegen der Beispieldaten)
 const hoerer = new Set(); export const beiAenderung = f => { hoerer.add(f); return () => hoerer.delete(f); };
 const melde = was => { zustand.rev++; for (const f of hoerer) f(was); };
 
@@ -123,6 +123,15 @@ export const Fern = {
 /** Gibt es im verbundenen Speicher ein bisheriges System zum Übernehmen? Einmal je Start gefragt, null = noch nicht bekannt. */
 let alt = null; export const altBekannt = () => alt;
 export async function altSuchen(){ if (SERVER) return alt = false; if (alt == null) { alt = false; try { alt = !!await Fern.ruf('GET', '/git/ref/heads/kontrolle'); } catch(e) { alt = null; } } return alt; }
+// ---------- Meldungen an die Betreuung (nur eigener Server) ----------
+/** Schickt, was auf diesem Gerät noch wartet. Die Kennung sorgt dafür, dass nichts doppelt entsteht. */
+async function ticketsSenden(){
+  const rest = []; for (const k of ((await idb('meta', 'readonly', st => st.getAllKeys())) || []).filter(k => /^ticket:/.test(k))) {
+    const t = await metaLesen(k); if (!t || t.person !== zustand.ich) continue; try { await Server.ticket(t); await idb('meta', 'readwrite', st => st.delete(k)); } catch(e) { rest.push(Object.assign(t, {fehler: e.netz ? '' : e.message})); } } zustand.tickets.wartet = rest;
+}
+async function ticketsHolen(){ const r = await Server.tickets(); zustand.tickets.liste = r.liste; zustand.tickets.stand = r.stand; await metaSetzen('tickets', {liste: r.liste, stand: r.stand}); }
+/** Neue Meldung: zuerst auf dem Gerät sichern, dann senden. Antwortet mit dem Ticket oder null, solange es wartet. */
+export async function ticketMelden(t){ await metaSetzen('ticket:' + t.id, t); try { await ticketsSenden(); await ticketsHolen(); } catch(e) { /* der nächste Abgleich holt es nach */ } melde('fern'); return zustand.tickets.liste.find(x => x.id === t.id) || null; }
 let laeuft = null, nochmal = false;
 /** Abgleich mit dem eigenen Server: eigene Änderungen hin, Änderungen der anderen zurück. Der Server prüft die Rechte jeder Änderung. */
 async function tauschen(){
@@ -134,11 +143,11 @@ async function tauschen(){
     if (r.voll) { for (const s of SAMMLUNGEN) { const alt = S[s]; S[s] = Object.fromEntries((r.eintraege[s] || []).map(x => [x.id, x])); for (const t of offen) { const [o, id] = t.split('/'); if (o === s && alt[id]) S[s][id] = S[s][id] ? einsAus(alt[id], S[s][id]) : alt[id]; } b.add(s); } neu = true; }
     else for (const [s, n] of Object.entries(r.eintraege)) if (S[s]) { for (const x of n) { const alt = S[s][x.id]; if (!alt || alt.zeit !== x.zeit || !alt.pw !== !x.pw) neu = true; S[s][x.id] = alt && offen.has(s + '/' + x.id) ? einsAus(alt, x) : x; } b.add(s); }
     for (const {s, id, statt} of r.nein || []) { if (statt) S[s][id] = statt; else delete S[s][id]; b.add(s); neu = true; } for (const [s, id] of r.weg || []) if (S[s] && S[s][id]) { delete S[s][id]; b.add(s); neu = true; }
-    zustand.rev++; await idbKette; for (const s of b) await ablage(s); m = {rev: r.rev, sicht: r.sicht, gesperrt: r.gesperrt || []}; if (String(m.gesperrt) !== String(zustand.gesperrt)) { zustand.gesperrt = m.gesperrt; zustand.rev++; neu = true; } await metaSetzen('server', m); await metaSetzen('offen:' + TAB, [...offen]); if ((r.nein || []).length) melde('abgelehnt');
+    zustand.rev++; await idbKette; for (const s of b) await ablage(s); zustand.tickets.fern = r.tickets || ''; m = {rev: r.rev, sicht: r.sicht, gesperrt: r.gesperrt || []}; if (String(m.gesperrt) !== String(zustand.gesperrt)) { zustand.gesperrt = m.gesperrt; zustand.rev++; neu = true; } await metaSetzen('server', m); await metaSetzen('offen:' + TAB, [...offen]); if ((r.nein || []).length) melde('abgelehnt');
   }
   return neu;
 }
-export const nochOffen = () => offen.size + alle('dateien').filter(d => d.lokal === zustand.geraet && !d.oben).length;
+export const nochOffen = () => offen.size + zustand.tickets.wartet.length + alle('dateien').filter(d => d.lokal === zustand.geraet && !d.oben).length;
 /** Neuere Dateien lesen und zusammenführen; antwortet, ob etwas dazukam */
 async function holen(){
   const l = (await Fern.liste()) || (await Fern.anlegen()) || {}, an = Object.keys(l).filter(p => shas[p] !== l[p] && S[samml(p)] && !zuAlt(p)), b = new Set();
@@ -152,7 +161,8 @@ export function abgleich(){
     if (!navigator.onLine) { zustand.stand = 'offline'; melde('stand'); return; }
     zustand.stand = 'laeuft'; melde('stand');
     try {
-      let neu = SERVER ? await tauschen() : await holen(), versuch = 0; const zuTun = new Set(SERVER ? [] : offen), pfad = t => 'app/' + t + '.json';
+      if (SERVER) await ticketsSenden().catch(() => {});   // zuerst: Eine Meldung soll auch ankommen, wenn der Abgleich gerade nicht geht
+      let neu = SERVER ? await tauschen() : await holen(), versuch = 0; if (SERVER && zustand.modus === 'firma' && zustand.tickets.fern !== zustand.tickets.stand) neu = await ticketsHolen().then(() => true, () => neu); const zuTun = new Set(SERVER ? [] : offen), pfad = t => 'app/' + t + '.json';
       while (zuTun.size) {
         const l = [...zuTun].slice(0, 60), text = l.length > 3 ? l.length + ' Bereiche' : l.join(', '); for (const t of l) { offen.delete(t); zuTun.delete(t); }
         const inhalt = l.map(t => [pfad(t), b64(JSON.stringify(inhaltVon(t)))]);
@@ -197,6 +207,7 @@ export async function starte(modus){
   zustand.geraet = ls.get('geraet') || neueId(); ls.set('geraet', zustand.geraet);
   if (db) db.close();
   db = await oeffne('b1-' + modus); for (const p of Object.keys(shas)) delete shas[p]; Fern.zuletzt = null; offen.clear(); zustand.gesperrt = SERVER && modus === 'firma' && ((await metaLesen('server')) || {}).gesperrt || [];
+  zustand.tickets = Object.assign({liste: [], stand: ''}, SERVER && modus === 'firma' ? await metaLesen('tickets') : null, {wartet: []}); if (SERVER && modus === 'firma') for (const x of ((await idb('meta', 'readonly', st => st.getAllKeys())) || []).filter(x => /^ticket:/.test(x))) zustand.tickets.wartet.push(await metaLesen(x));
   for (const s of SAMMLUNGEN) { S[s] = (await idb('d', 'readonly', st => st.get(s))) || {}; Object.assign(shas, (await idb('d', 'readonly', st => st.get(s + ':sha'))) || {}); }
   S.protokoll = Object.fromEntries(Object.entries(S.protokoll).filter(([, x]) => (x.zeit || '').slice(0, 7) >= altAb()));
   // noch nicht übertragene Änderungen aus früheren (auch geschlossenen) Fenstern übernehmen
@@ -212,7 +223,7 @@ export async function beispielNeu(){
   await idb('blob', 'readwrite', s => s.clear()); melde('alles'); sende({neu: true});
 }
 /** Alle Daten des Betriebs von diesem Gerät entfernen (sie liegen auf dem Server) */
-export async function geraetLeeren(){ await idbKette; clearTimeout(spTimer); zustand.modus = null; zustand.gesperrt = []; offen.clear(); for (const s of SAMMLUNGEN) S[s] = {}; if (db) { db.close(); db = null; } await new Promise(ok => { const r = indexedDB.deleteDatabase('b1-firma'); r.onsuccess = r.onerror = r.onblocked = ok; }); zustand.rev++; }
+export async function geraetLeeren(){ await idbKette; clearTimeout(spTimer); zustand.modus = null; zustand.gesperrt = []; zustand.tickets = {wartet: [], liste: [], stand: ''}; offen.clear(); for (const s of SAMMLUNGEN) S[s] = {}; if (db) { db.close(); db = null; } await new Promise(ok => { const r = indexedDB.deleteDatabase('b1-firma'); r.onsuccess = r.onerror = r.onblocked = ok; }); zustand.rev++; }
 export const andereNeuLaden = () => { try { kanal && kanal.postMessage({modus: 'firma', neu: true}); } catch(e) { /* nur dieses Fenster */ } };
 export async function allesErsetzen(d){ for (const s of SAMMLUNGEN) if (d[s]) { S[s] = mische(S[s], d[s]); ablegen(s, Object.values(d[s])); } zustand.rev++; await idbKette; melde('alles'); sende({neu: true}); }
 addEventListener('online', abgleich);
