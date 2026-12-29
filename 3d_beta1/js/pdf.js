@@ -104,9 +104,9 @@ function summenBlock(b, x, s){
     z('Gesamtbetrag ohne MWST', geld(s.netto)); for (const g of s.gruppen) if (g.satz) z(`MWST ${zahl(g.satz)} % auf ${geld(g.netto)}`, geld(g.mwst)); z('Gesamtbetrag inkl. MWST', geld(s.brutto), {fett: true});
     for (const f of s.frueher) { z(`abzüglich ${f.titel} ${f.nr}`, '-' + geld(f.total)); b.y += 3.800; b.t(110, b.y, `vom ${dat(f.datum)}, darin MWST ${geld(f.mwst)}`, {g: 8.500, farbe: b.grau}); }
     z('Restbetrag ohne MWST', geld(s.nettoRest)); for (const g of s.rg) if (g.satz) z(`MWST ${zahl(g.satz)} % auf ${geld(g.netto)}`, geld(g.mwst));
-  } else { z('Total ohne MWST', geld(s.netto)); for (const g of s.gruppen) if (g.satz) z(`MWST ${zahl(g.satz)} % auf ${geld(g.netto)}`, geld(g.mwst)); }
+  } else if (s.gruppen.some(g => g.satz)) { z('Total ohne MWST', geld(s.netto)); for (const g of s.gruppen) if (g.satz) z(`MWST ${zahl(g.satz)} % auf ${geld(g.netto)}`, geld(g.mwst)); }
   if (Math.abs(s.rundung) >= .005) z('Rundung', geld(s.rundung).replace('−', '-'));
-  b.y += 2.500; b.linie(110, b.y, R, b.y, 1); z(x.art === 'rechnung' ? 'Zu bezahlen CHF' : x.art === 'gutschrift' ? 'Gutschrift CHF' : 'Total CHF inkl. MWST', geld(s.total), {fett: true, g: 12.500}); b.y += x.art === 'rechnung' ? 3.500 : 5;
+  b.y += 2.500; b.linie(110, b.y, R, b.y, 1); z(x.art === 'rechnung' ? 'Zu bezahlen CHF' : x.art === 'gutschrift' ? 'Gutschrift CHF' : s.gruppen.some(g => g.satz) ? 'Total CHF inkl. MWST' : 'Total CHF', geld(s.total), {fett: true, g: 12.500}); b.y += x.art === 'rechnung' ? 3.500 : 5;
 }
 export async function belegPdf(x){
   const a = hole('auftraege', x.auftrag), p = hole('team', x.zust), s = belegSummen(x), re = x.art === 'rechnung', ohnePreis = x.art === 'lieferschein', titel = `${x.titel}${x.nr ? ' ' + x.nr : ' (Entwurf)'}`, b = await Blatt.neu({titel}), wo = a ? a.objektAdresse || a.objekt : '';
@@ -119,8 +119,8 @@ export async function belegPdf(x){
   if (x.art === 'offerte' || x.art === 'lieferschein') { b.platz(26); b.y += 4; b.t(L, b.y, x.art === 'offerte' ? 'Auftrag gemäss dieser Offerte erteilt:' : 'Ware erhalten:', {g: 9.500, fett: true}); b.y += 16; b.linie(L, b.y, 92, b.y, .5); b.linie(110, b.y, R, b.y, .5); b.t(L, b.y + 4, 'Ort und Datum', {g: 8.500, farbe: b.grau}); b.t(110, b.y + 4, 'Unterschrift', {g: 8.500, farbe: b.grau}); b.y += 8; }
   if ((x.art === 'offerte' || x.art === 'ab') && E('texte').agb) { b.neueSeite(); b.absatz('Allgemeine Bedingungen', {g: 12, fett: true}); b.absatz(E('texte').agb, {g: 8.500}); }
   let hinweis = '';
-  if (re && s.total > 0) { const offen = x.fest ? offenerBetrag(x) : s.total, q = qrAngaben(x, offen > 0 ? offen : s.total, `${x.titel} ${x.nr || ''}`); if (q.fehlt) hinweis = q.fehlt; else if (x.fest) { if (b.y > 188.500) b.neueSeite(); zahlteil(b, q.d); } }
-  if (!x.fest && (re || x.art === 'gutschrift')) for (const st of b.seiten) st.drawText('ENTWURF', {x: 60 * MM, y: 120 * MM, size: 90, font: b.ff, color: farbe('#e2e5e5'), rotate: PDFLib.degrees(38), opacity: .6});
+  if (re && s.total > 0) { const offen = x.fest ? offenerBetrag(x) : s.total, q = qrAngaben(x, offen > 0 ? offen : s.total, `${x.titel} ${x.nr || ''}`); if (q.fehlt) hinweis = q.fehlt; else if (x.fest && !x.stempel) { if (b.y > 188.500) b.neueSeite(); zahlteil(b, q.d); } }
+  const stempel = x.stempel || (!x.fest && (re || x.art === 'gutschrift') ? 'ENTWURF' : ''); if (stempel) for (const st of b.seiten) st.drawText(stempel, {x: 60 * MM, y: 120 * MM, size: 90, font: b.ff, color: farbe('#e2e5e5'), rotate: PDFLib.degrees(38), opacity: .6});
   const datei = await b.fertig(`${x.titel} ${x.nr || 'Entwurf'} ${kn(empfaenger(x))}`.trim()); datei.hinweis = hinweis; return datei;
 }
 export async function mahnPdf(x, m){
