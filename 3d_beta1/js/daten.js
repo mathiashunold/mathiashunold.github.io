@@ -1,9 +1,11 @@
 /* Datenhaltung. Jede Sammlung ist ein Verzeichnis {id: Eintrag}. Jeder Eintrag trägt «zeit» (letzte Änderung) und bei Löschung «weg».
    Alles liegt auf dem Gerät (IndexedDB) und funktioniert offline. Im Firmenbetrieb wird zusätzlich mit einem privaten Speicher
-   abgeglichen (heute: Branch «app-daten» eines privaten GitHub-Repos). Der Speicherort steckt nur in «Fern»: Für einen eigenen
-   Server genügt ein Ersatz mit den gleichen Funktionen (liste, lies, schreib, schreibViele, datei). */
-import {neueId, jetzt, ls, kopie, pfadLesen, pfadSetzen} from './kern.js';
+   abgeglichen: entweder mit dem Branch «app-daten» eines privaten GitHub-Repos («Fern») oder mit dem eigenen Server
+   («tauschen», siehe js/server.js und server/). Alles andere im Programm merkt davon nichts. */
+import {neueId, jetzt, ls} from './kern.js';
+import {FEST, unterschied, einsAus, mische} from './mischen.js';
 import {STANDARD} from './standard.js';
+import {SERVER, Server, ruf as serverRuf} from './server.js';
 
 export const SAMMLUNGEN = ['einstellungen', 'team', 'kontakte', 'auftraege', 'belege', 'eingang', 'bestellungen', 'artikel', 'bewegungen', 'zeiten', 'plan', 'abwesend', 'aufgaben', 'notizen', 'dateien', 'abnahmen', 'maengel', 'spesen', 'modelle', 'vorlagen', 'kundenlinks', 'rueckmeldungen', 'protokoll'];
 export const S = Object.fromEntries(SAMMLUNGEN.map(s => [s, {}]));
@@ -35,20 +37,6 @@ export function eSetzen(k, wert){ speichere('einstellungen', Array.isArray(STAND
 /** So heissen die Einstellungen im Änderungsverlauf */
 export const EINSTNAME = {firma: 'Firma und Logo', app: 'Firma und Logo', mitteilung: 'Mitteilung an alle', kundenseite: 'Kundenseite', konto: 'Bank und QR-Rechnung', ebill: 'eBill', mwst: 'MWST', mwstperioden: 'MWST-Abrechnungen', konten: 'Buchhaltung', zahlung: 'Fristen und Teilzahlungen', mahnung: 'Mahnungen', texte: 'Texte auf Belegen', nummern: 'Nummern', arbeit: 'Arbeiten und Ansätze', zuschlag: 'Zuschläge', phasen: 'Schritte eines Auftrags', einheiten: 'Einheiten', kategorien: 'Kategorien im Lager', lagerorte: 'Lagerorte', kostenarten: 'Kostenarten', garantie: 'Abnahme und Garantie', service: 'Service', spesen: 'Spesen', arbeitszeit: 'Arbeitszeit und Ferien', ziele: 'Ziele und Fixkosten', module: 'Bereiche', rollen: 'Gruppen und Rechte'};
 
-// ---------- Zusammenführen ----------
-/* Ändern zwei Personen gleichzeitig verschiedene Felder desselben Eintrags, bleibt beides erhalten: «_f» merkt sich je geändertes
-   Feld, wann das war. Beim gleichen Feld gilt die spätere Änderung. Verschachtelte Angaben zählen einzeln, Listen als Ganzes. */
-const istObj = x => !!x && typeof x === 'object' && !Array.isArray(x), FEST = ['id', 'zeit', 'erstellt', '_f'];
-function unterschied(a, b, vor, l){ for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { if (!vor && FEST.includes(k)) continue; const x = a[k], y = b[k]; if (x === y || JSON.stringify(x) === JSON.stringify(y)) continue; if (istObj(x) && istObj(y) && vor.split('.').length < 4) unterschied(x, y, vor + k + '.', l); else l.push(vor + k); } return l; }
-const verwandt = (p, q) => p === q || p.startsWith(q + '.') || q.startsWith(p + '.');
-function einsAus(a, b){
-  const [n, o] = (a.zeit || '') >= (b.zeit || '') ? [a, b] : [b, a]; if (!o._f) return n; let r = n;
-  for (const [p, z] of Object.entries(o._f)) { const f = r._f || {}; if (Object.entries(f).some(([q, y]) => y >= z && verwandt(p, q))) continue;   // schon bekannt oder dort später geändert
-    if (r === n) { r = kopie(n); r._f = r._f || {}; } for (const q of Object.keys(r._f)) if (verwandt(p, q)) delete r._f[q]; const w = pfadLesen(o, p); if (w === undefined && !p.includes('.')) delete r[p]; else pfadSetzen(r, p, w === undefined ? null : kopie(w)); r._f[p] = z; }
-  return r;
-}
-const mische = (a, b) => { const m = Object.assign({}, a); for (const [k, v] of Object.entries(b || {})) m[k] = !m[k] ? v : m[k] === v ? v : einsAus(m[k], v); return m; };
-
 // ---------- Schreiben ----------
 /* Im Speicher der Firma liegt eine Sammlung entweder in einer Datei (Stammdaten) oder je Monat in einer eigenen. So überträgt
    eine Stempelung oder eine Zahlung nur ein kleines Stück. Wechselt der Monat eines Eintrags, gilt überall die neuere Fassung. */
@@ -75,7 +63,7 @@ const samml = p => p.slice(4, -5).split('/')[0], shas = {};   // shas: welche Fa
 const ablage = s => { const h = Object.fromEntries(Object.entries(shas).filter(([p]) => samml(p) === s)); return idb('d', 'readwrite', st => { st.put(h, s + ':sha'); return st.put(S[s], s); }); };
 let idbKette = Promise.resolve(); const wartet = new Set();
 function ablegen(s, geaendert){
-  if (zustand.modus === 'firma') { for (const x of geaendert) offen.add(stueck(s, x)); clearTimeout(spTimer); spTimer = setTimeout(abgleich, 1500); }
+  if (zustand.modus === 'firma') { for (const x of geaendert) offen.add(SERVER ? s + '/' + x.id : stueck(s, x)); clearTimeout(spTimer); spTimer = setTimeout(abgleich, 1500); }
   if (wartet.has(s)) return; wartet.add(s); const hier = db;   // viele Änderungen im selben Augenblick ergeben ein einziges Ablegen
   idbKette = idbKette.then(async () => { wartet.delete(s); if (hier !== db) return; await ablage(s); if (zustand.modus === 'firma') await metaSetzen('offen:' + TAB, [...offen]); }).catch(e => { zustand.stand = 'fehler'; zustand.fehler = 'Der Speicher dieses Geräts meldet: ' + (e && e.message); melde('stand'); });
 }
@@ -89,9 +77,10 @@ const zu64 = roh => { let t = ''; for (let i = 0; i < roh.length; i += 32768) t 
 const b64 = s => zu64(new TextEncoder().encode(s)), blob64 = async b => zu64(new Uint8Array(await b.arrayBuffer()));
 const zuPfad = p => p.split('/').map(encodeURIComponent).join('/');
 export const Fern = {
-  repo: () => ls.get('repo') || '', schluessel: () => ls.get('schluessel') || '', zuletzt: null,
-  bereit: () => !!(Fern.repo() && Fern.schluessel()),
+  repo: () => SERVER ? 'betrieb' : ls.get('repo') || '', schluessel: () => ls.get('schluessel') || '', zuletzt: null,
+  bereit: () => SERVER || !!(Fern.repo() && Fern.schluessel()),
   async ruf(art, pfad, body, roh){
+    if (SERVER) return serverRuf(art, 'repos/betrieb' + pfad, body, {blob: roh, kopf: roh ? {Accept: 'application/vnd.github.raw'} : {}});
     const r = await fetch('https://api.github.com/repos/' + Fern.repo() + pfad, {method: art, cache: 'no-store', headers: Object.assign({Authorization: 'Bearer ' + Fern.schluessel(), Accept: roh ? 'application/vnd.github.raw' : 'application/vnd.github+json'}, body ? {'Content-Type': 'application/json'} : {}), body: body && JSON.stringify(body)}).catch(() => { throw Object.assign(new Error('Der Datenspeicher ist gerade nicht erreichbar.'), {netz: true}); });
     if (r.status === 404) return null;
     if (!r.ok) throw Object.assign(new Error(r.status === 401 ? 'Der Zugangsschlüssel gilt nicht (mehr).' : r.status === 403 || r.status === 429 ? (r.headers.get('x-ratelimit-remaining') === '0' || r.status === 429 ? 'Der Datenspeicher ist ausgelastet, es geht in ein paar Minuten weiter.' : 'Der Zugangsschlüssel darf hier nicht schreiben.') : 'Der Datenspeicher meldet Fehler ' + r.status + '.'), {status: r.status, netz: r.status >= 500});
@@ -118,7 +107,7 @@ export const Fern = {
     const t = await Fern.ruf('POST', '/git/trees', {base_tree: vor, tree: Object.entries(aus).map(([path, sha]) => ({path, mode: '100644', type: 'blob', sha}))});
     const c = await Fern.ruf('POST', '/git/commits', {message: text, tree: t.sha, parents: [vor]}); await Fern.ruf('PATCH', '/git/refs/heads/' + DB, {sha: c.sha, force: false}); return aus;
   },
-  datei: pfad => Fern.ruf('GET', '/contents/' + zuPfad(pfad) + '?ref=' + DB, null, true),
+  datei: pfad => SERVER && pfad.startsWith('dateien/') ? serverRuf('GET', 'datei/' + encodeURIComponent(pfad.slice(8)), null, {blob: true}) : Fern.ruf('GET', '/contents/' + zuPfad(pfad) + '?ref=' + DB, null, true),
   /** Alle Dateien eines Zweigs: {commit, l: {Pfad: sha}}, null = Zweig gibt es nicht */
   async baum(zweig){ const r = await Fern.ruf('GET', '/git/ref/heads/' + zweig); if (!r) return null; return {commit: r.object.sha, l: Object.fromEntries((((await Fern.ruf('GET', '/git/trees/' + r.object.sha + '?recursive=1')) || {}).tree || []).filter(x => x.type === 'blob').map(x => [x.path, x.sha]))}; },
   /** Dateien neben den Sammlungen ablegen: l = [[Pfad, sha des vorhandenen Inhalts oder null, neuer Inhalt base64]] */
@@ -131,8 +120,23 @@ export const Fern = {
 };
 /** Gibt es im verbundenen Speicher ein bisheriges System zum Übernehmen? Einmal je Start gefragt, null = noch nicht bekannt. */
 let alt = null; export const altBekannt = () => alt;
-export async function altSuchen(){ if (alt == null) { alt = false; try { alt = !!await Fern.ruf('GET', '/git/ref/heads/kontrolle'); } catch(e) { alt = null; } } return alt; }
+export async function altSuchen(){ if (SERVER) return alt = false; if (alt == null) { alt = false; try { alt = !!await Fern.ruf('GET', '/git/ref/heads/kontrolle'); } catch(e) { alt = null; } } return alt; }
 let laeuft = null, nochmal = false;
+/** Abgleich mit dem eigenen Server: eigene Änderungen hin, Änderungen der anderen zurück. Der Server prüft die Rechte jeder Änderung. */
+async function tauschen(){
+  let neu = false, m = (await metaLesen('server')) || {};
+  for (let erste = true; erste || offen.size; erste = false) {
+    const l = [...offen].slice(0, 400), ein = {}; for (const t of l) { const [s, id] = t.split('/'), x = S[s] && S[s][id]; offen.delete(t); if (x) (ein[s] = ein[s] || []).push(x); }
+    let r; try { r = await Server.abgleich({ich: zustand.ich || ls.get('ich') || '', seit: m.rev || 0, sicht: m.sicht || '', eintraege: ein}); } catch(e) { for (const t of l) offen.add(t); throw e; }
+    const b = new Set(), hier = zustand.modus === 'firma'; if (!hier) return false;
+    if (r.voll) { for (const s of SAMMLUNGEN) { const alt = S[s]; S[s] = Object.fromEntries((r.eintraege[s] || []).map(x => [x.id, x])); for (const t of offen) { const [o, id] = t.split('/'); if (o === s && alt[id]) S[s][id] = S[s][id] ? einsAus(alt[id], S[s][id]) : alt[id]; } b.add(s); } neu = true; }
+    else for (const [s, n] of Object.entries(r.eintraege)) if (S[s]) { for (const x of n) { const alt = S[s][x.id]; if (!alt || alt.zeit !== x.zeit || !alt.pw !== !x.pw) neu = true; S[s][x.id] = alt && offen.has(s + '/' + x.id) ? einsAus(alt, x) : x; } b.add(s); }
+    for (const {s, id, statt} of r.nein || []) { if (statt) S[s][id] = statt; else delete S[s][id]; b.add(s); neu = true; } for (const [s, id] of r.weg || []) if (S[s] && S[s][id]) { delete S[s][id]; b.add(s); neu = true; }
+    zustand.rev++; await idbKette; for (const s of b) await ablage(s); m = {rev: r.rev, sicht: r.sicht}; await metaSetzen('server', m); await metaSetzen('offen:' + TAB, [...offen]); if ((r.nein || []).length) melde('abgelehnt');
+  }
+  return neu;
+}
+export const nochOffen = () => offen.size + alle('dateien').filter(d => d.lokal === zustand.geraet && !d.oben).length;
 /** Neuere Dateien lesen und zusammenführen; antwortet, ob etwas dazukam */
 async function holen(){
   const l = (await Fern.liste()) || (await Fern.anlegen()) || {}, an = Object.keys(l).filter(p => shas[p] !== l[p] && S[samml(p)] && !zuAlt(p)), b = new Set();
@@ -146,7 +150,7 @@ export function abgleich(){
     if (!navigator.onLine) { zustand.stand = 'offline'; melde('stand'); return; }
     zustand.stand = 'laeuft'; melde('stand');
     try {
-      let neu = await holen(), versuch = 0; const zuTun = new Set(offen), pfad = t => 'app/' + t + '.json';
+      let neu = SERVER ? await tauschen() : await holen(), versuch = 0; const zuTun = new Set(SERVER ? [] : offen), pfad = t => 'app/' + t + '.json';
       while (zuTun.size) {
         const l = [...zuTun].slice(0, 60), text = l.length > 3 ? l.length + ' Bereiche' : l.join(', '); for (const t of l) { offen.delete(t); zuTun.delete(t); }
         const inhalt = l.map(t => [pfad(t), b64(JSON.stringify(inhaltVon(t)))]);
@@ -158,11 +162,11 @@ export function abgleich(){
       }
       for (const d of alle('dateien').filter(d => d.lokal === zustand.geraet && !d.oben)) {   // Fotos und PDF dieses Geräts nachreichen
         const b = await blobLokal(d.id); if (!b) continue;
-        try { await Fern.schreib('dateien/' + d.id, await blob64(b), null, 'Datei'); } catch(e) { if (e.status !== 422) throw e; }
+        try { SERVER ? await Server.hoch(d.id, b) : await Fern.schreib('dateien/' + d.id, await blob64(b), null, 'Datei'); } catch(e) { if (e.status !== 422) throw e; }
         speichere('dateien', Object.assign({}, S.dateien[d.id], {oben: true}));
       }
       await metaSetzen('offen:' + TAB, [...offen]); zustand.stand = 'gut'; zustand.fehler = ''; zustand.letzte = jetzt(); melde(neu ? 'fern' : 'stand');
-    } catch(e) { if (!e.status && !e.netz) console.error(e); zustand.stand = e.netz || !navigator.onLine ? 'offline' : 'fehler'; zustand.fehler = e.message; melde('stand'); }
+    } catch(e) { if (!e.status && !e.netz) console.error(e); zustand.stand = e.netz || !navigator.onLine ? 'offline' : 'fehler'; zustand.fehler = e.message; melde(SERVER && (e.status === 401 || e.start) ? 'anmelden' : 'stand'); }
   })().finally(() => { laeuft = null; if (nochmal) { nochmal = false; clearTimeout(spTimer); spTimer = setTimeout(abgleich, 1000); } });
   return laeuft;
 }
@@ -205,6 +209,9 @@ export async function beispielNeu(){
   for (const s of SAMMLUNGEN) S[s] = d[s] || {}; zustand.rev++; for (const s of SAMMLUNGEN) await ablage(s);
   await idb('blob', 'readwrite', s => s.clear()); melde('alles'); sende({neu: true});
 }
+/** Alle Daten des Betriebs von diesem Gerät entfernen (sie liegen auf dem Server) */
+export async function geraetLeeren(){ await idbKette; clearTimeout(spTimer); zustand.modus = null; offen.clear(); for (const s of SAMMLUNGEN) S[s] = {}; if (db) { db.close(); db = null; } await new Promise(ok => { const r = indexedDB.deleteDatabase('b1-firma'); r.onsuccess = r.onerror = r.onblocked = ok; }); zustand.rev++; }
+export const andereNeuLaden = () => { try { kanal && kanal.postMessage({modus: 'firma', neu: true}); } catch(e) { /* nur dieses Fenster */ } };
 export async function allesErsetzen(d){ for (const s of SAMMLUNGEN) if (d[s]) { S[s] = mische(S[s], d[s]); ablegen(s, Object.values(d[s])); } zustand.rev++; await idbKette; melde('alles'); sende({neu: true}); }
 addEventListener('online', abgleich);
 addEventListener('visibilitychange', () => { if (!document.hidden) abgleich(); });

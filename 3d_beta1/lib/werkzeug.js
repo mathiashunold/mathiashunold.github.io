@@ -2,6 +2,7 @@
    Muss vor allen anderen Skripten der Seite stehen. */
 (function(){
   'use strict';
+  var SERVER = false;   // setzt tools/app_schreiben.py
   var P = Storage.prototype; if (P.b1Rahmen) return; P.b1Rahmen = true;
   var lies = P.getItem, setz = P.setItem, weg = P.removeItem;
   function roh(k){ try { return lies.call(window.localStorage, k); } catch (e) { return null; } }
@@ -11,8 +12,8 @@
 
   // ---------- Speicher: eigene Namen, damit Beispielbetrieb, eigener Betrieb und andere Seiten sich nie mischen ----------
   var FEST = Object.create(null);
-  FEST['w-schluessel'] = function(){ return firma ? roh('b1:schluessel') : null; };
-  FEST['w-speicher'] = function(){ return firma ? roh('b1:repo') : null; };
+  FEST['w-schluessel'] = function(){ return !firma ? null : SERVER ? 'sitzung' : roh('b1:schluessel'); };
+  FEST['w-speicher'] = function(){ return !firma ? null : SERVER ? 'betrieb' : roh('b1:repo'); };
   FEST['w-an'] = function(){ return '1'; };
   FEST['w-thema'] = function(){ return dunkel() ? 'dunkel' : 'hell'; };
   FEST['w-name'] = FEST['w-wer'] = function(){ return info.name || null; };
@@ -40,7 +41,7 @@
   function sammlung(s){ return fach('d', 'readonly', function(o){ return o.get(s); }).then(function(x){ return x || {}; }); }
   function datei(id){
     return fach('blob', 'readonly', function(o){ return o.get(id); }).then(function(b){ if (b) return b;
-      return sammlung('dateien').then(function(l){ var d = l[id] || {}, holen = d.quelle ? fetch('../' + d.quelle) : firma && roh('b1:schluessel') ? fetch('https://api.github.com/repos/' + roh('b1:repo') + '/contents/dateien/' + encodeURIComponent(id) + '?ref=app-daten', {cache: 'no-store', headers: {Authorization: 'Bearer ' + roh('b1:schluessel'), Accept: 'application/vnd.github.raw'}}) : null;
+      return sammlung('dateien').then(function(l){ var d = l[id] || {}, holen = d.quelle ? fetch('../' + d.quelle) : firma && SERVER ? fetch('../api/datei/' + encodeURIComponent(id), {cache: 'no-store'}) : firma && roh('b1:schluessel') ? fetch('https://api.github.com/repos/' + roh('b1:repo') + '/contents/dateien/' + encodeURIComponent(id) + '?ref=app-daten', {cache: 'no-store', headers: {Authorization: 'Bearer ' + roh('b1:schluessel'), Accept: 'application/vnd.github.raw'}}) : null;
         if (!holen) return null; return holen.then(function(r){ return r.ok ? r.blob() : null; }).then(function(b){ return b && fach('blob', 'readwrite', function(o){ return o.put(b, id); }).then(function(){ return b; }); }); }); });
   }
   // Die App übernimmt Beigelegtes selbst (daten.js, eingangHolen), damit nur eine Stelle in ihre Sammlungen schreibt

@@ -1,5 +1,6 @@
 /* Pläne, 3D-Modelle, Aufmass und CNC-Prüfung am Auftrag. Gerechnet wird im Datenspeicher des Betriebs, angezeigt in eigenen Fenstern (modell/, aufmass/). */
 import {$, $$, esc, heute, dat, datKurz, uhr, nach, trifft, zahl, mz, jetzt, ls, summe, neueId, r2} from './kern.js';
+import {SERVER, Server} from './server.js';
 import {S, E, alle, hole, speichere, loesche, zustand, Fern, dateiInhalt, dateiAblegen, beiAenderung} from './daten.js';
 import {zeichen, knopf, verweis, stand, leer, abschnitt, tabelle, fenster, felder, feld, aktionen, meldung, frage, recht, kname, menue, ICH, SUCHE, NEU, CODES, ZUTUN, AKTE, ort, gehe, zeichne} from './ui.js';
 import {pname, waehlen, bildKlein, adresse} from './teile.js';
@@ -50,6 +51,7 @@ export async function programm(){
 }
 /** l = [[Pfad, Blob]]. Legt sie in einem eigenen Zweig ab; dadurch startet die Berechnung. */
 export async function abgeben(zweig, l, text, weiter = () => {}){
+  if (SERVER) return Server.ablage(zweig, l, weiter);
   const p = await programm(), baum = [], alles = summe(l, x => x[1].size) || 1; let da = 0;
   for (const [pfad, b] of l) { weiter(da / alles); const r = await Fern.ruf('POST', '/git/blobs', {content: await Fern.blob64(b), encoding: 'base64'}); if (!r) throw new Error('Der Datenspeicher ist nicht erreichbar.'); baum.push({path: pfad, mode: '100644', type: 'blob', sha: r.sha}); da += b.size; }
   weiter(1); const t = await Fern.ruf('POST', '/git/trees', {base_tree: p.baum, tree: baum}), c = await Fern.ruf('POST', '/git/commits', {message: text, tree: t.sha, parents: [p.sha]});
@@ -98,6 +100,7 @@ async function laeufePruefen(){
     const b = await Fern.datei(`dateien/${m.lauf}-ergebnis.json`), a = S.auftraege[m.auftrag] || {}, alt = Date.now() - new Date(m.gestartet), neu = x => speichere('modelle', Object.assign({}, S.modelle[m.id], x));
     if (b) { const e = JSON.parse(await b.text()); if (m.typ === 'cnc') { neu(Object.assign({stand: e.stand === 'bereit' ? 'bereit' : 'fehler', fehler: e.fehler || '', fertigAm: jetzt()}, e.stand === 'bereit' ? {befunde: e.befunde || [], dateien: e.dateien || 0, bericht: e.bericht ? m.lauf + '-bericht' : ''} : {})); meldung(e.stand === 'bereit' ? `CNC-Prüfung ${a.nr || ''}: ${mz((e.befunde || []).filter(x => x.schwere === 'FEHLER').length, 'Fehler', 'Fehler')}.` : 'Die CNC-Prüfung ist nicht gelungen.', e.stand === 'bereit' ? '' : 'warn'); }
       else if (e.stand === 'bereit') { const x = neu({stand: 'bereit', datei: m.lauf, fertigAm: jetzt(), fassung: (m.fassung || 0) + 1, bild: ''}); meldung(`3D-Modell «${m.name}» ist bereit.`); await auswerten(x); } else { neu({stand: m.datei ? 'bereit' : 'fehler', fehler: e.fehler || 'Die Zeichnung konnte nicht umgerechnet werden.'}); meldung(`3D-Modell «${m.name}» ist nicht gelungen.`, 'warn'); } }
+    else if (SERVER) { const r = await Server.lauf(m.lauf); if (r.stand === 'verloren' || r.stand === 'unbekannt' && alt > 60000) neu({stand: m.datei ? 'bereit' : 'fehler', fehler: 'Die Berechnung wurde abgebrochen. Bitte nochmals hochladen.'}); }
     else if (alt > 240000) { const r = await Fern.ruf('GET', '/actions/runs?per_page=1&branch=' + encodeURIComponent((m.typ === 'cnc' ? 'app-cnc/' : 'app-upload/') + m.lauf)).catch(() => null), x = r && (r.workflow_runs || [])[0]; if (x && x.status === 'completed' && x.conclusion !== 'success' || alt > 45 * 60000) neu({stand: m.datei ? 'bereit' : 'fehler', fehler: 'Die Berechnung wurde abgebrochen. Bitte nochmals hochladen.'}); }
   } } catch(e) { if (!e.netz && !e.status) console.error(e); } finally { prueft = false; }
 }

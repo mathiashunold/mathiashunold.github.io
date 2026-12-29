@@ -6,6 +6,7 @@ import {zeichen} from '../js/zeichen.js';
 import * as K from '../lib/krypto.js';
 
 const BSP = location.search.startsWith('?b'), VOR = location.search.startsWith('?v'), hier = $('#kunde'), TAG = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const SERVER = false;   // setzt tools/app_schreiben.py
 let [ID, CODE] = location.hash.slice(1).split('/'), P = null, FASSUNG = '', KANAL, geladen = 0;
 const tag = d => `${TAG[vonIso(d).getDay()]} ${dat(d)}`;
 
@@ -30,7 +31,7 @@ async function start(){
 async function oeffne(h){
   try { P = JSON.parse(K.text(await K.ohnePasswort(h, L.code))); } catch(e) { return false; }
   FASSUNG = h.f; geladen = Date.now(); const da = new Set(P.rueck.map(r => r.id)); L.meine = L.meine.filter(r => !da.has(r.id)); L.wartet = L.wartet.filter(i => L.meine.some(r => r.id === i)); sichern();
-  farben(); document.title = `${P.auftrag.titel} – ${P.firma.name}`; zeichne(); if (!BSP && !VOR) lade('kanal').then(async b => { KANAL = b ? JSON.parse(K.text(await K.auf(new Uint8Array(await b.arrayBuffer()), P.key))) : null; if (L.wartet.length) schicke(); }).catch(() => { KANAL = undefined; }); return true;
+  farben(); document.title = `${P.auftrag.titel} – ${P.firma.name}`; zeichne(); if (SERVER) { KANAL = {}; if (!BSP && !VOR && L.wartet.length) schicke(); } else if (!BSP && !VOR) lade('kanal').then(async b => { KANAL = b ? JSON.parse(K.text(await K.auf(new Uint8Array(await b.arrayBuffer()), P.key))) : null; if (L.wartet.length) schicke(); }).catch(() => { KANAL = undefined; }); return true;
 }
 /** Hat die Schreinerei etwas geändert oder geantwortet? */
 async function nachsehen(){ if (!P || document.hidden || $('dialog[open]')) return; try { const b = await lade('start.json'), h = b && JSON.parse(await b.text()); geladen = Date.now(); if (h && h.f !== FASSUNG) { const t = $('#nachricht'), text = t && t.value; await oeffne(h); if (text) $('#nachricht').value = text; } } catch(e) { /* später wieder */ } }
@@ -74,7 +75,7 @@ async function schickeJetzt(){
   if (!L.wartet.length) return 'gut'; const l = L.meine.filter(r => L.wartet.includes(r.id));
   if (BSP) { let e = []; try { e = JSON.parse(localStorage.getItem('b1:kunde-eingang') || '[]'); } catch(x) { /* leer */ } localStorage.setItem('b1:kunde-eingang', JSON.stringify([...e, ...l])); L.wartet = []; sichern(); if (funk) funk.postMessage({eingang: 1}); return 'gut'; }
   if (KANAL === undefined) { try { const b = await lade('kanal'); KANAL = b ? JSON.parse(K.text(await K.auf(new Uint8Array(await b.arrayBuffer()), P.key))) : null; } catch(e) { return 'wartet'; } } if (!KANAL) return P.person.mail ? 'mail' : 'wartet';
-  for (const r of l) { try { const a = await fetch(`https://api.github.com/repos/${KANAL.repo}/issues`, {method: 'POST', headers: {Authorization: 'Bearer ' + KANAL.token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json'}, body: JSON.stringify({title: 'b1 ' + ID, body: JSON.stringify({v: 1, c: K.zu64(await K.zu(JSON.stringify(r), P.key))})})}); if (a.status === 401 || a.status === 403 || a.status === 404 || a.status === 410) return P.person.mail ? 'mail' : 'wartet'; if (!a.ok) return 'wartet'; } catch(e) { return 'wartet'; } L.wartet = L.wartet.filter(i => i !== r.id); sichern(); } return 'gut'; }
+  for (const r of l) { try { const a = SERVER ? await fetch('../api/antwort/' + ID, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({v: 1, c: K.zu64(await K.zu(JSON.stringify(r), P.key))})}) : await fetch(`https://api.github.com/repos/${KANAL.repo}/issues`, {method: 'POST', headers: {Authorization: 'Bearer ' + KANAL.token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json'}, body: JSON.stringify({title: 'b1 ' + ID, body: JSON.stringify({v: 1, c: K.zu64(await K.zu(JSON.stringify(r), P.key))})})}); if (a.status === 401 || a.status === 403 || a.status === 404 || a.status === 410) return P.person.mail ? 'mail' : 'wartet'; if (!a.ok) return 'wartet'; } catch(e) { return 'wartet'; } L.wartet = L.wartet.filter(i => i !== r.id); sichern(); } return 'gut'; }
 const danke = (g, t) => { if (g === 'gut') meldung(t); else if (g === 'wartet') meldung('Gerade keine Verbindung. Ihre Antwort wird gesendet, sobald Sie wieder online sind.', 'warn'); };
 
 // ---------- Aktionen ----------

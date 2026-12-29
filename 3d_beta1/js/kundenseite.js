@@ -1,6 +1,7 @@
 /* Kundenseite: Der Kunde sieht Unterlagen, 3D und Termine zu seinem Auftrag, nimmt die Offerte an, gibt das 3D frei und schreibt Fragen.
    Alles dafür entsteht auf diesem Gerät und verlässt es nur verschlüsselt. Der Schlüssel steckt im Link, nirgends sonst öffentlich. */
 import {$, esc, heute, dat, datKurz, uhr, geld, mz, jetzt, ls, kurzwert, skript, tagVon} from './kern.js';
+import {SERVER} from './server.js';
 import {S, E, alle, speichere, zustand, Fern, dateiInhalt, blobSetzen, blobLokal, blobWeg, beiAenderung, abgleich} from './daten.js';
 import {zeichen, knopf, verweis, stand, leer, abschnitt, fenster, felder, feld, aktionen, meldung, frage, recht, ICH, kname, menue, ZUTUN, AKTE, zeichne} from './ui.js';
 import {belegeVon, belegSummen, offenerBetrag, abnahmenVon, linkVon, rueckVon, rueckOffen} from './rechnen.js';
@@ -65,7 +66,7 @@ export async function aufschalten(lid, o = {}){
   if (!istBsp()) { const zweig = `app-kunde/${l.link}-${z.toString(36)}`; await abgeben(zweig, [['kunde_upload/auftrag.json', new Blob([JSON.stringify({v: 1, aktion: 'hinzu', link: l.link, z, schluessel: l.key, dateien: [...new Set(Object.values(p.dateien).map(d => d.n))]})])], ...teile.map(([n, b]) => ['kunde_upload/' + n, b])], 'Kundenseite', o.weiter); LAGE[l.id] = {seit: z, zweig}; }
   for (const [n, b] of teile) await blobSetzen(`kd/${l.link}/${n}`, b); await blobWeg(`kd/${l.link}/`, ['start.json', ...Object.values(p.dateien).map(d => d.n)].map(n => `kd/${l.link}/${n}`));
   speichere('kundenlinks', Object.assign({}, S.kundenlinks[lid], {dateien: p.dateien, paket: p.paket, farbStand: p.farbStand, modellStand: p.modellStand, signatur: sig, fassung: f, stand: 'aktiv', aufAm: jetzt()}), o.nurText ? '' : `${(S.auftraege[l.auftrag] || {}).nr}: Kundenseite ${l.aufAm ? 'aktualisiert' : 'aufgeschaltet'}`);
-  if (istBsp()) sage({neu: l.link}); else setTimeout(pruefen, 25000);
+  if (istBsp()) sage({neu: l.link}); else setTimeout(pruefen, SERVER ? 300 : 25000);
 }
 export function linkAnlegen(aid, w = {}){ return speichere('kundenlinks', Object.assign({auftrag: aid, link: K.hex(K.zufall(8)), pw: neuerCode(), key: K.zu64(K.zufall(32)), stand: 'neu', inhalt: {}, freigabe: {}}, w)); }
 const imHintergrund = (l, o) => aufschalten(l.id, o).then(() => true, e => { meldung(`Die Kundenseite ist noch nicht aktualisiert: ${e.message}`, 'warn'); return false; });
@@ -76,8 +77,8 @@ async function pruefen(){
   if (istBsp() || prueft || document.hidden || !navigator.onLine) return; prueft = true; let neu = false;
   try { for (const l of alle('kundenlinks').filter(l => l.stand === 'aktiv' && !zugestellt(l) && !(LAGE[l.id] || {}).fehler)) {
     const x = LAGE[l.id] = LAGE[l.id] || {seit: +new Date(l.aufAm)}, w = new URL(`kd/${l.link}/`, location.href.split('#')[0]).href, r = await fetch(`${w}start.json?t=${Date.now()}`, {cache: 'no-store'}).catch(() => null), o = r && r.ok ? await r.json().catch(() => null) : null;
-    if (o && (o.f === l.fassung || o.z > (x.seit || 0) + 1000)) { const q = await fetch(`${w}kanal?t=${Date.now()}`, {method: 'HEAD', cache: 'no-store'}).catch(() => null); speichere('kundenlinks', Object.assign({}, S.kundenlinks[l.id], {da: l.fassung, kanal: !!(q && q.ok)})); neu = true; }
-    else if (x.zweig && !x.fehler && Date.now() - x.seit > 90000) { const u = await Fern.ruf('GET', '/actions/runs?per_page=1&branch=' + encodeURIComponent(x.zweig)).catch(() => null), y = u && (u.workflow_runs || [])[0]; if (y && y.status === 'completed' && y.conclusion !== 'success') { x.fehler = 'Das Aufschalten ist nicht gelungen. Bitte nochmals versuchen.'; speichere('kundenlinks', Object.assign({}, S.kundenlinks[l.id], {dateien: {}, paket: null})); neu = true; } }   // das nächste Mal geht alles nochmals mit
+    if (o && (o.f === l.fassung || o.z > (x.seit || 0) + 1000)) { const q = SERVER ? {ok: true} : await fetch(`${w}kanal?t=${Date.now()}`, {method: 'HEAD', cache: 'no-store'}).catch(() => null); speichere('kundenlinks', Object.assign({}, S.kundenlinks[l.id], {da: l.fassung, kanal: !!(q && q.ok)})); neu = true; }
+    else if (!SERVER && x.zweig && !x.fehler && Date.now() - x.seit > 90000) { const u = await Fern.ruf('GET', '/actions/runs?per_page=1&branch=' + encodeURIComponent(x.zweig)).catch(() => null), y = u && (u.workflow_runs || [])[0]; if (y && y.status === 'completed' && y.conclusion !== 'success') { x.fehler = 'Das Aufschalten ist nicht gelungen. Bitte nochmals versuchen.'; speichere('kundenlinks', Object.assign({}, S.kundenlinks[l.id], {dateien: {}, paket: null})); neu = true; } }   // das nächste Mal geht alles nochmals mit
   } } finally { prueft = false; } if (neu) zeichne({still: true});
 }
 setInterval(() => { if (/^#\/auftrag\//.test(location.hash)) pruefen(); }, 12000); addEventListener('hashchange', () => setTimeout(pruefen, 600));
