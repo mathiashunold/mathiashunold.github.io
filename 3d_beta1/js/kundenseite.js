@@ -20,7 +20,7 @@ export const anrede = k => !k ? 'Guten Tag' : k.anrede === 'Frau' && k.nachname 
 
 // ---------- Was auf die Seite kann ----------
 const farbLokal = () => { try { return JSON.parse(ls.roh((istBsp() ? 'b1e:' : 'b1f:') + 'w-materialien')); } catch(e) { return null; } };
-const farbZeit = mid => Object.values(((farbLokal() || {}).auftrag || {})[mid] || {}).map(e => e.zeit || '').sort().pop() || '';
+const farbZeit = mid => { const f = farbLokal() || {}; return [...Object.values((f.auftrag || {})[mid] || {}), ...Object.values(f.mat || {})].map(e => e.zeit || '').sort().pop() || ''; };
 /** [{k Schlüssel, art, titel, unter, an (Vorgabe), sig (ändert sich, wenn der Kunde etwas anderes sähe)}] */
 function quellen(a){
   const l = [], selbst = b => rueckVon(a.id).some(r => r.beleg === b.id && (r.art === 'annahme' || r.wahl === 'absage'));   // seine eigene Antwort ist für den Kunden nichts Neues

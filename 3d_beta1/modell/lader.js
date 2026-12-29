@@ -4,14 +4,9 @@
 const G = window.GEMEINSAM, $ = s => document.querySelector(s), id = new URLSearchParams(location.search).get('id') || '';
 const FARBEN = 'modell/materialien.json', lokal = () => { try { return JSON.parse(localStorage.getItem('w-materialien') || 'null'); } catch(e) { return null; } };
 // Farben und Materialien gelten für alle Geräte des Betriebs: Einträge einzeln zusammenführen, die neuere Zeit gewinnt
-function mischen(a, b){
-  const m = {v: 2, bibliothek: {}, mat: {}, auftrag: {}}, neuer = (z, k, x) => { if (!z[k] || String(x.zeit || '') > String(z[k].zeit || '')) z[k] = x; };
-  for (const q of [a, b]) if (q) { for (const [k, x] of Object.entries(q.mat || {})) neuer(m.mat, k, x); for (const [k, x] of Object.entries(q.bibliothek || {})) neuer(m.bibliothek, k, x);
-    for (const [n, l] of Object.entries(q.auftrag || {})) for (const [k, x] of Object.entries(l || {})) neuer(m.auftrag[n] = m.auftrag[n] || {}, k, x); }
-  return m;
-}
+const mischen = window.AUSSEHEN.mischen;
 const setze = l => { try { localStorage.setItem('w-materialien', JSON.stringify(l)); } catch(e) {} };
-window.B1_FARBEN = {mischen, async sichern(text){
+window.B1_FARBEN = {async sichern(text){
   if (!B1.firma || !G.token()) return false;
   for (let v = 0; ; v++) { const f = await G.holeJson(FARBEN), neu = mischen(f.d, lokal());
     try { await G.schreibe(FARBEN, G.b64enc(JSON.stringify(neu, null, 1)), f.sha, text); setze(neu); return true; } catch(e) { if ((e.status !== 409 && e.status !== 422) || v > 4) throw e; await new Promise(ok => setTimeout(ok, 400 * (v + 1))); } }

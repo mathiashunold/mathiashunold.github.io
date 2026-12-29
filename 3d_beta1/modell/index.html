@@ -232,6 +232,7 @@ header .t{ flex:1 1 auto; min-width:0; }
   <button id="bbtn" aria-pressed="false" aria-label="Bohrungen, Nuten und Beschläge hervorheben" title="Bohrungen, Nuten und Beschläge hervorheben">Bohrungen</button>
   <button id="mbtn" aria-pressed="false" aria-label="Messen ein- oder ausschalten">Messen</button>
   <button id="cbtn" aria-pressed="false" aria-label="Schnittebene ein- oder ausschalten">Schnitt</button>
+  <button id="matbtn" hidden aria-expanded="false">Materialien</button>
   <button id="echtbtn" hidden aria-pressed="false" aria-label="Echtes Aussehen (Holz) oder Unterscheidungsfarben" title="Echtes Aussehen / Unterscheidungsfarben">Echte Farben</button>
   <button id="arbtn" hidden aria-label="Möbel im Raum anzeigen">Im Raum</button>
   <button id="rbtn" hidden aria-label="Fotorealistisches Bild rechnen">Bild</button>
@@ -275,7 +276,7 @@ window.addEventListener('error', e=>fail('Fehler in der 3D-Ansicht: ' + (e.messa
 if (!window.THREE || !THREE.OrbitControls) { fail('Die 3D-Bibliothek konnte nicht geladen werden. Prüfe die Internetverbindung und lade die Seite neu.'); return; }
 const D = window.B1_DATEN;
 function b64(s, T){ const bin = atob(s); const u = new Uint8Array(bin.length); for (let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return new T(u.buffer); }
-D.mats.forEach(m => { m.label = String(m.label || '').replace(/ \(Gruppe 0\)$/, ''); });
+D.mats.forEach(m => { m.label = m.name0 = String(m.label || '').replace(/ \(Gruppe 0\)$/, ''); m.farbeU = m.color; });
 const V = b64(D.V, Int16Array), IX = b64(D.I, Uint16Array);
 const UNIT = 0.0005;
 const IFC = !!D.ifc, GSN = h => IFC ? ((D.ifc.geschosse||[])[h-1] || 'Umgebung') : 'Pos. ' + h;
@@ -417,9 +418,9 @@ function holzVorbereiten(mat, ax, u, v){
 const AUFTRAG = window.B1_MODELL.id, NR = window.B1_MODELL.nr;
 const INTERN = /^(Beschläge|Elektro|Bearbeitungen|Bestand|Ohne Listeneintrag|Nicht eindeutig)$/;
 let ECHT_L = {};
-const ECHT = [], GLZ = []; (()=>{ const l = ECHT_L = echtListe(AUFTRAG); D.mats.forEach((m,i)=>{ const e0 = l[m.code] || l[m.label];
+const ECHT = [], GLZ = [], echtLesen = ()=>{ GLAS.clear(); GLASTYP.length = 0; D.mats.forEach((m, i) => { m.label = m.name0; m.color = m.farbeU; if (/glas/i.test((m.label||'')+' '+(m.code||''))) { GLAS.add(i); m.color = '#5DA9E9'; } }); const l = ECHT_L = echtListe(AUFTRAG); D.mats.forEach((m,i)=>{ const e0 = l[m.code] || l[m.label];
     if (!IFC && e0 && e0.art === 'glas') { GLAS.add(i); m.color = '#5DA9E9'; GLASTYP[i] = GLASART[e0.glas] ? e0.glas : 'klar'; } else if (GLAS.has(i)) GLASTYP[i] = glasTypName((m.label || '') + ' ' + (m.code || ''));
-    m.farbe0 = m.color; GLZ[i] = ((l[m.code] || l[m.label] || {}).glanz) || null; ECHT[i] = (GLAS.has(i) || /^__/.test(m.code || '') || INTERN.test(m.label || '')) ? null : aussehen(m, l); }); })();
+    m.farbe0 = m.color; GLZ[i] = ((l[m.code] || l[m.label] || {}).glanz) || null; ECHT[i] = (GLAS.has(i) || /^__/.test(m.code || '') || INTERN.test(m.label || '')) ? null : aussehen(m, l); }); }; echtLesen();
 function teilKeys(p){ const g = p.g>=0 ? D.groups[p.g] : null;
   if (g) return g.upos.map(u=>'pos:' + AUFTRAG + ':' + g.hpos + '.' + u);
   if (!p.n || ['hw', 'mach', 'el', 'bst'].includes(p.k)) return [];
@@ -716,100 +717,27 @@ function echtSetzen(an){
 if (!IFC && (ECHT.some(Boolean) || TEIL.some(Boolean) || darfFarbe())){ $('#echtbtn').hidden = false; let an = false; try { an = localStorage.getItem('ansicht-echt') === '1'; } catch(e){} if (an) setTimeout(()=>echtSetzen(true)); }
 $('#echtbtn').addEventListener('click', ()=> echtSetzen(!state.echt));
 function darfFarbe(){ return localStorage.getItem('w-recht') === '2'; }
-const BEIZEN_V = {grau:['grau gebeizt', '#8A8A86'], schwarz:['schwarz gebeizt', '#1E1E1E'], weiss:['weiss gebeizt', '#F4F2EC'], dunkel:['dunkel gebeizt', '#4A3426']};
+const BEIZEN_V = {grau:['grau gebeizt'], schwarz:['schwarz gebeizt'], weiss:['weiss gebeizt'], dunkel:['dunkel gebeizt']};
 function farbMixV(a, b, t){ const h = x => [1, 3, 5].map(i => parseInt(String(x).slice(i, i + 2), 16)); const A = h(a), B = h(b); if (A.some(isNaN) || B.some(isNaN)) return a;
   return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('').toUpperCase(); }
 function farbText(e){ if (!e) return ''; const bz = e.beize ? ' ' + (BEIZEN_V[e.beize.art] ? BEIZEN_V[e.beize.art][0] : 'gebeizt ' + (e.beize.art === 'ral' ? 'RAL ' + e.beize.wert : e.beize.art === 'ncs' ? 'NCS ' + e.beize.wert : e.beize.farbe)) : '';
-  return e.materialId && e.name ? e.name : e.art === 'glas' && GLASART[e.glas] ? GLASART[e.glas][0] : e.ral ? 'RAL ' + e.ral : e.ncs ? 'NCS ' + e.ncs : e.art === 'holz' ? (HOLZ[e.holz] ? HOLZ[e.holz][0] : e.holz) + bz : e.farbe; }
-let FARB_LIB = null;
-const farbLib = () => FARB_LIB = FARB_LIB || Promise.all(['../lib/farben.js', '../lib/farbwahl.js'].map(src => new Promise(ok => { const sc = document.createElement('script'); sc.src = src; sc.onload = sc.onerror = ok; document.head.appendChild(sc); })));
-function dekorBibV(){ const b = Object.assign({}, (ECHT_LISTE && ECHT_LISTE.bibliothek) || {});
-  try { const lok = JSON.parse(localStorage.getItem('w-materialien') || 'null'); if (lok && lok.bibliothek) Object.assign(b, lok.bibliothek); } catch(e){}
-  return b; }
-function dekorEintragV(id){ const m = dekorBibV()[id]; if (!m) return null;
-  const e = {materialId:id, art:m.art === 'holz' || m.art === 'stein' ? m.art : 'uni', farbe:m.farbe || '#cccccc', name:[m.name, m.dekor && !String(m.name || '').includes(m.dekor) ? m.dekor : ''].filter(Boolean).join(' ')};
-  if (m.hersteller) e.hersteller = m.hersteller;
-  if (e.art === 'holz') e.holz = HOLZ[m.holz] ? m.holz : 'eiche';
-  if (e.art === 'stein') e.stein = STEIN[m.stein] ? m.stein : Object.keys(STEIN)[0];
-  if (m.textur) e.textur = m.textur;
-  return e; }
-const dekorTextV = e => !e ? '' : [e.name || e.materialId, e.hersteller ? String(e.hersteller).toLowerCase().replace(/(^|[\s-])\S/g, c => c.toUpperCase()) : ''].filter(Boolean).join(' · ');
-function farbDialog(p, bez, pos){
-  const keys = teilKeys(p), alt = (TEIL[p.i] && TEIL[p.i].e) || {}, m = D.mats[p.m], wo = keys[0] && keys[0].startsWith('teil:') ? 'dieses Teil (gleicher Name und Fertigmass)' : pos + ' (auch gleiche Teile)';
-  const art0 = alt.materialId ? 'katalog:' + alt.materialId : alt.art === 'glas' ? 'glas:' + alt.glas : alt.art === 'holz' ? 'holz:' + alt.holz : alt.ral ? 'ral' : alt.ncs ? 'ncs' : alt.art === 'uni' ? 'frei' : 'auto';
-  let d = $('#farbdlg'); if (d) d.remove();
-  d = document.createElement('div'); d.id = 'farbdlg';
-  d.innerHTML = `<div class="fd-box" role="dialog" aria-label="Farbe ändern"><div class="fd-kopf"><b>Farbe · ${esc(pos)}</b><button class="fd-x" data-fd="zu" aria-label="Schliessen">×</button></div>
-    <p class="fd-klein">${esc(bez)} · ${esc(m.label)}<br>Gilt in diesem Auftrag für ${esc(wo)}. Andere Teile aus diesem Material bleiben.</p>
-    <div class="fd-zeile"><span class="fd-muster" data-fd-muster></span><select data-fd-art>
-      <option value="auto">Wie das Material</option>
-      ${alt.materialId ? `<option value="katalog:${esc(alt.materialId)}">Dekor: ${esc(dekorTextV(alt))}</option>` : ''}<option value="ral">RAL-Farbe</option><option value="ncs">NCS-Farbe</option>
-      <optgroup label="Holz">${Object.entries(HOLZ).map(([k, h]) => `<option value="holz:${k}">${esc(h[0])}</option>`).join('')}</optgroup><optgroup label="Glas">${Object.entries(GLASART).map(([k, g]) => `<option value="glas:${k}">${esc(g[0])}</option>`).join('')}</optgroup><option value="frei">Farbe frei wählen</option></select></div>
-    <div class="fd-zeile" data-fd-codezeile><input data-fd-code placeholder="z. B. 9010" value="${esc(alt.ral || alt.ncs || '')}" aria-label="RAL- oder NCS-Nummer"><button class="chip" data-fd="faecher" data-feld="code">Fächer</button></div>
-    <div class="fd-zeile" data-fd-freizeile><input type="color" data-fd-frei value="${esc(((alt.art === 'uni' && !alt.ral && !alt.ncs && alt.farbe) || '#cccccc').toLowerCase())}" aria-label="Farbe"></div>
-    <div data-fd-beizbox><div class="fd-zeile"><select data-fd-beize aria-label="Beize"><option value="">natur (ungebeizt)</option>${Object.entries(BEIZEN_V).map(([k, b]) => `<option value="${k}">${b[0]}</option>`).join('')}
-      <option value="ral">gebeizt nach RAL</option><option value="ncs">gebeizt nach NCS</option><option value="frei">gebeizt, Farbe frei</option></select></div>
-      <div class="fd-zeile" data-fd-bcodezeile><input data-fd-bcode placeholder="z. B. 7016" value="${esc(alt.beize && alt.beize.wert || '')}" aria-label="Beize RAL/NCS"><button class="chip" data-fd="faecher" data-feld="bcode">Fächer</button>
-        <input type="color" data-fd-bfrei value="${esc(((alt.beize && alt.beize.art === 'frei' && alt.beize.farbe) || '#6b5a48').toLowerCase())}" aria-label="Beizfarbe"></div></div>
-    <p class="fd-info" data-fd-info></p>
-    <div class="fd-fuss"><button class="chip primary" data-fd="speichern">Speichern</button><button class="chip" data-fd="zu">Abbrechen</button></div></div>`;
-  document.body.appendChild(d);
-  const q = s => d.querySelector(s), art = q('[data-fd-art]'), beize = q('[data-fd-beize]');
-  art.value = art0; beize.value = alt.beize ? alt.beize.art : '';
-  let ergebnis = null;
-  const rechne = () => {
-    const F = window.FARBEN, a = art.value, code = q('[data-fd-code]').value.trim(), bc = q('[data-fd-bcode]').value.trim();
-    q('[data-fd-codezeile]').hidden = !(a === 'ral' || a === 'ncs'); q('[data-fd-freizeile]').hidden = a !== 'frei'; q('[data-fd-beizbox]').hidden = !a.startsWith('holz:');
-    const b = beize.value; q('[data-fd-bcodezeile]').hidden = !b || !(b === 'ral' || b === 'ncs' || b === 'frei');
-    q('[data-fd-bcode]').hidden = q('[data-fd-bcodezeile] [data-fd=faecher]').hidden = b === 'frei'; q('[data-fd-bfrei]').hidden = b !== 'frei';
-    q('[data-fd-code]').placeholder = a === 'ncs' ? 'z. B. S 0502-Y' : 'z. B. 9010'; q('[data-fd-bcode]').placeholder = b === 'ncs' ? 'z. B. S 5005-Y20R' : 'z. B. 7016';
-    let e = null, info = '', fehler = false;
-    if (a.startsWith('katalog:')) { e = dekorEintragV(a.slice(8)) || (alt.materialId === a.slice(8) ? Object.assign({}, alt) : null); if (e) { delete e.zeit; info = dekorTextV(e); } else { fehler = true; info = 'Dekor nicht mehr in der Bibliothek'; } }
-    else if (a.startsWith('glas:')) { const g = GLASART[a.slice(5)] ? a.slice(5) : 'klar'; e = {art:'glas', glas:g, farbe:GLASART[g][1]}; info = GLASART[g][0]; }
-    else if (a === 'auto') { e = {art:'auto'}; info = 'Farbe des Materials: ' + (ECHT[p.m] ? (m.label) : 'Unterscheidungsfarbe'); }
-    else if (a === 'ral') { const r = F && F.ral(code); if (r) { e = {art:'uni', ral:r.code, farbe:r.hex}; info = 'RAL ' + r.code + ' ' + r.name; } else { fehler = !!code; info = code ? 'unbekannte RAL-Nummer' : ''; } }
-    else if (a === 'ncs') { const h = F && F.ncs(code); if (h) e = {art:'uni', ncs:code.toUpperCase().replace(/^NCS\s*/, ''), farbe:h}; else { fehler = !!code; info = code ? 'NCS nicht lesbar (Form «S 0502-Y»)' : ''; } }
-    else if (a === 'frei') e = {art:'uni', farbe:q('[data-fd-frei]').value.toUpperCase()};
-    else if (a.startsWith('holz:') && HOLZ[a.slice(5)]) { const h = a.slice(5); e = {art:'holz', holz:h, farbe:HOLZ[h][1]};
-      if (b) { let bz = null;
-        if (BEIZEN_V[b]) bz = {art:b, farbe:BEIZEN_V[b][1]};
-        else if (b === 'frei') bz = {art:'frei', farbe:q('[data-fd-bfrei]').value.toUpperCase()};
-        else if (b === 'ral') { const r = F && F.ral(bc); if (r) { bz = {art:'ral', wert:r.code, farbe:r.hex}; info = 'Beize RAL ' + r.code + ' ' + r.name; } else { fehler = true; info = bc ? 'unbekannte RAL-Nummer (Beize)' : 'Beize: RAL-Nummer fehlt'; } }
-        else if (b === 'ncs') { const hx = F && F.ncs(bc); if (hx) bz = {art:'ncs', wert:bc.toUpperCase().replace(/^NCS\s*/, ''), farbe:hx}; else { fehler = true; info = bc ? 'NCS nicht lesbar (Beize)' : 'Beize: NCS fehlt'; } }
-        if (bz) { e.beize = bz; e.farbe = farbMixV(HOLZ[h][1], bz.farbe, .7); } else if (fehler) e = null; } }
-    ergebnis = fehler ? null : e;
-    const mu = q('[data-fd-muster]'); mu.style.background = e && e.farbe ? e.farbe : (ECHT[p.m] ? ECHT[p.m].farbe : m.farbe0); mu.classList.toggle('holz', !!(e && e.art === 'holz'));
-    const inf = q('[data-fd-info]'); inf.textContent = info; inf.classList.toggle('fehler', fehler);
-  };
-  farbLib().then(rechne); rechne();
-  let vorher = art.value;
-  d.addEventListener('input', rechne);
-  d.addEventListener('change', ev => { if (ev.target === art) { vorher = art.value; } rechne(); });
-  d.addEventListener('click', ev => {
-    const el = ev.target.closest('[data-fd]'); if (!el) { if (ev.target === d) d.remove(); return; }
-    const f = el.dataset.fd;
-    if (f === 'zu') d.remove();
-    if (f === 'faecher') farbLib().then(() => { const feld = el.dataset.feld, inp = q(feld === 'bcode' ? '[data-fd-bcode]' : '[data-fd-code]'), a = feld === 'bcode' ? beize.value : art.value;
-      if (window.FARBWAHL) window.FARBWAHL.oeffnen({art:a === 'ncs' ? 'ncs' : 'ral', wert:inp.value, gruppe:feld === 'bcode' ? '8' : '9', titel:(feld === 'bcode' ? 'Beize · ' : '') + (a === 'ncs' ? 'NCS-Farbkreis' : 'RAL-Farbfächer'),
-        wahl: w => { inp.value = w; rechne(); }}); });
-    if (f === 'speichern') { if (!ergebnis) { rechne(); if (!ergebnis) { q('[data-fd-info]').textContent = q('[data-fd-info]').textContent || 'Bitte Farbe angeben.'; return; } }
-      d.remove(); farbeSpeichern(keys, ergebnis); }
-  });
-}
-const farbMischen = window.B1_FARBEN.mischen;
+  return e.materialId && e.name ? e.name : e.art === 'glas' && GLASART[e.glas] ? GLASART[e.glas][0] : e.ral ? 'RAL ' + e.ral : e.ncs ? 'NCS ' + e.ncs : e.art === 'holz' ? (HOLZ[e.holz] ? HOLZ[e.holz][0] : e.holz) + bz : e.art === 'stein' && STEIN[e.stein] ? STEIN[e.stein][0] : e.farbe; }
+const farbMischen = window.AUSSEHEN.mischen;
 async function farbeSpeichern(keys, e, was){
   const nr = AUFTRAG, z = new Date().toISOString();
   let lok = null; try { lok = JSON.parse(localStorage.getItem('w-materialien') || 'null'); } catch(x){}
   lok = farbMischen(lok, null);
   lok.auftrag[nr] = lok.auftrag[nr] || {};
-  keys.forEach(k => { lok.auftrag[nr][k] = Object.assign({}, e, {zeit:z}); });
+  keys.forEach(k => { if (was && was.betrieb) lok.mat[k] = Object.assign({}, e, {zeit:z}); lok.auftrag[nr][k] = Object.assign({}, was && was.betrieb ? {art:'auto'} : e, {zeit:z}); });
   try { localStorage.setItem('w-materialien', JSON.stringify(lok)); } catch(x){}
-  ECHT_L = echtListe(nr); TEIL = P.map(teilEcht);
+  if (was && was.still) ECHT_L = echtListe(nr); else echtLesen(); TEIL = P.map(teilEcht);
   if (was && was.still) { applyVisibility(); renderLabel(); } else { echtSetzen(true); renderLabel(); }
   const st = $('#status'); const melde = t => { if (st) { st.textContent = t; st.classList.add('on'); setTimeout(()=>renderStatus(), 4000); } };
   try { const alle = await window.B1_FARBEN.sichern(((was && was.text) || 'Farbe') + ' im 3D' + (NR ? ', Auftrag ' + NR : '')); melde(((was && was.text) || 'Farbe') + (alle ? ' gespeichert.' : ' auf diesem Gerät gespeichert.')); }
   catch(x){ melde(((was && was.text) || 'Farbe') + ' auf diesem Gerät gespeichert, übertragen wird beim nächsten Speichern mit Internet.'); }
 }
+const WAHL = darfFarbe() && !IFC ? window.B1_MATERIAL({D, P, id:AUFTRAG, knopf:$('#matbtn'), intern:INTERN, teilKeys, speichern:farbeSpeichern, esc:s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;'}[c])),
+  teilWahl:p => (TEIL[p.i] && !TEIL[p.i].auto && TEIL[p.i].e) || {}, farbe:p => ECHT[p.m] ? ECHT[p.m].farbe : D.mats[p.m].farbe0, grund:m => D.mats[m.m].farbeU, vonSelbst:m => aussehen({code:m.code, label:m.name}, {}), leeren:() => select(-1)}) : null;
 $('#xray').addEventListener('click', ()=>{ state.xray = !state.xray; $('#xray').setAttribute('aria-pressed', String(state.xray)); applyVisibility(); });
 const ray = new THREE.Raycaster(); let down = null, lastTap = null;
 renderer.domElement.addEventListener('pointerdown', e=>{ down = {x:e.clientX, y:e.clientY, t:performance.now()}; anim = null; if (!$('#search').hidden) closeSearch(); });
@@ -906,7 +834,7 @@ function renderLabel(){
     (meta.length ? '<div class="meta">'+meta.map(esc).join('<br>')+'</div>' : '')+
     (bea ? '<div class="bea">'+bea+'</div>' : '')+
     (note ? '<div class="note">'+esc(note)+'</div>' : '')+
-    '<div class="acts">'+(bea ? '<button class="chip" data-a="bearb">Bearbeitungen</button>' : '')+'<button class="chip primary" data-a="iso">Isolieren</button><button class="chip" data-a="mat">Gleiches Material</button><button class="chip" data-a="hide">Ausblenden</button>'+(!IFC && darfFarbe() && teilKeys(p).length ? '<button class="chip" data-a="farbe">Farbe</button>' : '')+(!IFC && darfFarbe() && lichtName(p) && p.k !== 'bst' ? '<button class="chip" data-a="licht" aria-pressed="'+!!lichtVon(p)+'">Leuchtet</button>' : '')+(g ? '<button class="chip" data-a="link">Link</button>' : '')+'<button class="chip" data-a="melden">Aufgabe erfassen</button>'+'</div>';
+    '<div class="acts">'+(bea ? '<button class="chip" data-a="bearb">Bearbeitungen</button>' : '')+'<button class="chip primary" data-a="iso">Isolieren</button><button class="chip" data-a="mat">Gleiches Material</button><button class="chip" data-a="hide">Ausblenden</button>'+(!IFC && WAHL && teilKeys(p).length ? '<button class="chip" data-a="farbe">Farbe</button>' : '')+(!IFC && darfFarbe() && lichtName(p) && p.k !== 'bst' ? '<button class="chip" data-a="licht" aria-pressed="'+!!lichtVon(p)+'">Leuchtet</button>' : '')+(g ? '<button class="chip" data-a="link">Link</button>' : '')+'<button class="chip" data-a="melden">Aufgabe erfassen</button>'+'</div>';
   el.insertAdjacentHTML('beforeend', '<div class="kurz"><button class="chip primary" data-a="iso">Isolieren</button><button class="chip" id="mehrbtn"></button></div>');
   karteSetzen(!!state.karteAuf);
   $('#mehrbtn').onclick = ()=>karteSetzen(!state.karteAuf);
@@ -917,7 +845,7 @@ function renderLabel(){
     if (a==='iso'){ state.iso = {kind:'part', key:i, label: bez}; applyVisibility(); select(i); resize(); fit(null, [P[i]]); }
     if (a==='mat'){ state.iso = {kind:'mat', key:p.m, label:m.label}; applyVisibility(); select(i); resize(); fit(null); }
     if (a==='hide'){ state.hidP.add(i); select(-1); applyVisibility(); }
-    if (a==='farbe') farbDialog(P[i], bez, pos);
+    if (a==='farbe') WAHL.teil(P[i], bez, pos);
     if (a==='licht') farbeSpeichern([lichtKey(P[i])], {art:'licht', an:!lichtVon(P[i])}, {text:'Licht', still:true});
     if (a==='link') copyLink(b, P[i]);
     if (a==='melden') { try { sessionStorage.setItem('b1:aufgabe', JSON.stringify({auftrag:window.B1_MODELL.auftrag, titel:(pos + ' ' + bez).trim() + ': '})); } catch(e){} location.href = '../#/aufgaben'; }
@@ -1293,6 +1221,8 @@ routeHash();
 };
 </script>
 <script src="../aufmass/gemeinsam.js"></script>
+<script src="../lib/aussehen.js"></script>
+<script src="materialwahl.js"></script>
 <script src="lader.js"></script>
 </body>
 </html>
