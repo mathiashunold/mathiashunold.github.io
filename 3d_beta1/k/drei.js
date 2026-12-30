@@ -2,6 +2,7 @@
    Gezeichnet wird nur, wenn sich etwas bewegt. */
 import {esc} from '../js/kern.js';
 import {zeichen} from '../js/zeichen.js';
+import {aussehen} from '../js/ki3d.js';
 
 const HOLZ = `
 uniform vec3 uAx; uniform vec3 uU; uniform vec3 uV; varying vec3 vWP;
@@ -17,11 +18,14 @@ float holzF(vec3 w){
   float fein = hNoise(vec3(q.x*0.003, q.y*0.45, q.z*0.45));
   return 0.80 + 0.19*ring + 0.06*fein;
 }`;
-function maserung(mat, {ax, u, v}){
-  mat.onBeforeCompile = sh => { Object.assign(sh.uniforms, {uAx: {value: ax}, uU: {value: u}, uV: {value: v}});
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <project_vertex>', '#include <project_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + HOLZ).replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= holzF(vWP);'); };
-  mat.customProgramCacheKey = () => 'holz';
+const SCHICHT = HOLZ + `
+float schichtF(vec3 w){ float d = dot(w, uV) * 1000.0 / 4.2, t = abs(fract(d) - 0.5) * 2.0, s = smoothstep(0.35, 0.65, t); return mix(mix(1.04, 0.66, s), 0.86, smoothstep(0.35, 0.8, fwidth(d))); }`;
+/** ruhe = Lage des Teils, wenn alles geschlossen ist: So bleibt die Maserung am Teil, auch wenn die Türe aufgeht. schicht = Kante einer Sperrholzplatte */
+function maserung(mat, {ax, u, v}, ruhe, schicht){
+  mat.onBeforeCompile = sh => { Object.assign(sh.uniforms, {uAx: {value: ax}, uU: {value: u}, uV: {value: v}, uRuhe: {value: ruhe}});
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; uniform mat4 uRuhe;').replace('#include <project_vertex>', '#include <project_vertex>\nvWP = (uRuhe * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (schicht ? SCHICHT : HOLZ)).replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= ' + (schicht ? 'schichtF(vWP);' : 'holzF(vWP);')); };
+  mat.customProgramCacheKey = () => schicht ? 'schicht' : 'holz';
 }
 /** Eigene Achsen einer Platte: Dicke aus den Flächennormalen, in der Ebene das kleinste umschliessende Rechteck */
 function achsen(g, M){
@@ -40,6 +44,12 @@ function laufrichtung(g, M, s, L){
   const t = achsen(g, M); if (t) { const u = L > 0 ? Math.abs(t.eu - L) <= Math.abs(t.ev - L) : t.eu >= t.ev; return {ax: u ? t.u : t.v, u: u ? t.v : t.u, v: t.n}; }
   const a = [s.x, s.y, s.z], k = a.indexOf(Math.max(...a)), E = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)]; return {ax: E[k], u: E[(k + 1) % 3], v: E[(k + 2) % 3]};
 }
+/** Dreiecke einer Platte nach Fläche und Kante sortieren, damit beide ein eigenes Material bekommen. false, wenn es keine Platte ist */
+function teilen(pg){
+  if (pg.s !== undefined) return pg.s; const g = pg.g, t = achsen(g, null), p = g.attributes.position, ix = g.index, V3 = THREE.Vector3, a = new V3(), b = new V3(), c = new V3(), f = [], k = []; if (!t) return pg.s = false;
+  for (let i = 0; i < ix.count; i += 3) { const x = ix.getX(i), y = ix.getX(i + 1), z = ix.getX(i + 2); a.fromBufferAttribute(p, x); b.fromBufferAttribute(p, y).sub(a); c.fromBufferAttribute(p, z).sub(a); (Math.abs(b.cross(c).normalize().dot(t.n)) > .9 ? f : k).push(x, y, z); }
+  if (!f.length || !k.length) return pg.s = false; g.setIndex(new THREE.BufferAttribute(new Uint16Array([...f, ...k]), 1)); g.addGroup(0, f.length, 0); g.addGroup(f.length, k.length, 1); return pg.s = true;
+}
 /** Kantenlinien ohne Striche zwischen Bohrungen: sehr schmale Dreiecke zählen nur, wenn ihre Spitze neben der Nachbarfläche liegt */
 function kanten(g){
   const p = g.attributes.position.array, ix = g.index.array, nT = ix.length / 3, cos = Math.cos(Math.PI / 6), nr = new Map(), vid = new Int32Array(p.length / 3), N = new Float32Array(nT * 3), D = new Float32Array(nT), duenn = new Uint8Array(nT), K = new Map(), V3 = THREE.Vector3, a = new V3(), b = new V3(), c = new V3(), n = new V3(), t1 = new V3();
@@ -57,26 +67,41 @@ const FRONT = /t(ü|ue)r|front|klappe|sudoppel/i, KEINE = /sockel|zarge|rahmen|a
 /** o: {m Modell, daten, fenster, skript, meldung, nadeln(), frei() (undefined = keine Freigabe nötig), freigeben(), wunsch(ort, teil), zeigR(r)} */
 export async function dreiFenster(o){
   await o.skript('../lib/three.min.js'); await o.skript('../lib/OrbitControls.js'); let ende = () => {};
-  const leiste = `<div class="d-leiste"><div class="d-wahl" role="group" aria-label="Ansicht">${[['iso', '3D'], ['vorne', 'Vorne'], ['oben', 'Oben'], ['seite', 'Seite']].map(([k, t]) => `<button type="button" data-v="${k}">${t}</button>`).join('')}</div><button type="button" class="k" data-fronten aria-pressed="false" hidden></button><button type="button" class="k" data-alle hidden>Alles zeigen</button><button type="button" class="k" data-stelle aria-pressed="false">${zeichen('stift')}<span>${lk('Wunsch anbringen', 'Wunsch')}</span></button><button type="button" class="k haupt" data-frei hidden>Freigeben</button></div>`;
-  await o.fenster({titel: o.m.name, k: 'voll drei', inhalt: `<div class="d-buehne"></div><div class="d-nadeln"></div><div class="d-teil" hidden></div>${leiste}`, nach: d => { ende = bauen(d, o); }, zu: () => ende() });
+  await o.fenster({titel: o.m.name, k: 'voll drei', inhalt: dreiInnen(), nach: d => { ende = bauen(d, o); }, zu: () => ende() });
 }
-/** Möbel aufbauen: {szene, kam, P, PG, netze, linien, WB (Umrisse), alles, strich, iso (Blick für «3D»)} */
+/** Bühne mit allen Knöpfen. Die App braucht sie auch (js/kunde3d.js) */
+export function dreiInnen(){
+  const leiste = `<div class="d-leiste"><div class="d-wahl" role="group" aria-label="Ansicht">${[['iso', '3D'], ['vorne', 'Vorne'], ['oben', 'Oben'], ['seite', 'Seite']].map(([k, t]) => `<button type="button" data-v="${k}">${t}</button>`).join('')}</div><button type="button" class="k" data-auf aria-pressed="false" hidden></button><button type="button" class="k" data-fronten aria-pressed="false" hidden></button><button type="button" class="k" data-alle hidden>Alles zeigen</button><button type="button" class="k" data-stelle aria-pressed="false">${zeichen('stift')}<span>${lk('Wunsch anbringen', 'Wunsch')}</span></button><button type="button" class="k haupt" data-frei hidden>Freigeben</button></div>`;
+  return `<div class="d-buehne"></div><div class="d-nadeln"></div><div class="d-auswahl" hidden></div><div class="d-teil" hidden></div>${leiste}`;
+}
+/** Möbel aufbauen: {szene, kam, P, PG, netze, linien, WB (Umrisse), alles, strich, iso (Blick für «3D»), faerbe(Wahl) → ausgeblendete Teile} */
 function moebel(D, dunkel){
   const V3 = THREE.Vector3, szene = new THREE.Scene(), kam = new THREE.PerspectiveCamera(38, 1, .05, 200), licht = new THREE.DirectionalLight(0xffffff, .5); szene.add(new THREE.HemisphereLight(0xffffff, 0x8d8f90, .82)); kam.add(licht); licht.position.set(.6, 1, .4); szene.add(kam);
   const V = b64(D.V, Int16Array), IX = b64(D.I, Uint16Array), P = D.parts.map((a, i) => ({i, g: a[0], m: a[1], h: a[2], pr: a[4], k: a[5] || '', n: a[6] || '', M: a[8] || null}));
   const PG = D.protos.map(([vo, vc, io, ic, mo, mc]) => { const pos = new Float32Array(vc * 3); for (let j = 0; j < pos.length; j++) pos[j] = V[vo * 3 + j] * .0005; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); const ix = new Uint16Array(ic + mc); ix.set(IX.subarray(io, io + ic)); if (mc) ix.set(IX.subarray(mo, mo + mc), ic); g.setIndex(new THREE.BufferAttribute(ix, 1)); g.computeBoundingBox(); g.computeBoundingSphere(); return {g, k: null}; });
   const strich = new THREE.Color(dunkel ? '#0b0e0f' : '#30383b'), netze = [], linien = [], WB = [], leerG = new THREE.BufferGeometry();
-  for (const p of P) {
-    const pg = PG[p.pr], tf = (D.teilfarben || {})[p.i], m = tf || D.mats[p.m], bst = p.k === 'bst', klein = p.k === 'hw' || p.k === 'el', glas = !!m.glas && !klein && !bst, c = new THREE.Color(m.color || '#cccccc'); if (glas) c.lerp(new THREE.Color('#5DA9E9'), .45);
-    const mat = new THREE.MeshPhongMaterial({color: c, flatShading: true, side: THREE.DoubleSide, shininess: 14, specular: 0x141414, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, transparent: bst || glas, opacity: bst ? .2 : glas ? .38 : 1, depthWrite: !(bst || glas)}), n = new THREE.Mesh(pg.g, mat); n.userData.i = p.i;
-    if (!klein && !pg.k) pg.k = kanten(pg.g); const l = new THREE.LineSegments(klein ? leerG : pg.k, new THREE.LineBasicMaterial({color: strich, transparent: true, opacity: bst ? .25 : .5})); for (const x of [n, l]) if (p.M) { x.matrixAutoUpdate = false; x.matrix.fromArray(p.M); }
-    n.renderOrder = bst ? 3 : glas ? 1 : 0; l.renderOrder = n.renderOrder + 1; szene.add(n, l); netze.push(n); linien.push(l); const b = pg.g.boundingBox.clone(); if (p.M) b.applyMatrix4(n.matrix); WB.push(b); const s = b.getSize(new V3()); p.gr = [s.x, s.y, s.z].map(v => Math.round(v * 1000)).sort((a, b) => b - a);
-    if (m.holz && !bst && !klein && !glas) { const g = D.groups[p.g]; maserung(mat, laufrichtung(pg.g, p.M ? n.matrix : null, s, g && g.l ? num(g.l) : num((D.laenge || {})[p.i]))); }
+  const basis = p => (D.teilfarben || {})[p.i] || D.mats[p.m], klein = p => p.k === 'hw' || p.k === 'el';
+  function stoff(p, m, kante){
+    const bst = p.k === 'bst', kl = klein(p), glas = !!m.glas && !kl && !bst, c = new THREE.Color(m.color || '#cccccc'); if (glas) c.lerp(new THREE.Color('#5DA9E9'), .45);
+    const mat = new THREE.MeshPhongMaterial({color: c, flatShading: true, side: THREE.DoubleSide, shininess: 14, specular: 0x141414, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, transparent: bst || glas, opacity: bst ? .2 : glas ? .38 : 1, depthWrite: !(bst || glas)});
+    if (m.holz && !bst && !kl && !glas) { const g = D.groups[p.g]; p.lauf = p.lauf || laufrichtung(PG[p.pr].g, p.M ? p.ruhe : null, p.umriss, g && g.l ? num(g.l) : num((D.laenge || {})[p.i])); maserung(mat, p.lauf, p.ruhe, kante && !!m.schicht); } return mat;
   }
+  for (const p of P) {
+    const pg = PG[p.pr], bst = p.k === 'bst', n = new THREE.Mesh(pg.g); n.userData.i = p.i; p.ruhe = new THREE.Matrix4(); if (p.M) p.ruhe.fromArray(p.M);
+    if (!klein(p) && !pg.k) pg.k = kanten(pg.g); const l = new THREE.LineSegments(klein(p) ? leerG : pg.k, new THREE.LineBasicMaterial({color: strich, transparent: true, opacity: bst ? .25 : .5})); for (const x of [n, l]) if (p.M) { x.matrixAutoUpdate = false; x.matrix.fromArray(p.M); }
+    szene.add(n, l); netze.push(n); linien.push(l); const b = pg.g.boundingBox.clone(); if (p.M) b.applyMatrix4(n.matrix); WB.push(b); const s = p.umriss = b.getSize(new V3()); p.gr = [s.x, s.y, s.z].map(v => Math.round(v * 1000)).sort((a, b) => b - a);
+  }
+  /** Farben, Kanten und Ausgeblendetes nach der Wahl des Kunden. Ohne Anpassung bleibt alles, wie es aus dem CAD kommt. */
+  const jetzt = {teile: new Map()}; function faerbe(wahl){
+    const {teile, weg} = aussehen(D, wahl); jetzt.teile = teile;
+    for (const p of P) { const r = klein(p) || p.k === 'bst' ? null : teile.get(p.i), key = r ? JSON.stringify(r) : '-', n = netze[p.i]; if (p.key === key) continue; if (p.key) for (const m of [].concat(n.material)) m.dispose(); p.key = key; const f = r && r.f || basis(p), k = r && r.k || basis(p);
+      n.material = r && (f !== k || f.schicht) && teilen(PG[p.pr]) ? [stoff(p, f), stoff(p, k, true)] : stoff(p, f); n.renderOrder = p.k === 'bst' ? 3 : f.glas && !klein(p) ? 1 : 0; linien[p.i].renderOrder = n.renderOrder + 1; } return weg;
+  }
+  for (const i of faerbe([])) netze[i].visible = linien[i].visible = false;
   const alles = new THREE.Box3(); for (const p of P) if (p.k !== 'bst') alles.union(WB[p.i]); if (alles.isEmpty()) for (const b of WB) alles.union(b);
   // Schräg von der offenen Seite schauen: Steht rechts eine Wand und links keine, kommt der Blick von links
   const wand = f => P.some(p => p.k === 'bst' && WB[p.i].max.y - WB[p.i].min.y > 1 && f(WB[p.i])), iso = RICHT.iso.slice(); if (wand(b => b.min.x >= alles.max.x - .1) && !wand(b => b.max.x <= alles.min.x + .1)) iso[0] = -iso[0];
-  return {szene, kam, P, PG, netze, linien, WB, alles, strich, iso};
+  return {szene, kam, P, PG, netze, linien, WB, alles, strich, iso, faerbe, jetzt, basis};
 }
 /** Kamera so weit weg, dass alles in W × H passt; oben und unten bleibt Platz frei. r = Blickrichtung */
 function abstand(kam, alles, r, W, H, oben, unten){
@@ -88,38 +113,69 @@ function abstand(kam, alles, r, W, H, oben, unten){
 export async function dreiBild(D, skript, basis, w = 960, h = 720){
   await skript(basis + 'three.min.js', 'THREE'); const ren = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true}); try { ren.setPixelRatio(1); ren.setSize(w, h, false); ren.setClearColor(0xf3f4f4, 1); const {szene, kam, alles, iso} = moebel(D, false), b = abstand(kam, alles, new THREE.Vector3(...iso).normalize(), w, h, 20, 20); kam.aspect = w / h; kam.updateProjectionMatrix(); kam.position.copy(b.ziel); kam.lookAt(b.mitte); ren.render(szene, kam); return await new Promise(ok => ren.domElement.toBlob(ok, 'image/jpeg', .86)); } finally { ren.dispose(); ren.forceContextLoss(); }
 }
-function bauen(d, o){
+/** Schubkasten andeuten, wo im CAD nur die Front gezeichnet ist: Boden, zwei Seiten, Rückwand */
+function kasten(k, strich){
+  const g = new THREE.Group(), [ax, s] = k.v, quer = ax ? 0 : 2, DICK = .012, mat = new THREE.MeshPhongMaterial({color: '#E8DFCF', flatShading: true, shininess: 8, specular: 0x111111, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1}), li = new THREE.LineBasicMaterial({color: strich, transparent: true, opacity: .4});
+  const brett = (a, von, bis) => { const lo = k.lo.slice(), hi = k.hi.slice(); lo[a] = von; hi[a] = bis; const b = new THREE.BoxGeometry(...lo.map((v, i) => hi[i] - v)); b.translate(...lo.map((v, i) => (v + hi[i]) / 2)); g.add(new THREE.Mesh(b, mat), new THREE.LineSegments(new THREE.EdgesGeometry(b), li)); };
+  brett(1, k.lo[1], k.lo[1] + DICK); brett(quer, k.lo[quer], k.lo[quer] + DICK); brett(quer, k.hi[quer] - DICK, k.hi[quer]); if (s > 0) brett(ax, k.lo[ax], k.lo[ax] + DICK); else brett(ax, k.hi[ax] - DICK, k.hi[ax]); g.matrixAutoUpdate = false; g.visible = false; return g;
+}
+/** Baut die Ansicht in d auf und gibt eine Funktion zum Aufräumen zurück, daran neu(Wahl) = Anpassungen in o.daten.anp haben sich geändert.
+    Zusätzlich in o: wahl (Vorgabe), wahlNeu(Wahl), wahlFest (nur zeigen), wahlSenden(Wahl), teilKnopf {text, tu(i)} statt «Wunsch dazu» */
+export function bauen(d, o){
   const $ = s => d.querySelector(s), D = o.daten, V3 = THREE.Vector3, buehne = $('.d-buehne'), css = getComputedStyle(document.documentElement), wert = n => css.getPropertyValue(n).trim(), dunkel = document.documentElement.dataset.thema === 'dunkel', TOUCH = matchMedia('(pointer:coarse)').matches, DPR = window.devicePixelRatio || 1;
   let ren; try { ren = new THREE.WebGLRenderer({antialias: DPR < 2, alpha: true}); } catch(e) { buehne.innerHTML = '<p class="laden">Dieses Gerät kann die 3D-Ansicht nicht darstellen. Bitte öffnen Sie den Link in Safari oder Chrome.</p>'; return () => {}; }
   ren.setPixelRatio(Math.min(DPR, TOUCH ? 1.5 : 2)); ren.setClearColor(0, 0); buehne.append(ren.domElement); ren.domElement.setAttribute('aria-label', 'Drehbare 3D-Ansicht');
-  const {szene, kam, P, PG, netze, linien, WB, alles, strich, iso} = moebel(D, dunkel), farbe = new THREE.Color(wert('--f-text') || '#0F5A66');
+  const {szene, kam, P, PG, netze, linien, WB, alles, strich, iso, faerbe, jetzt, basis} = moebel(D, dunkel), farbe = new THREE.Color(wert('--f-text') || '#0F5A66');
   const st = new THREE.OrbitControls(kam, ren.domElement); st.enableDamping = true; st.dampingFactor = TOUCH ? .2 : .12; if (TOUCH) { st.rotateSpeed = .5; st.zoomSpeed = .6; st.panSpeed = .6; } st.screenSpacePanning = true; st.maxDistance = 60; st.minDistance = .15; st.touches = {ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN};
   // Kamera: Das Möbel füllt den Platz zwischen Titel und Leiste
   let dreck = true, flug = null, offY = 0, bild = 0; const breite = () => buehne.clientWidth || 1, hoehe = () => buehne.clientHeight || 1, unten = () => { const t = $('.d-teil'), l = $('.d-leiste').offsetHeight; return 14 + l + (!t.hidden && breite() < 760 ? t.offsetHeight : 0); };
   const versatz = y => { offY = y; kam.setViewOffset(breite(), hoehe(), 0, y, breite(), hoehe()); }, groesse = () => { ren.setSize(breite(), hoehe(), false); kam.aspect = breite() / hoehe(); versatz(offY); dreck = true; };
+  const oben = () => { const a = $('.d-auswahl'); return !a.hidden && breite() < 760 ? a.offsetHeight + 24 : 20; };
   function passe(k, sofort){
-    const r = k ? new V3(...(k === 'iso' ? iso : RICHT[k])).normalize() : kam.position.clone().sub(st.target).normalize(), u = unten(), {mitte: c, ziel} = abstand(kam, alles, r, breite(), hoehe(), 20, u), oy = (u - 20) / 2; if (k) kam.up.set(0, k === 'oben' ? 0 : 1, k === 'oben' ? -1 : 0); if (sofort || matchMedia('(prefers-reduced-motion:reduce)').matches) { kam.position.copy(ziel); st.target.copy(c); versatz(oy); st.update(); dreck = true; } else flug = {t0: performance.now(), p0: kam.position.clone(), p1: ziel, c0: st.target.clone(), c1: c, o0: offY, o1: oy};
+    const r = k ? new V3(...(k === 'iso' ? iso : RICHT[k])).normalize() : kam.position.clone().sub(st.target).normalize(), u = unten(), ob = oben(), {mitte: c, ziel} = abstand(kam, alles, r, breite(), hoehe(), ob, u), oy = (u - ob) / 2; if (k) kam.up.set(0, k === 'oben' ? 0 : 1, k === 'oben' ? -1 : 0); if (sofort || matchMedia('(prefers-reduced-motion:reduce)').matches) { kam.position.copy(ziel); st.target.copy(c); versatz(oy); st.update(); dreck = true; } else flug = {t0: performance.now(), p0: kam.position.clone(), p1: ziel, c0: st.target.clone(), c1: c, o0: offY, o1: oy};
     for (const b of d.querySelectorAll('[data-v]')) b.setAttribute('aria-pressed', b.dataset.v === k); }
   // Nadeln der Wünsche liegen als Knöpfe über dem Bild
   let nadeln = []; const nadelBox = $('.d-nadeln'), nadelnNeu = () => { nadeln = o.nadeln().map((r, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = r.stand === 'erledigt' ? 'fertig' : ''; b.textContent = i + 1; b.setAttribute('aria-label', 'Wunsch ' + (i + 1)); b.onclick = () => o.zeigR(r); return {b, p: new V3(...r.ort)}; }); nadelBox.replaceChildren(...nadeln.map(n => n.b)); dreck = true; }, v2 = new V3();
-  function takt(now){ bild = requestAnimationFrame(takt); if (document.hidden) return; if (flug) { const t = Math.min(1, (now - flug.t0) / 450), e = 1 - Math.pow(1 - t, 3); kam.position.lerpVectors(flug.p0, flug.p1, e); st.target.lerpVectors(flug.c0, flug.c1, e); versatz(flug.o0 + (flug.o1 - flug.o0) * e); if (t >= 1) flug = null; dreck = true; }
+  // Türen und Schubladen
+  let B = [], letzte = 0; const ruhig = matchMedia('(prefers-reduced-motion:reduce)').matches, vonTeil = i => B.findIndex(b => b.t.includes(i)), I4 = () => new THREE.Matrix4();
+  function lege(b){ const s = b.e * b.e * (3 - 2 * b.e), a = new V3(...b.d); b.m = I4(); if (b.a === 'dreh') b.m.makeTranslation(...b.p).multiply(I4().makeRotationAxis(a, b.w * s)).multiply(I4().makeTranslation(...b.p.map(v => -v))); else b.m.makeTranslation(...a.multiplyScalar(b.w * s).toArray());
+    for (const i of b.t) for (const x of [netze[i], linien[i]]) { x.matrixAutoUpdate = false; x.matrix.multiplyMatrices(b.m, P[i].ruhe); x.matrixWorldNeedsUpdate = true; } if (b.kiste) { b.kiste.visible = b.e > 0; b.kiste.matrix.copy(b.m); b.kiste.matrixWorldNeedsUpdate = true; } }
+  /** Eine Schublade hinter Türen wartet, bis diese offen sind. Umgekehrt geht die Türe erst zu, wenn die Schublade drin ist. */
+  function bewege(now){ const dt = Math.min(50, now - letzte) / 650; letzte = now; let etwas = false; B.forEach((b, i) => { if (b.e === b.ziel) return; if (b.ziel ? (b.h || []).some(h => B[h].e < .85) : B.some(x => (x.h || []).includes(i) && x.e > 0)) return; b.e = ruhig ? b.ziel : b.ziel ? Math.min(1, b.e + dt) : Math.max(0, b.e - dt); lege(b); etwas = true; }); return etwas; }
+  const aufKnopf = () => { const b = $('[data-auf]'), ja = B.length > 0 && B.every(x => x.ziel); b.hidden = !B.length; b.setAttribute('aria-pressed', ja); b.innerHTML = ja ? lk('Alles schliessen', 'Schliessen') : lk('Alles öffnen', 'Öffnen'); };
+  function oeffne(i, ja){ const b = B[i]; b.ziel = ja ? 1 : 0; if (ja) for (const h of b.h || []) B[h].ziel = 1; else for (const x of B) if ((x.h || []).includes(i)) x.ziel = 0; aufKnopf(); }
+  $('[data-auf]').onclick = () => { const ja = !B.every(x => x.ziel); for (const b of B) b.ziel = ja ? 1 : 0; aufKnopf(); };
+  function bewegungenNeu(){ for (const b of B) { b.e = 0; lege(b); if (b.kiste) { szene.remove(b.kiste); kisteWeg(b.kiste); } } B = ((D.anp || {}).beweg || []).map(b => Object.assign({}, b, {e: 0, ziel: 0, kiste: b.k ? kasten(b.k, strich) : null})); for (const b of B) if (b.kiste) szene.add(b.kiste); aufKnopf(); dreck = true; }
+  const kisteWeg = g => { for (const x of g.children) { x.geometry.dispose(); x.material.dispose(); } };
+  function takt(now){ bild = requestAnimationFrame(takt); if (document.hidden) return; if (bewege(now)) dreck = true; if (flug) { const t = Math.min(1, (now - flug.t0) / 450), e = 1 - Math.pow(1 - t, 3); kam.position.lerpVectors(flug.p0, flug.p1, e); st.target.lerpVectors(flug.c0, flug.c1, e); versatz(flug.o0 + (flug.o1 - flug.o0) * e); if (t >= 1) flug = null; dreck = true; }
     if (st.update()) dreck = true; if (!dreck) return; dreck = false; ren.render(szene, kam); for (const n of nadeln) { v2.copy(n.p).project(kam); const da = v2.z < 1; n.b.hidden = !da; if (da) n.b.style.transform = `translate(${(v2.x * .5 + .5) * breite()}px,${(-v2.y * .5 + .5) * hoehe()}px) translate(-50%,-50%)`; } }
   // Teile
-  let wahl = -1, stelle = false, punkt = null; const weg = new Set(), info = p => { const g = p.g >= 0 ? D.groups[p.g] : null; return g ? {bez: g.bez, pos: g.upos.map(u => g.hpos + '.' + u).join(', '), mass: [g.l, g.b, g.d].join(' × ')} : {bez: p.n || 'Teil', pos: p.h ? String(p.h) : '', mass: p.gr.join(' × ')}; };
+  let wahl = -1, stelle = false, punkt = null, fehlt = new Set(), gew = (o.wahl || []).slice(); const weg = new Set(), info = p => { const g = p.g >= 0 ? D.groups[p.g] : null; return g ? {bez: g.bez, pos: g.upos.map(u => g.hpos + '.' + u).join(', '), mass: [g.l, g.b, g.d].join(' × ')} : {bez: p.n || 'Teil', pos: p.h ? String(p.h) : '', mass: p.gr.join(' × ')}; };
   const kurz = p => { const t = info(p); return {pos: t.pos, bez: t.bez}; };
-  function waehle(i){ if (wahl >= 0) { netze[wahl].material.emissive.setHex(0); linien[wahl].material.color.copy(strich); linien[wahl].material.opacity = .5; } wahl = i; const el = $('.d-teil'); dreck = true; if (i < 0) { el.hidden = true; return; } netze[i].material.emissive.copy(farbe).multiplyScalar(.3); linien[i].material.color.copy(farbe); linien[i].material.opacity = 1; const p = P[i], t = info(p), m = (D.teilfarben || {})[i] || D.mats[p.m], beschlag = p.k === 'hw' || p.k === 'el';
-    el.innerHTML = `<header><div><b>${esc(t.bez)}</b>${t.pos ? `<small>Pos. ${esc(t.pos)}</small>` : ''}</div><button type="button" class="k nur-z leise" data-zuteil aria-label="Schliessen">${zeichen('zu')}</button></header>${beschlag ? '' : `<p>${esc(t.mass)} mm</p><p class="d-mat"><i style="background:${esc(m.color)}"></i>${esc(D.mats[p.m].label)}</p>`}<p class="reihe"><button type="button" class="k" data-weg>Ausblenden</button><button type="button" class="k" data-teilwunsch>${zeichen('stift')}<span>Wunsch dazu</span></button></p>`; el.hidden = false; el.style.bottom = breite() < 760 ? $('.d-leiste').offsetHeight + 'px' : '';
-    el.querySelector('[data-zuteil]').onclick = () => waehle(-1); el.querySelector('[data-weg]').onclick = () => { waehle(-1); zeige([i], false); }; el.querySelector('[data-teilwunsch]').onclick = () => wunsch(punkt || WB[i].getCenter(new V3()), kurz(p)); }
+  const stoffe = i => [].concat(netze[i].material);
+  function waehle(i){ if (wahl >= 0) { for (const m of stoffe(wahl)) m.emissive.setHex(0); linien[wahl].material.color.copy(strich); linien[wahl].material.opacity = .5; } wahl = i; const el = $('.d-teil'); dreck = true; if (i < 0) { el.hidden = true; return; } for (const m of stoffe(i)) m.emissive.copy(farbe).multiplyScalar(.3); linien[i].material.color.copy(farbe); linien[i].material.opacity = 1; const p = P[i], t = info(p), neu = jetzt.teile.get(i) || {}, bw = vonTeil(i), beschlag = p.k === 'hw' || p.k === 'el';
+    el.innerHTML = `<header><div><b>${esc(t.bez)}</b>${t.pos ? `<small>Pos. ${esc(t.pos)}</small>` : ''}</div><button type="button" class="k nur-z leise" data-zuteil aria-label="Schliessen">${zeichen('zu')}</button></header>${beschlag ? '' : `<p>${esc(t.mass)} mm</p><p class="d-mat"><i style="background:${esc((neu.f || basis(p)).color)}"></i>${esc((neu.f || D.mats[p.m]).label)}</p>${neu.k && neu.k !== neu.f ? `<p class="d-mat"><i style="background:${esc(neu.k.color)}"></i>Kante: ${esc(neu.k.label)}</p>` : ''}`}<p class="reihe">${bw >= 0 ? `<button type="button" class="k" data-beweg>${B[bw].ziel ? 'Schliessen' : 'Öffnen'}</button>` : ''}<button type="button" class="k" data-weg>Ausblenden</button><button type="button" class="k" data-teilwunsch${o.teilKnopf && beschlag ? ' hidden' : ''}>${zeichen('stift')}<span>${o.teilKnopf ? esc(o.teilKnopf.text) : 'Wunsch dazu'}</span></button></p>`; el.hidden = false; el.style.bottom = breite() < 760 ? $('.d-leiste').offsetHeight + 'px' : '';
+    el.querySelector('[data-zuteil]').onclick = () => waehle(-1); el.querySelector('[data-weg]').onclick = () => { waehle(-1); zeige([i], false); }; el.querySelector('[data-teilwunsch]').onclick = () => o.teilKnopf ? o.teilKnopf.tu(i) : wunsch(punkt || WB[i].getCenter(new V3()), kurz(p)); const be = el.querySelector('[data-beweg]'); if (be) be.onclick = () => { oeffne(bw, !B[bw].ziel); be.textContent = B[bw].ziel ? 'Schliessen' : 'Öffnen'; }; }
   async function wunsch(ort, teil){ if (await o.wunsch(ort.toArray().map(x => Math.round(x * 1e4) / 1e4), teil)) nadelnNeu(); }
-  function zeige(l, ja){ for (const i of l) { if (ja) weg.delete(i); else weg.add(i); netze[i].visible = linien[i].visible = ja; } if (weg.has(wahl)) waehle(-1); const f = $('[data-fronten]'), zu = fronten.length > 0 && fronten.every(i => weg.has(i)); $('[data-alle]').hidden = !weg.size || (zu && weg.size === fronten.length); f.setAttribute('aria-pressed', zu); f.innerHTML = zu ? 'Fronten zeigen' : lk('Fronten ausblenden', 'Fronten weg'); dreck = true; }
+  function zeige(l, ja){ for (const i of l) { if (ja) weg.delete(i); else weg.add(i); netze[i].visible = linien[i].visible = ja && !fehlt.has(i); } if (weg.has(wahl)) waehle(-1); const f = $('[data-fronten]'), zu = fronten.length > 0 && fronten.every(i => weg.has(i)); $('[data-alle]').hidden = !weg.size || (zu && weg.size === fronten.length); f.setAttribute('aria-pressed', zu); f.innerHTML = zu ? 'Fronten zeigen' : lk('Fronten ausblenden', 'Fronten weg'); dreck = true; }
   const fronten = P.filter(p => p.k !== 'bst' && p.k !== 'hw' && FRONT.test(info(p).bez) && !KEINE.test(info(p).bez)).map(p => p.i), strahl = new THREE.Raycaster(); let ab = null;
   ren.domElement.addEventListener('pointerdown', ev => { ab = {x: ev.clientX, y: ev.clientY, t: performance.now()}; flug = null; for (const b of d.querySelectorAll('[data-v]')) b.setAttribute('aria-pressed', false); });
   ren.domElement.addEventListener('pointerup', ev => { if (!ab) return; const dx = ev.clientX - ab.x, dy = ev.clientY - ab.y, z = performance.now() - ab.t; ab = null; if (dx * dx + dy * dy > 64 || z > 500) return; const r = ren.domElement.getBoundingClientRect(); strahl.setFromCamera(new THREE.Vector2((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1), kam); const l = strahl.intersectObjects(netze, false).filter(h => h.object.visible), t = l.find(h => P[h.object.userData.i].k !== 'bst') || (stelle ? l[0] : null);
-    if (stelle) { if (!t) { o.meldung('Bitte direkt auf das Möbel tippen.'); return; } setStelle(false); const p = P[t.object.userData.i]; wunsch(t.point.clone(), p.k === 'bst' ? null : kurz(p)); return; } punkt = t ? t.point.clone() : null; waehle(t ? t.object.userData.i : -1); });
+    if (stelle) { if (!t) { o.meldung('Bitte direkt auf das Möbel tippen.'); return; } setStelle(false); const p = P[t.object.userData.i]; wunsch(zurueck(t), p.k === 'bst' ? null : kurz(p)); return; } punkt = t ? zurueck(t) : null; const i = t ? t.object.userData.i : -1, bw = i < 0 ? -1 : vonTeil(i); if (bw >= 0) oeffne(bw, !B[bw].ziel); waehle(i); });
+  // Die Stelle gilt für das geschlossene Möbel, auch wenn jemand auf eine offene Türe tippt
+  const zurueck = t => { const b = B[vonTeil(t.object.userData.i)], p = t.point.clone(); return b && b.m ? p.applyMatrix4(I4().copy(b.m).invert()) : p; };
   const setStelle = ja => { stelle = ja; $('[data-stelle]').setAttribute('aria-pressed', ja); ren.domElement.style.cursor = ja ? 'crosshair' : ''; if (ja) { waehle(-1); o.meldung('Tippen Sie auf die Stelle, um die es geht.'); } };
-  $('[data-stelle]').onclick = () => setStelle(!stelle); $('[data-alle]').onclick = () => zeige([...weg], true); const bf = $('[data-fronten]'); bf.hidden = !fronten.length; zeige([], true); bf.onclick = () => zeige(fronten, bf.getAttribute('aria-pressed') === 'true'); for (const b of d.querySelectorAll('[data-v]')) b.onclick = () => passe(b.dataset.v);
-  const freiKnopf = () => { const f = o.frei(), b = $('[data-frei]'); b.hidden = f === undefined || !!f; }; $('[data-frei]').onclick = async () => { await o.freigeben(); freiKnopf(); }; freiKnopf(); nadelnNeu();
+  // Auswahl: Ausführungen, die die Schreinerei anbietet
+  const gruppen = () => (D.anp || {}).wahl || [];
+  function faerben(){ waehle(-1); const alt = fehlt; fehlt = faerbe(gew); for (const i of new Set([...alt, ...fehlt])) netze[i].visible = linien[i].visible = !fehlt.has(i) && !weg.has(i); dreck = true; }
+  function auswahl(){ const el = $('.d-auswahl'), g = gruppen(); el.hidden = !g.length; if (!g.length) return; const anders = g.some((x, i) => gew[i]);
+    el.innerHTML = g.map((x, i) => `<fieldset><legend>${esc(x.t)}</legend><div>${[{n: 'Wie geplant', p: ''}, ...x.v].map((v, j) => { const m = j && v.o.length ? v.o[0].m : null; return `<button type="button" data-g="${i}" data-j="${j}" aria-pressed="${(gew[i] || 0) === j}"${o.wahlFest ? ' disabled' : ''}>${m ? `<i style="background:${esc(m.color)}"></i>` : ''}<span>${esc(v.n)}${v.p ? `<small>${esc(v.p)}</small>` : ''}</span></button>`; }).join('')}</div></fieldset>`).join('') + (o.wahlSenden && !o.wahlFest ? `<button type="button" class="k haupt" data-wahlsenden${anders ? '' : ' hidden'}>Diese Wahl senden</button>` : '') + (o.wahlFest ? '<p>Diese Ausführung haben Sie freigegeben.</p>' : '');
+    for (const b of el.querySelectorAll('[data-g]')) b.onclick = () => { gew[b.dataset.g] = Number(b.dataset.j); gew = g.map((x, i) => gew[i] || 0); faerben(); auswahl(); el.querySelector(`[data-g="${b.dataset.g}"][data-j="${b.dataset.j}"]`).focus({preventScroll: true}); if (o.wahlNeu) o.wahlNeu(gew.slice()); }; const s = el.querySelector('[data-wahlsenden]'); if (s) s.onclick = () => o.wahlSenden(gew.slice()); }
+  function anpNeu(w){ if (w) gew = w.slice(); gew = gruppen().map((g, i) => gew[i] <= g.v.length ? gew[i] || 0 : 0); bewegungenNeu(); faerben(); auswahl(); }
+  $('[data-stelle]').hidden = !o.wunsch; $('[data-stelle]').onclick = () => setStelle(!stelle); $('[data-alle]').onclick = () => zeige([...weg], true); const bf = $('[data-fronten]'); bf.hidden = !fronten.length; zeige([], true); bf.onclick = () => zeige(fronten, bf.getAttribute('aria-pressed') === 'true'); for (const b of d.querySelectorAll('[data-v]')) b.onclick = () => passe(b.dataset.v);
+  const freiKnopf = () => { const f = o.frei(), b = $('[data-frei]'); b.hidden = f === undefined || !!f; }; $('[data-frei]').onclick = async () => { await o.freigeben(gew.slice()); if (o.frei()) { o.wahlFest = gruppen().length > 0; auswahl(); } freiKnopf(); }; freiKnopf(); nadelnNeu(); anpNeu();
   let verloren = false; ren.domElement.addEventListener('webglcontextlost', ev => { ev.preventDefault(); if (verloren) return; o.meldung('Die 3D-Ansicht wurde vom Gerät unterbrochen. Bitte schliessen und nochmals öffnen.', 'warn'); });
   const ro = new ResizeObserver(() => { groesse(); if (!ab && !flug && !bewegt) passe('iso', true); }); let bewegt = false; st.addEventListener('start', () => { bewegt = true; }); ro.observe(buehne); groesse(); passe('iso', true); bild = requestAnimationFrame(takt); d.dataset.bereit = 1;
-  return () => { verloren = true; cancelAnimationFrame(bild); ro.disconnect(); st.dispose(); for (const n of [...netze, ...linien]) n.material.dispose(); for (const p of PG) { p.g.dispose(); if (p.k) p.k.dispose(); } ren.dispose(); ren.forceContextLoss(); };
+  const ende = () => { verloren = true; cancelAnimationFrame(bild); ro.disconnect(); st.dispose(); for (const n of [...netze, ...linien]) for (const m of [].concat(n.material)) m.dispose(); for (const b of B) if (b.kiste) kisteWeg(b.kiste); for (const p of PG) { p.g.dispose(); if (p.k) p.k.dispose(); } ren.dispose(); ren.forceContextLoss(); };
+  ende.neu = anpNeu; ende.oeffne = (i, ja) => { if (B[i]) oeffne(i, ja); }; ende.teil = i => waehle(i); ende.lage = () => ({offen: B.map(b => b.e), wahl: gew.slice()}); d.drei = ende; return ende;
 }
