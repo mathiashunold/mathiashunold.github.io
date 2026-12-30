@@ -13,3 +13,6 @@ dialog.waehlt .d-auswahl{display:none!important}.pw .fa-liste{max-height:none}.p
 .fa-liste button{display:flex;gap:12px;align-items:center;width:100%;min-height:56px;padding:6px 10px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.fa-liste button>span:nth-child(2){flex:1;min-width:0}.fa-liste b,.fa-liste small{display:block;overflow-wrap:anywhere}.fa-liste i{visibility:hidden}.fa-liste button[aria-pressed=true]{background:var(--flaeche);box-shadow:inset 4px 0 0 var(--f)}.fa-liste button[aria-pressed=true] i{visibility:visible}
 .anp .d-auswahl{width:230px}
 @media (max-width:900px){dialog.anp .inhalt{grid-template-columns:minmax(0,1fr);grid-template-rows:46% minmax(0,1fr)}.anp-seite{border-left:0;border-top:1px solid var(--linie)}}
+.anp-seite .verl{margin:0 0 8px;padding:0 0 0 20px;font-size:14px;opacity:.75}
+.anp-seite .verl li{margin:2px 0;overflow-wrap:anywhere}
+.anp-seite .frag{padding:10px 12px;border:1px solid currentColor;border-radius:8px}
