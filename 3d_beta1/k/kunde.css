@@ -22,3 +22,7 @@ dialog .kd-betrag+.felder{padding-top:14px}
 @media (max-width:560px){.kd-drei{grid-template-columns:minmax(0,1fr)}.kd-kopf{gap:12px}.kd-kopf b{font-size:17px}.kd-preis b{font-size:19px}.kd-offen .reihe .k{flex:1}.kd-drei .reihe .k{flex:1}}
 @media print{.kd-oben .k,.kd-offen .reihe,.kd-klein,#fragen,.kd-drei .k{display:none}}
 .kd-wahl{margin:12px 0}.kd-wahl>div{display:flex;gap:14px;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--linie)}.kd-wahl dt{color:var(--text2)}.kd-wahl dd{margin:0;font-weight:600;text-align:right}.kd-wahl small{display:block;font-weight:400}
+/* Bilder */
+.kd-bilder{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;padding:14px 0}.kd-bilder button{padding:0;border:1px solid var(--linie);border-radius:4px;background:var(--flaeche);aspect-ratio:4/3;overflow:hidden;cursor:pointer;display:grid;place-items:center;color:var(--linie2)}.kd-bilder button:only-child{grid-column:1/-1}.kd-bilder button:hover{border-color:var(--linie2)}.kd-bilder img{width:100%;height:100%;object-fit:cover;display:block}
+.kd-gross{height:100%;display:flex;flex-direction:column;align-items:center;gap:12px;padding:12px;box-sizing:border-box}.kd-gross>img{flex:1 1 0;min-height:0;max-width:100%;object-fit:contain}.kd-blatt{display:flex;align-items:center;gap:16px;max-width:100%}.kd-blatt p{margin:0;text-align:center;min-width:0;overflow-wrap:anywhere}.kd-blatt small{display:block}
+@media (max-width:560px){.kd-bilder{grid-template-columns:1fr 1fr}}

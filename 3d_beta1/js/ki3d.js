@@ -1,10 +1,13 @@
-/* Anpassungen am 3D für den Kunden: Türen und Schubladen öffnen, Kanten und Flächen anders zeigen, Auswahl anbieten.
+/* Anpassungen am 3D für den Kunden: Türen und Schubladen öffnen, Kanten und Flächen anders zeigen, Leuchten und einfache Teile ergänzen, Licht und Blick einstellen, Auswahl anbieten.
    Rechnet auf dem Gerät und auf dem Server gleich (server/ki-aufgaben.mjs), darum hier ohne Seite, ohne three.js und ohne Importe.
    Ein Vorschlag nennt nur, WAS geschehen soll (Teile, Anschlagseite, Farbe). Drehpunkt, Winkel und Platz rechnet dieses Programm selbst. */
 
 export const HOLZARTEN = {eiche: ['Eiche', '#B48A5C'], esche: ['Esche', '#D9C4A0'], ahorn: ['Ahorn', '#EADBB9'], buche: ['Buche', '#D8A878'], nussbaum: ['Nussbaum', '#6E4C35'], kirschbaum: ['Kirschbaum', '#A5653F'], fichte: ['Fichte/Tanne', '#E2C792'], kiefer: ['Kiefer/Oregon', '#D49C62'],
   laerche: ['Lärche', '#C98F58'], arve: ['Arve', '#DDBE8D'], ulme: ['Ulme', '#A57B55'], teak: ['Teak', '#9C6B3F'], wenge: ['Wengé', '#3F2D22'], birke: ['Birke', '#E6CFA5']};
 export const ARTEN = ['uni', 'holz', 'sperrholz', 'stein', 'glas', 'metall'], ANSCHLAG = ['links', 'rechts', 'oben', 'unten', 'keiner'], BEREICH = ['kanten', 'flaechen', 'ganz'], UMFANG = ['alle_platten', 'fronten', 'liste'];
+/** Licht und Ansicht: je Einstellung die möglichen Werte, der erste ist die Vorgabe */
+export const SZENE = {richtung: ['normal', 'oben', 'links', 'rechts', 'vorne'], helligkeit: ['normal', 'hell', 'gedaempft', 'dunkel'], ton: ['neutral', 'warm', 'kalt'], blick: ['schraeg', 'vorne', 'seite', 'oben'], offen: ['nein', 'ja']};
+export const FLAECHE = {links: [0, -1], rechts: [0, 1], unten: [1, -1], oben: [1, 1], hinten: [2, -1], vorne: [2, 1]}, LEUCHTE = ['band', 'spot'], LAGE = ['mitte', 'anfang', 'ende'], FORM = ['quader', 'rund'];
 const FARBE = {uni: '#EDEDE8', sperrholz: '#DDBF8F', stein: '#8E9196', glas: '#CFE3E4', metall: '#B8BCC0'}, KLEIN = ['hw', 'el'], HEX = /^#[0-9a-f]{6}$/i;
 const FRONT = /t(ü|ue)r|front|klappe|sudoppel/i, KEINE = /sockel|zarge|rahmen|anschlag/i;
 const satz = (t, n) => String(t ?? '').replace(/[\x00-\x1f\x7f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -19,8 +22,10 @@ export function masse(D){
     return {i, k: p[5] || '', n: satz(g ? g.bez : p[6] || '', 80), m: satz((D.mats[p[1]] || {}).label, 80), lo, hi};
   });
 }
-const gross = t => t.hi.map((h, a) => h - t.lo[a]), platte = t => { if (t.k) return false; const s = gross(t).sort((a, b) => a - b); return s[0] <= 80 && s[1] >= 30; };
-export const istFront = t => !t.k && FRONT.test(t.n) && !KEINE.test(t.n);
+/** Möbelteil: ohne Art, oder 'nl' = steht nicht in der Plattenliste (Zeichnung ohne passende Liste hochgeladen) */
+const istTeil = t => !t.k || t.k === 'nl';
+const gross = t => t.hi.map((h, a) => h - t.lo[a]), platte = t => { if (!istTeil(t)) return false; const s = gross(t).sort((a, b) => a - b); return s[0] <= 80 && s[1] >= 30; };
+export const istFront = t => istTeil(t) && FRONT.test(t.n) && !KEINE.test(t.n);
 /** Kennzeichen des Aufbaus: Bleiben Anzahl und Namen der Teile gleich, gelten die Anpassungen auch nach einem neuen Export */
 export const aufbau = T => { let h = 5381; for (const c of T.map(t => t.k + '|' + t.n).join('\n')) h = (h * 33 ^ c.charCodeAt(0)) >>> 0; return T.length + '-' + h.toString(36); };
 
@@ -31,16 +36,25 @@ export function anfrageTeile(T){ return T.filter(t => !KLEIN.includes(t.k)).map(
 
 const ganz = v => Number.isInteger(v) && v >= 0;
 /** Antwort prüfen: nur bekannte Teile und Werte. da = Set der erlaubten Teilnummern. Was nicht stimmt, fällt weg und wird gezählt. */
-export function pruefeAntwort(a, da){
+export function pruefeAntwort(a, da, raum = null){
   if (!a || typeof a !== 'object') return null; let weg = 0; const liste = (l, n) => Array.isArray(l) ? l.slice(0, n) : [], teile = l => { const r = [...new Set(liste(l, 5000))].filter(i => ganz(i) && da.has(i)); weg += new Set(liste(l, 5000)).size - r.length; return r; }, belegt = new Set();
   const bewegungen = liste(a.bewegungen, 200).map(b => { if (!b || !['tuer', 'klappe', 'auszug'].includes(b.art)) { weg++; return null; } const t = teile(b.teile).filter(i => !belegt.has(i)); if (!t.length) { weg++; return null; } t.forEach(i => belegt.add(i)); return {name: satz(b.name, 60) || 'Teil', art: b.art, teile: t, anschlag: ANSCHLAG.includes(b.anschlag) ? b.anschlag : 'keiner'}; }).filter(Boolean);
-  const varianten = liste(a.varianten, 12).map(v => pruefeVariante(v, teile, () => weg++)).filter(Boolean);
-  return {zusammenfassung: satz(a.zusammenfassung, 600), hinweis: satz(a.hinweis, 600), bewegungen, varianten, weg};
+  const varianten = liste(a.varianten, 12).map(v => pruefeVariante(v, teile, () => weg++, raum)).filter(Boolean), namen = new Set();
+  for (const v of varianten) { const n = v.name; for (let i = 2; namen.has(v.name); i++) v.name = n.slice(0, 55) + ' ' + i; namen.add(v.name); }   // der Preis hängt am Namen
+  return {zusammenfassung: satz(a.zusammenfassung, 600), hinweis: satz(a.hinweis, 600), bewegungen, varianten, szene: pruefeSzene(a.szene), weg};
 }
-export function pruefeVariante(v, teile = l => (l || []).filter(ganz), schlecht = () => {}){
+/** Nur bekannte Einstellungen, ohne Angabe bleibt alles. hintergrund: '' = unverändert, 'normal' = zurück zur Vorgabe */
+export function pruefeSzene(s){ const r = {}; if (!s || typeof s !== 'object') return null; for (const [k, l] of Object.entries(SZENE)) if (l.includes(s[k])) r[k] = s[k]; if (s.hintergrund === 'normal' || HEX.test(s.hintergrund || '')) r.hintergrund = s.hintergrund; return Object.keys(r).length ? r : null; }
+/** b über a legen. Was der Vorgabe entspricht, fällt weg; null = alles wie immer */
+export function szeneMit(a, b){ const r = Object.assign({}, a, b); for (const [k, v] of Object.entries(r)) if (v === 'normal' || SZENE[k] && v === SZENE[k][0]) delete r[k]; return Object.keys(r).length ? r : null; }
+function pruefeLeuchte(l, teile){ if (!l || !LEUCHTE.includes(l.art) || !FLAECHE[l.seite] || !teile([l.teil]).length) return null; return {name: satz(l.name, 60) || 'Leuchte', art: l.art, teil: l.teil, seite: l.seite, lage: LAGE.includes(l.lage) ? l.lage : 'mitte', anzahl: l.art === 'spot' ? Math.min(8, Math.max(1, Math.round(l.anzahl) || 1)) : 1, farbe: HEX.test(l.farbe || '') ? l.farbe : '#FFDCB0'}; }
+/** Zusätzliches Teil: Quader oder Rundstab in Millimetern, höchstens 2 m neben dem Möbel. an = Teil, mit dem es sich mitbewegt, sonst -1 */
+function pruefeZusatz(z, teile, raum){ const m = z && pruefeMaterial(z.material); if (!m || ![z.von, z.bis].every(p => Array.isArray(p) && p.length === 3 && p.every(v => Number.isFinite(v) && Math.abs(v) < 1e5))) return null; const lo = z.von.map((v, a) => Math.round(Math.min(v, z.bis[a]))), hi = z.von.map((v, a) => Math.round(Math.max(v, z.bis[a]))); if (hi.some((h, a) => h - lo[a] < 1 || h - lo[a] > 8000) || raum && lo.some((v, a) => v < raum.lo[a] - 2000 || hi[a] > raum.hi[a] + 2000)) return null; return {name: satz(z.name, 60) || 'Zusatz', form: FORM.includes(z.form) ? z.form : 'quader', von: lo, bis: hi, an: ganz(z.an) && teile([z.an]).length ? z.an : -1, material: m}; }
+export function pruefeVariante(v, teile = l => (l || []).filter(ganz), schlecht = () => {}, raum = null){
   if (!v || typeof v !== 'object') return null;
   const aenderungen = (Array.isArray(v.aenderungen) ? v.aenderungen.slice(0, 60) : []).map(x => { const m = x && pruefeMaterial(x.material), umfang = x && UMFANG.includes(x.umfang) ? x.umfang : 'liste', t = x && umfang === 'liste' ? teile(x.teile) : []; if (!m || !BEREICH.includes(x.bereich) || umfang === 'liste' && !t.length) { schlecht(); return null; } return {umfang, teile: t, bereich: x.bereich, material: m}; }).filter(Boolean), ausblenden = teile(v.ausblenden);
-  return aenderungen.length || ausblenden.length ? {name: satz(v.name, 60) || 'Variante', aenderungen, ausblenden} : null;
+  const je = (l, n, f) => (Array.isArray(l) ? l.slice(0, n) : []).map(x => { const r = f(x); if (!r) schlecht(); return r; }).filter(Boolean), leuchten = je(v.leuchten, 20, l => pruefeLeuchte(l, teile)), zusaetze = je(v.zusaetze, 60, z => pruefeZusatz(z, teile, raum));
+  return aenderungen.length || ausblenden.length || leuchten.length || zusaetze.length ? {name: satz(v.name, 60) || 'Variante', aenderungen, ausblenden, leuchten, zusaetze} : null;
 }
 export function pruefeMaterial(m){
   if (!m || typeof m !== 'object' || !ARTEN.includes(m.art)) return null; const h = m.art === 'holz' ? (HOLZARTEN[m.holz] ? m.holz : 'eiche') : '', std = h ? HOLZARTEN[h][1] : FARBE[m.art];
@@ -65,7 +79,7 @@ export function bewegungenRechnen(T, liste){
   return {schlecht, gut: gut.map(x => Object.assign({nr: x.nr, n: x.n, a: x.a, t: x.t, d: x.d, w: x.w}, x.p ? {p: rund(x.p)} : {}, x.k ? {k: {lo: rund(x.k.lo), hi: rund(x.k.hi), v: [x.ax, x.s]}} : {}, x.h && x.h.length ? {h: x.h} : {}))};
 }
 function eine(T, b, fest, bretter){
-  const l = b.teile.map(i => T[i]).filter(t => t && !t.k); if (!l.length) return {grund: 'Das Teil gibt es in diesem Modell nicht.'};
+  const da = b.teile.map(i => T[i]).filter(Boolean), l = da.filter(istTeil); if (!l.length) return {grund: da.length ? 'Beschläge und Wände lassen sich nicht einzeln bewegen.' : 'Das Teil gibt es in diesem Modell nicht mehr. Bitte entfernen und neu einrichten.'};
   const flaeche = t => { const s = gross(t).sort((a, b) => b - a); return s[0] * s[1]; }, steht = l.filter(t => { const s = gross(t); return Math.min(s[0], s[2]) <= 80 && s[1] >= 30; }), front = b.art === 'auszug' && steht.find(t => /front|doppel|blende/i.test(t.n)), haupt = front || steht.sort((a, b) => flaeche(b) - flaeche(a))[0];
   if (!haupt) return {grund: 'Das Teil steht schräg oder ist keine stehende Platte.'};
   const s0 = gross(haupt), ax = s0[0] < s0[2] ? 0 : 2, quer = ax ? 0 : 2, mitte = haupt.lo.map((v, a) => (v + haupt.hi[a]) / 2);
@@ -91,23 +105,32 @@ function eine(T, b, fest, bretter){
   return w < 25 ? {grund: 'Zum Aufgehen ist auf dieser Seite kein Platz.'} : {n, a: 'dreh', t: l.map(t => t.i), p, d: mal(d, 1), w: Math.round(w * Math.PI / 180 * 1e4) / 1e4, haupt, ax, s};
 }
 
+/** Leuchte an einer Fläche eines Teils: b = Leuchtkörper, p = Lichtpunkte (der mittlere zuerst), r = wie weit sie reichen, alles in Metern */
+export function leuchteRechnen(T, l){
+  const t = T[l.teil]; if (!t) return null; const [ax, s] = FLAECHE[l.seite], g = gross(t), [lang, quer] = [0, 1, 2].filter(a => a !== ax).sort((a, b) => g[b] - g[a]), flaeche = s > 0 ? t.hi[ax] : t.lo[ax], mitte = t.lo.map((v, a) => (v + t.hi[a]) / 2), rand = Math.min(25, g[quer] / 2), q = l.lage === 'anfang' ? t.lo[quer] + rand : l.lage === 'ende' ? t.hi[quer] - rand : mitte[quer];
+  let frei = 1500; for (const x of T) { if (x.i === t.i || KLEIN.includes(x.k) || q < x.lo[quer] || q > x.hi[quer] || mitte[lang] < x.lo[lang] || mitte[lang] > x.hi[lang]) continue; const d = s > 0 ? x.lo[ax] - flaeche : flaeche - x.hi[ax]; if (d > 10) frei = Math.min(frei, d); }
+  const band = l.art === 'band', n = band ? Math.min(3, Math.max(1, Math.round(g[lang] / 500))) : l.anzahl, halb = band ? 5 : Math.min(28, g[quer] / 2), stelle = i => t.lo[lang] + g[lang] * (i + .5) / n, ort = (lo, hi, a, b, tief) => { const u = [0, 0, 0], o = [0, 0, 0]; u[lang] = lo; o[lang] = hi; u[quer] = a; o[quer] = b; u[ax] = Math.min(flaeche, flaeche + s * tief); o[ax] = Math.max(flaeche, flaeche + s * tief); return {lo: u.map(v => v / 1000), hi: o.map(v => v / 1000)}; };
+  const luft = Math.min(10, g[lang] / 10), p = [...Array(n).keys()].map(i => { const v = [0, 0, 0]; v[lang] = stelle(i); v[quer] = q; v[ax] = flaeche + s * Math.min(30, frei / 2); return v.map(x => Math.round(x) / 1000); }); p.unshift(...p.splice(n >> 1, 1));
+  return {an: l.teil, f: l.farbe, r: Math.round(Math.min(2200, Math.max(450, frei * 1.7))) / 1000, p, b: band ? [ort(t.lo[lang] + luft, t.hi[lang] - luft, q - halb, q + halb, 6)] : [...Array(n).keys()].map(i => ort(stelle(i) - halb, stelle(i) + halb, q - halb, q + halb, 6))};
+}
+
 // ---------- Ins Modell für den Kunden einsetzen ----------
 export const preisText = p => p === 'anfrage' ? 'Preis auf Anfrage' : typeof p === 'number' && p !== 0 ? (p < 0 ? '− ' : '+ ') + 'CHF ' + Math.abs(p).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, "'") : '';
 const alsMat = m => Object.assign({label: m.name, color: m.farbe}, m.art === 'holz' || m.art === 'sperrholz' ? {holz: 1} : {}, m.art === 'sperrholz' ? {schicht: 1} : {}, m.art === 'glas' ? {glas: 1} : {});
-const befehle = (T, v) => ({o: v.aenderungen.map(x => ({t: x.umfang === 'liste' ? x.teile : T.filter(x.umfang === 'fronten' ? istFront : platte).map(t => t.i), b: x.bereich[0], m: alsMat(x.material)})), w: v.ausblenden || []});
-export const leereAnpassung = () => ({bewegungen: [], fest: [], gruppen: []});
+const befehle = (T, v) => ({o: v.aenderungen.map(x => ({t: x.umfang === 'liste' ? x.teile : T.filter(x.umfang === 'fronten' ? istFront : platte).map(t => t.i), b: x.bereich[0], m: alsMat(x.material)})), w: v.ausblenden || [], ...((v.leuchten || []).length ? {l: v.leuchten.map(l => leuchteRechnen(T, l)).filter(Boolean)} : {}), ...((v.zusaetze || []).length ? {z: v.zusaetze.map(z => ({r: z.form === 'rund' ? 1 : 0, lo: z.von.map(x => x / 1000), hi: z.bis.map(x => x / 1000), an: z.an, m: alsMat(z.material)}))} : {})});
+export const leereAnpassung = () => ({bewegungen: [], fest: [], gruppen: [], szene: null});
 /** Setzt D.anp. a = {aufbau, bewegungen, fest: [Variante], gruppen: [{titel, varianten: [Variante mit preis]}]}. Passt der Aufbau nicht mehr, bleibt das Modell unverändert. Antwortet mit dem, was nicht geht. */
 export function setzeEin(D, a){
-  if (!a || !(a.bewegungen.length || a.fest.length || a.gruppen.length)) return {schlecht: []}; const T = masse(D); if (a.aufbau && a.aufbau !== aufbau(T)) return {veraltet: true, schlecht: []};
-  const {gut, schlecht} = bewegungenRechnen(T, a.bewegungen), fest = {o: [], w: []}; for (const v of a.fest) { const x = befehle(T, v); fest.o.push(...x.o); fest.w.push(...x.w); }
-  D.anp = {beweg: gut, fest, wahl: a.gruppen.map(g => ({t: g.titel, v: g.varianten.map(v => Object.assign({n: v.name, p: preisText(v.preis)}, befehle(T, v)))}))}; return {schlecht};
+  if (!a || !(a.bewegungen.length || a.fest.length || a.gruppen.length || a.szene)) return {schlecht: []}; const T = masse(D); if (a.aufbau && a.aufbau !== aufbau(T)) return {veraltet: true, schlecht: []};
+  const {gut, schlecht} = bewegungenRechnen(T, a.bewegungen), fest = {o: [], w: []}; for (const v of a.fest) { const x = befehle(T, v); fest.o.push(...x.o); fest.w.push(...x.w); for (const k of ['l', 'z']) if (x[k]) fest[k] = (fest[k] || []).concat(x[k]); }
+  D.anp = {beweg: gut, fest, wahl: a.gruppen.map(g => ({t: g.titel, v: g.varianten.map(v => Object.assign({n: v.name, p: preisText(v.preis)}, befehle(T, v)))})), ...(a.szene ? {szene: a.szene} : {})}; return {schlecht};
 }
 /** Eigene Kanten gehen vor: Sperrholzkanten bleiben, auch wenn dazu eine Frontfarbe für Flächen und Kanten gewählt ist.
-    Aussehen aller Teile bei dieser Wahl (je Gruppe eine Nummer, 0 = wie geplant): Map Teil → {f Fläche, k Kante}, dazu weg = ausgeblendete Teile */
+    Aussehen aller Teile bei dieser Wahl (je Gruppe eine Nummer, 0 = wie geplant): Map Teil → {f Fläche, k Kante}, dazu weg = ausgeblendete Teile, leuchten und zusaetze */
 export function aussehen(D, wahl = []){
-  const a = D.anp, r = new Map(), weg = new Set(), eigen = new Set(); if (!a) return {teile: r, weg};
-  const tu = x => { for (const o of x.o) for (const i of o.t) { const e = r.get(i) || {}; if (o.b !== 'k') e.f = o.m; if (o.b === 'k') { e.k = o.m; eigen.add(i); } else if (o.b === 'g' && !eigen.has(i)) e.k = o.m; r.set(i, e); } for (const i of x.w) weg.add(i); };
-  tu(a.fest); a.wahl.forEach((g, i) => { const v = g.v[(wahl[i] || 0) - 1]; if (v) tu(v); }); return {teile: r, weg};
+  const a = D.anp, r = new Map(), weg = new Set(), eigen = new Set(), leuchten = [], zusaetze = []; if (!a) return {teile: r, weg, leuchten, zusaetze};
+  const tu = x => { for (const o of x.o) for (const i of o.t) { const e = r.get(i) || {}; if (o.b !== 'k') e.f = o.m; if (o.b === 'k') { e.k = o.m; eigen.add(i); } else if (o.b === 'g' && !eigen.has(i)) e.k = o.m; r.set(i, e); } for (const i of x.w) weg.add(i); leuchten.push(...(x.l || [])); zusaetze.push(...(x.z || [])); };
+  tu(a.fest); a.wahl.forEach((g, i) => { const v = g.v[(wahl[i] || 0) - 1]; if (v) tu(v); }); return {teile: r, weg, leuchten, zusaetze};
 }
 /** Was der Kunde gewählt hat, als Liste {t Gruppe, n Name, p Preis}. Ohne Wahl gilt die Ausführung wie geplant. */
 export const wahlListe = (gruppen, wahl = []) => (gruppen || []).map((g, i) => { const v = g.v[(wahl[i] || 0) - 1]; return v ? {t: g.t, n: v.n, p: v.p || ''} : {t: g.t, n: 'Wie geplant', p: ''}; });

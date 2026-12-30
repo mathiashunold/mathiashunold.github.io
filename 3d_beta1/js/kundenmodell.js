@@ -34,7 +34,7 @@ function aussehen(code, name, l){
 }
 const mm = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(n) ? n : 0; }, merkmale = a => Object.assign({color: a.farbe}, a.holz ? {holz: 1} : {}, a.glas ? {glas: 1} : {});
 export function kundenModell(daten, mid, farben){
-  const D = JSON.parse(JSON.stringify(daten)), L = listeFuer(farben, mid), wahl = ((farben || {}).auftrag || {})[mid] || {}, gruppen = D.groups || [], teile = [], tf = {}, laenge = {};
+  const D = JSON.parse(JSON.stringify(daten)), L = ((l, A) => A ? A.erkannte(l, D) : l)(listeFuer(farben, mid), globalThis.AUSSEHEN), wahl = ((farben || {}).auftrag || {})[mid] || {}, gruppen = D.groups || [], teile = [], tf = {}, laenge = {};
   for (const p of D.parts) {
     const art = p[5] || '', g = p[0] >= 0 ? gruppen[p[0]] : null, x = p[12] && typeof p[12] === 'object' ? p[12] : null; if (art === 'mach') continue; const i = teile.length;
     if (!['hw', 'el', 'bst'].includes(art)) {

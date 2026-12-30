@@ -325,7 +325,7 @@ function echtListe(nr){
     }
     if (m) l[k] = Object.assign({}, m, e, {farbe:e.farbe || m.farbe, glanz:e.glanz || m.glanz || ''});
   }
-  return l;
+  return window.AUSSEHEN.erkannte(l, D);
 }
 const BEIZ_RENDER = 0.85;
 function renderFarbe(e, f){ return e && e.art === 'holz' && e.beize && e.beize.farbe && HOLZ[e.holz] && /^(schwarz|dunkel|grau)$/.test(e.beize.art) ? farbMixV(HOLZ[e.holz][1], e.beize.farbe, BEIZ_RENDER) : f; }
@@ -751,7 +751,7 @@ async function farbeSpeichern(keys, e, was){
   catch(x){ melde(((was && was.text) || 'Farbe') + ' auf diesem Gerät gespeichert, übertragen wird beim nächsten Speichern mit Internet.'); }
 }
 const WAHL = darfFarbe() && !IFC ? window.B1_MATERIAL({D, P, id:AUFTRAG, knopf:$('#matbtn'), intern:INTERN, teilKeys, speichern:farbeSpeichern, esc:s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;'}[c])),
-  teilWahl:p => (TEIL[p.i] && !TEIL[p.i].auto && TEIL[p.i].e) || {}, farbe:p => ECHT[p.m] ? ECHT[p.m].farbe : D.mats[p.m].farbe0, grund:m => D.mats[m.m].farbeU, vonSelbst:m => aussehen({code:m.code, label:m.name}, {}), leeren:() => select(-1)}) : null;
+  teilWahl:p => (TEIL[p.i] && !TEIL[p.i].auto && TEIL[p.i].e) || {}, farbe:p => ECHT[p.m] ? ECHT[p.m].farbe : D.mats[p.m].farbe0, grund:m => D.mats[m.m].farbeU, vonSelbst:m => aussehen({code:m.code, label:m.name}, window.AUSSEHEN.erkannte({}, {mats:[{code:m.code, label:m.name}]})), leeren:() => select(-1)}) : null;
 $('#xray').addEventListener('click', ()=>{ state.xray = !state.xray; $('#xray').setAttribute('aria-pressed', String(state.xray)); applyVisibility(); });
 const ray = new THREE.Raycaster(); let down = null, lastTap = null;
 renderer.domElement.addEventListener('pointerdown', e=>{ down = {x:e.clientX, y:e.clientY, t:performance.now()}; anim = null; if (!$('#search').hidden) closeSearch(); });

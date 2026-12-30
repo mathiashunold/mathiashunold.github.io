@@ -23,7 +23,7 @@ function fehler(t){ const l = $('#laden'); l.innerHTML = '<div><p></p><a class="
   if (!m || m.weg || !m.datei) return fehler('Dieses 3D-Modell ist auf dem Gerät nicht vorhanden. Bitte in der App den Auftrag öffnen und nochmals versuchen.');
   const a = auftraege[m.auftrag] || {}, holen = B1.firma && navigator.onLine ? Promise.race([G.holeJson(FARBEN).then(f => { if (f.d) setze(mischen(f.d, lokal())); }), new Promise(ok => setTimeout(ok, 4000))]).catch(() => {}) : null;
   const b = await B1.datei(m.datei); if (!b) return fehler(navigator.onLine ? 'Das 3D-Modell konnte nicht geladen werden.' : 'Dieses 3D-Modell war auf dem Gerät noch nie offen. Dafür braucht es einmal Internet.');
-  window.B1_DATEN = JSON.parse(await b.text()); await holen;
+  window.B1_DATEN = JSON.parse(await b.text()); await Promise.all([holen, B1.firma ? window.AUSSEHEN.dekore('../lib/') : null]);
   window.B1_MODELL = {id, nr: a.nr || '', auftrag: m.auftrag, titel: m.name || a.titel || '3D-Modell'};
   document.title = window.B1_MODELL.titel + (a.nr ? ' · ' + a.nr : ''); $('header h1').textContent = window.B1_MODELL.titel;
   window.B1_START(); $('#laden').remove();

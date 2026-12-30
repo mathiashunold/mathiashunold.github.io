@@ -21,7 +21,7 @@ const imAuftrag = m => { const l = ((liste() || {}).auftrag || {})[k.id] || {}; 
 const imBetrieb = m => { const l = (liste() || {}).mat || {}; for (const s of m.schluessel) if (l[s] && l[s].art && l[s].art !== 'auto') return l[s]; return null; };
 const zeigt = m => { const e = [imAuftrag(m), imBetrieb(m)].find(e => e && e.art !== 'auto'); return e || k.vonSelbst(m); };
 const glanz = e => e && e.glanz && A.GLANZ[e.glanz];
-const worte = m => { const a = imAuftrag(m), b = imBetrieb(m), t = e => [A.text(e), glanz(e)].filter(Boolean).join(', '); return a && t(a) ? t(a) : b ? t(b) + ' (für alle Aufträge)' : k.vonSelbst(m) ? 'Am Namen erkannt' : 'Noch nicht gewählt'; };
+const worte = m => { const a = imAuftrag(m), b = imBetrieb(m), t = e => [A.text(e), glanz(e)].filter(Boolean).join(', '); return a && t(a) ? t(a) : b ? t(b) + ' (für alle Aufträge)' : A.erkenne(m.code, m.name) ? 'Erkannt: ' + A.erkenne(m.code, m.name).name : k.vonSelbst(m) ? 'Am Namen erkannt' : 'Noch nicht gewählt'; };
 
 function dialog(titel, text, form, speichern){
   let d = document.getElementById('farbdlg'); if (d) d.remove(); d = document.createElement('div'); d.id = 'farbdlg';
@@ -38,8 +38,8 @@ function teil(p, bez, pos){
 }
 /** Farbe für ein ganzes Material, auf Wunsch für alle Aufträge */
 function material(m){
-  const a = imAuftrag(m), b = imBetrieb(m), v = k.vonSelbst(m);
-  dialog(m.name, `${m.n} ${m.n === 1 ? 'Teil' : 'Teile'}. Einzelne Teile mit eigener Farbe bleiben, wie sie sind.`, {wert: a || b || {}, auto: v ? 'Automatisch, am Namen erkannt' : 'Nicht gewählt', autoFarbe: v && v.farbe,
+  const a = imAuftrag(m), b = imBetrieb(m), v = k.vonSelbst(m), d = A.erkenne(m.code, m.name);
+  dialog(m.name, `${m.n} ${m.n === 1 ? 'Teil' : 'Teile'}. Einzelne Teile mit eigener Farbe bleiben, wie sie sind.`, {wert: a || b || {}, auto: d ? 'Automatisch: ' + d.name + ', ' + d.hersteller : v ? 'Automatisch, am Namen erkannt' : 'Nicht gewählt', autoFarbe: v && v.farbe, autoEintrag: d, vorschlag: !d,
     zusatz: `<label class="fd-alle"><input type="checkbox" data-alle${!a && b ? ' checked' : ''}><span>Für alle Aufträge mit diesem Material<small>Sonst gilt die Wahl nur für diesen Auftrag.</small></span></label>`},
   (e, alle) => { k.speichern(m.schluessel, e, {text: 'Material', betrieb: alle}); zeichne(); });
 }

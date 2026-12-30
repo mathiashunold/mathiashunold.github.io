@@ -36,7 +36,7 @@ async function materialFenster(id){
     async fertig(w){ const e = form.lies(); if (!e) return false; const m = Object.assign(e, {name: w.name, hersteller: w.hersteller || '', dekor: w.dekor || ''}); fertig('Material gespeichert.', await sichern(id || neueId(), m, 'Material: ' + w.name)); }});
 }
 aktionen({
-  'dekore-ansehen': () => fenster({titel: 'Dekore', ohneFuss: true, inhalt: '<p class="leise-t">Diese Dekore sind in jeder Schreinerei dabei. Im 3D wählst du sie über «Materialien».</p><div class="au-dekore"></div>', nach: d => { M.dekorSuche($('.au-dekore', d), {pfad: 'lib/'}); }}),
+  'dekore-ansehen': () => fenster({titel: 'Materialbibliothek', ohneFuss: true, inhalt: '<p class="leise-t">Diese Dekore sind für euch freigegeben. Steht Hersteller und Dekornummer im Materialnamen aus dem CAD, wählt das 3D sie von selbst. Sonst wählst du sie dort über «Materialien».</p><div class="au-dekore"></div>', nach: d => { M.dekorSuche($('.au-dekore', d), {pfad: 'lib/'}); }}),
   material: (el, d) => darf() && materialFenster(d.id), 'material-neu': () => materialFenster(),
   async 'material-weg'(el, d){ const m = (lokal() || {}).bibliothek[d.id], f = el.closest('dialog'); if (!m || !await frage('Material entfernen?', `«${m.name}» steht dann nicht mehr zur Auswahl. Aufträge, die es verwenden, behalten ihr Aussehen.`, 'Entfernen', true)) return; f.close(); fertig('Material entfernt.', await sichern(d.id, Object.assign({}, m, {weg: true}), 'Material entfernt: ' + m.name)); },
 });
@@ -44,7 +44,7 @@ aktionen({
 export function materialienHtml(){
   holen(); M.stil(); M.dekore('lib/'); const l = M.bibliothek(lokal()).map(([id, m]) => Object.assign({}, m, {id}));
   return `<p class="leise-t text">Platten, Hölzer, Farben und Abdeckungen, die ihr oft braucht. Im 3D eines Auftrags wählst du sie über den Knopf «Materialien» für ein ganzes Material oder in der Karte eines Teils über «Farbe».</p>` +
-    (M.DEKORE ? `<p class="reihe text">${knopf('Dekore von Egger und Swiss Krono ansehen', 'dekore-ansehen')}</p>` : '') +
+    (M.DEKORE ? `<p class="reihe text">${knopf('Materialbibliothek ansehen', 'dekore-ansehen')}</p>` : '') +
     (l.length > 12 ? '<div class="filter"><input type="search" data-filter=".matliste tbody tr" placeholder="Name, Hersteller oder Nummer" aria-label="Materialien filtern"></div>' : '') +
     tabelle([{t: '', f: m => M.muster(m).replace('au-muster', 'au-muster klein')}, {t: 'Name', k: 'h', f: m => `${esc(m.name)}<small>${esc([m.hersteller, m.dekor].filter(Boolean).join(', '))}</small>`}, {t: 'Art', f: m => esc(ART[m.art] || '')}, {t: 'Aussehen', f: m => esc([M.text(m), M.GLANZ[m.glanz]].filter(Boolean).join(', '))}], l, Object.assign({k: 'matliste', leer: 'Noch keine eigenen Materialien. ' + (M.DEKORE ? 'Dekore, ' : '') + 'RAL, NCS, Holz, Stein und Glas stehen im 3D immer zur Auswahl.'}, darf() ? {tu: 'material'} : {})) +
     (darf() ? `<p class="reihe text">${knopf('Material', 'material-neu', {z: 'plus', art: 'haupt'})}</p>` : '');
