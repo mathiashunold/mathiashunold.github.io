@@ -1,6 +1,6 @@
 /* Grundeinstellungen für einen neuen Betrieb. Alles hier ist in «Einstellungen» änderbar. */
 /** Setzt tools/app_schreiben.py beim Veröffentlichen */
-export const FASSUNG = '4163591';
+export const FASSUNG = '3c89a86';
 export const STANDARD = {
   app: {name: 'Werkstattbuch', rueckmeldung: '', betreuung: '', ordner: ''},
   mitteilung: {text: '', bis: ''},
@@ -42,6 +42,7 @@ export const STANDARD = {
   service: {fahrt: 65, fahrtText: 'Anfahrt pauschal', art: 'montage', dauer: 2, takt: 15, text: 'Der Kunde bestätigt mit der Unterschrift die ausgeführten Arbeiten und die aufgeführte Zeit und das Material.'},
   spesen: {km: 0.75, arten: [{id: 'verpflegung', name: 'Verpflegung', mwst: 'n', konto: 'transport'}, {id: 'fahrt', name: 'Fahrt mit eigenem Auto', km: true, mwst: '0', konto: 'transport'}, {id: 'oev', name: 'Bahn und Bus', mwst: 'n', konto: 'transport'}, {id: 'parkieren', name: 'Parkieren', mwst: 'n', konto: 'transport'}, {id: 'material', name: 'Material', mwst: 'n', konto: 'material'}, {id: 'uebernachten', name: 'Übernachtung', mwst: 's', konto: 'transport'}, {id: 'anderes', name: 'Anderes', mwst: 'n', konto: 'transport'}]},
   arbeitszeit: {tage: [9, 9, 9, 9, 6, 0, 0], beginn: '07:00', ferien: 25, aendern: 14},
+  skizze: {sockel: 100, tischhoehe: 740, innenArt: 'C', korpus: 'spa_bs_kro_u570vl_19', front: 'Front_19', rueckwand: 'spa_bs_kro_u570vl_08', notiz: '', kbez: []},
   ziele: {umsatz: 0, marge: 12, fixkosten: 0, lohn: 0, konto: 0, kontoStand: '', auslastung: 85},
   module: {service: true, spesen: true, verkauf: true, kundenseite: true, einkauf: true, lager: true, planung: true, zeit: true, zahlen: true, modell: true, aufmass: true, cnc: true},
   rollen: [
