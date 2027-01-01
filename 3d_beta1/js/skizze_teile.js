@@ -1,10 +1,10 @@
 /* 3D aus einer Skizze: freie Platten für alles, was der Schrank in skizze.js nicht kennt, und die Lage aller Bauteile, um sie daran zu prüfen.
    Platte = {name, x, y, z, b, t, h: Mass, mat: front|korpus, kbez, ok}. x von der linken Aussenseite des Schranks nach rechts, y ab Vorderkante Front nach hinten (negativ = davor), z ab Boden.
    b, t, h = Ausdehnung nach rechts, hinten, oben, das kleinste ist die Dicke. In die Zeichnung kommt eine Platte erst mit ok: von einer Person bestätigt, mit Bezeichnung für cadt. */
-import {INNEN, innenOben, tablarHoehen, unten, linksVon, korpus, mass, fest} from './skizze.js';
+import {INNEN, innenOben, tablarHoehen, unten, linksVon, korpus, sicht, gruppen, feldHoehe, abdeckung, mass, fest} from './skizze.js';
 
 const S = 19, FUGE = 4, TOL = .05;
-export const PLATTEN = 20, MAT = {front: 'wie Fronten', korpus: 'wie Korpus'}, KBEZ = {TAB: 'Tablar', MISE: 'Mittelseite', SISE: 'Sichtseite', BLEN: 'Blende', BEIS: 'Beistoss', RW: 'Rückwand', SOVO: 'Sockel vorne', FEFR: 'Festfront', ZWBO: 'Zwischenboden', TI_BL: 'Tischblatt', TRAVV: 'Travers vorne', TRAVH: 'Travers hinten'};
+export const PLATTEN = 20, MAT = {front: 'wie Fronten', korpus: 'wie Korpus'}, KBEZ = {TAB: 'Tablar', MISE: 'Mittelseite', SISE: 'Sichtseite', BLATT: 'Abdeckung Holz', BLEN: 'Blende', BEIS: 'Beistoss', RW: 'Rückwand', SOVO: 'Sockel vorne', FEFR: 'Festfront', ZWBO: 'Zwischenboden', TI_BL: 'Tischblatt', TRAVV: 'Travers vorne', TRAVH: 'Travers hinten'};
 export const PMASS = {x: ['von links', -3000, 15000], y: ['ab Front nach hinten', -3000, 3000], z: ['ab Boden', 0, 3500], b: ['breit', 3, 12000], t: ['tief', 3, 3000], h: ['hoch', 3, 3500]};
 export const kbezGut = t => /^[A-Za-z][A-Za-z0-9_]{1,39}$/.test(t);
 /** Eingabe zu einer Bezeichnung: mit eingelesener Liste [[KBEZ, Name]] nur, was darin steht, in deren Schreibweise. '' = geht nicht */
@@ -24,11 +24,11 @@ export function uebernimmBestaetigung(neu, alt){ for (const p of neu) { const a 
 
 /** Lage aller Bauteile [x0, y0, z0, x1, y1, z1], gleich gerechnet wie in pipeline/skizze_bau.py und cadt_bau.py */
 export function koerper(s){
-  const l = [], B = s.breite.mm, H = s.hoehe.mm, T = s.tiefe.mm, SO = s.sockel.mm, DB = s.deckenblende.mm, K = korpus(s), F = s.felder, n = F.length, zu = (name, x0, y0, z0, x1, y1, z1, front = 0) => l.push({name, front, k: [x0, y0, z0, x1, y1, z1]});
+  const l = [], B = s.breite.mm, H = s.hoehe.mm, T = s.tiefe.mm, SO = s.sockel.mm, DB = s.deckenblende.mm, F = s.felder, n = F.length, zu = (name, x0, y0, z0, x1, y1, z1, front = 0) => l.push({name, front, k: [x0, y0, z0, x1, y1, z1]});
   const ni = F.map(f => f.zonen.some(z => z.art === 'nische')), gr = [s.blendeLinks.mm + (s.sichtLinks ? S : 0)];
   F.forEach((f, i) => {
-    const x0 = linksVon(s, i) + (i === 0 && s.sichtLinks ? S : 0), x1 = linksVon(s, i) + f.breite.mm - (i === n - 1 && s.sichtRechts ? S : 0), b = x1 - x0, re = [0, b], wo = `Feld ${i + 1}: `;
-    for (const [q, nb] of [[0, i - 1], [1, i + 1]]) { const da = nb >= 0 && nb < n, sicht = q ? s.sichtRechts : s.sichtLinks, v = ni[i] && da && !ni[nb] ? -2 : !ni[i] && da && ni[nb] || !da && sicht ? 2 : 0; re[q] += q ? -v : v; }
+    const x0 = linksVon(s, i) + (sicht(s, i, 0) ? S : 0), x1 = linksVon(s, i) + f.breite.mm - (sicht(s, i, 1) ? S : 0), b = x1 - x0, re = [0, b], wo = `Feld ${i + 1}: `;
+    for (const [q, nb] of [[0, i - 1], [1, i + 1]]) { const da = nb >= 0 && nb < n, v = sicht(s, i, q) || da && sicht(s, nb, 1 - q) ? 2 : ni[i] && da && !ni[nb] ? -2 : !ni[i] && da && ni[nb] ? 2 : 0; re[q] += q ? -v : v; }
     f.zonen.forEach((z, j) => {
       const u = unten(s, i, j), h = z.hoehe.mm, TK = z.art === 'nische' ? T : T - S - 2.5, v = T - TK, a = x0 + S, e = x1 - S;
       zu(wo + 'Seite', x0, v, u, a, T, u + h); zu(wo + 'Seite', e, v, u, x1, T, u + h); zu(wo + 'Boden', a, v, u, e, T, u + S); zu(wo + 'Deckel', a, v, u + h - S, e, T, u + h); zu(wo + 'Rückwand', a, T - 20, u + S, e, T - 12, u + h - S);
@@ -36,11 +36,10 @@ export function koerper(s){
       if (innenOben(z)) for (let k = 0; k < z.innen; k++) { const R = INNEN[z.innenArt]; zu(wo + 'Innenschublade', a + 3, v + 10, u + S + k * R + 3, e - 3, v + 10 + S, u + S + (k + 1) * R); }
       if (z.art === 'nische') return; const un = j && f.zonen[j - 1].art === 'nische' ? 2 : 0, ob = h - (f.zonen[j + 1] && f.zonen[j + 1].art === 'nische' ? 2 : 0), fr = (p, q, c, d) => zu(wo + 'Front', x0 + p + 2, 0, u + c, x0 + q - 2, S, u + d - FUGE, 1);
       if (z.art === 'doppeltuer') { const mi = (re[0] + re[1]) / 2; fr(re[0], mi, un, ob); fr(mi, re[1], un, ob); } else if (z.art === 'schubladen') for (let k = 0; k < z.anzahl; k++) { const E = (ob - un) / z.anzahl; fr(re[0], re[1], un + k * E, un + (k + 1) * E); } else fr(re[0], re[1], un, ob);
-    }); gr.push(linksVon(s, i) + f.breite.mm);
+    }); const o = feldHoehe(s, i) - abdeckung(s, i), li = i ? linksVon(s, i) : 0, r = i < n - 1 ? linksVon(s, i + 1) : B; if (sicht(s, i, 0)) zu(i ? wo + 'Sichtseite' : 'Sichtseite links', li, 0, i ? SO : 0, li + S, T, o); if (sicht(s, i, 1)) zu(i < n - 1 ? wo + 'Sichtseite' : 'Sichtseite rechts', r - S, 0, i < n - 1 ? SO : 0, r, T, o); gr.push(linksVon(s, i) + f.breite.mm);
   }); if (s.sichtRechts) gr[n] -= S;
-  if (s.sichtLinks) zu('Sichtseite links', 0, 0, 0, S, T, H); if (s.sichtRechts) zu('Sichtseite rechts', B - S, 0, 0, B, T, H);
   if (SO) { zu('Sockel', s.sichtLinks ? S : 0, 50, 0, B - (s.sichtRechts ? S : 0), 69, SO); const hi = T - 80; if (hi - 69 > 80) { zu('Sockel hinten', gr[0], hi, 0, gr[n], hi + S, SO); gr.forEach((g, k) => { const x = k === 0 ? gr[0] : k === n ? gr[n] - S : g - 10; zu('Sockel Travers', x, 69, 0, x + S, hi, SO); }); } }
-  if (DB) zu('Deckenblende', s.sichtLinks ? 23 : 0, 0, SO + K + 2, B - (s.sichtRechts ? 23 : 0), S, H); if (s.blendeLinks.mm) zu('Blende links', 0, 0, SO + 2, s.blendeLinks.mm - (ni[0] ? 4 : 2), S, SO + K - 2); if (s.blendeRechts.mm) zu('Blende rechts', B - s.blendeRechts.mm + (ni[n - 1] ? 4 : 2), 0, SO + 2, B, S, SO + K - 2);
+  for (const g of gruppen(s)) if (g.d) zu('Abdeckung', g.a, 0, g.h - S, g.e, T, g.h); else if (DB && !g.n) zu('Deckenblende', g.a + (g.li ? 23 : 0), 0, H - DB + 2, g.e - (g.re ? 23 : 0), S, H); if (s.blendeLinks.mm) zu('Blende links', 0, 0, SO + 2, s.blendeLinks.mm - (ni[0] ? 4 : 2), S, SO + korpus(s, 0) - 2); if (s.blendeRechts.mm) zu('Blende rechts', B - s.blendeRechts.mm + (ni[n - 1] ? 4 : 2), 0, SO + 2, B, S, SO + korpus(s, n - 1) - 2);
   const ti = s.tisch; if (ti && ti.seite) { const r = ti.seite === 'rechts', a = r ? B : -ti.breite.mm, e = r ? B + ti.breite.mm : 0, v = T - ti.tiefe.mm, h = ti.hoehe.mm; zu('Tischplatte', a, v, h - S, e, T, h); if (ti.wange) zu('Wange Tisch', r ? e - S : a, v, 0, r ? e : a + S, T, h - S); } return l;
 }
 const ueber = (a, b) => Math.min(...[0, 1, 2].map(k => Math.min(a[k + 3], b[k + 3]) - Math.max(a[k], b[k])));
